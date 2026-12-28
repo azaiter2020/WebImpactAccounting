@@ -90,7 +90,11 @@ const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : 
 
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
-/** What a receipt (payment) or credit note still has on the account, `lock` to hold it for the application. */
+/**
+ * What a receipt (payment) or credit note still has on the account, `lock` to hold it for the
+ * application. The lock is its own statement: one that waits for a lock still adds up the uses
+ * it saw before waiting, and would miss the one it waited for.
+ */
 export async function creditsOf(db: Db, kind: Kind, entityId: string, where: { id?: string; type?: 'SETTLEMENT' | 'CREDIT_NOTE'; partyId?: string; currency?: string }, lock = false) {
   const s = SHAPE[kind];
   const out: Array<Credit & { type: 'SETTLEMENT' | 'CREDIT_NOTE' }> = [];
@@ -101,7 +105,12 @@ export async function creditsOf(db: Db, kind: Kind, entityId: string, where: { i
     if (where.currency) { params.push(where.currency); parts.push(`trim(${alias}.currency) = $${params.length}`); }
     return parts.map((p) => ` AND ${p}`).join('');
   };
+  const hold = async (table: string) => {
+    const params: unknown[] = [entityId];
+    await db.query(`SELECT 1 FROM ${table} x WHERE x.legal_entity_id = $1${filter('x', params)} ORDER BY x.id FOR UPDATE`, params);
+  };
   if (where.type !== 'CREDIT_NOTE') {
+    if (lock) await hold(s.settlement);
     const params: unknown[] = [entityId];
     const rows = (await db.query(
       `SELECT d.id, d.${s.number} AS number, d.${s.date} AS date, d.${s.partyColumn} AS party_id, trim(d.currency) AS currency,
@@ -110,12 +119,13 @@ export async function creditsOf(db: Db, kind: Kind, entityId: string, where: { i
                 - ${refundedSql('credit_func', s.settlementColumn, 'd.id')})::text AS available_func
        FROM ${s.settlement} d
        WHERE d.legal_entity_id = $1 AND d.journal_id IS NOT NULL AND d.unapplied_amount > 0${filter('d', params)}
-       ORDER BY d.${s.date}, d.created_at${lock ? ' FOR UPDATE OF d' : ''}`,
+       ORDER BY d.${s.date}, d.created_at`,
       params
     )).rows;
     out.push(...rows.map((r) => ({ type: 'SETTLEMENT' as const, id: r.id, number: r.number, date: day(r.date), partyId: r.party_id, currency: r.currency, rate: r.rate, available: r.available, availableFunc: r.available_func })));
   }
   if (where.type !== 'SETTLEMENT') {
+    if (lock) await hold(s.credit);
     const params: unknown[] = [entityId];
     const rows = (await db.query(
       `SELECT * FROM (
@@ -128,7 +138,6 @@ export async function creditsOf(db: Db, kind: Kind, entityId: string, where: { i
                 c.created_at
          FROM ${s.credit} c
          WHERE c.legal_entity_id = $1 AND c.status = 'POSTED'${filter('c', params)}
-         ${lock ? 'FOR UPDATE OF c' : ''}
        ) x WHERE x.available::numeric > 0 ORDER BY x.date, x.created_at`,
       params
     )).rows;
@@ -171,11 +180,13 @@ export async function applicationRoutes(fastify: FastifyInstance): Promise<void>
 
           const credit = (await creditsOf(client, kind, entityId, { id: body.sourceId, type: body.sourceType }, true))[0];
           if (!credit) throw new Refusal(404, refusal('application_source_not_found', `Nothing is left on the account from that ${settlement ? (kind === 'ar' ? 'receipt' : 'payment') : 'credit note'}`));
+          // Locked before what is settled is added up (see creditsOf).
+          await client.query(`SELECT 1 FROM ${s.invoice} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [body.invoiceId, entityId]);
           const invoice = (await client.query(
             `SELECT i.id, i.invoice_number, i.status, i.${s.partyColumn} AS party_id, trim(i.currency) AS currency, i.invoice_date,
                     COALESCE(i.exchange_rate, 1)::text AS rate, (i.total_amount - i.paid_amount)::text AS open,
                     i.total_func::text AS total_func, ${settledSql(kind)}::text AS settled_func
-             FROM ${s.invoice} i WHERE i.id = $1 AND i.legal_entity_id = $2 FOR UPDATE`,
+             FROM ${s.invoice} i WHERE i.id = $1 AND i.legal_entity_id = $2`,
             [body.invoiceId, entityId]
           )).rows[0];
           if (!invoice) throw new Refusal(404, refusal('invoice_not_found', 'Invoice not found'));

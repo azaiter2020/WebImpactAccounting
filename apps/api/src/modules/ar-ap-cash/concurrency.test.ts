@@ -209,4 +209,72 @@ describe.skipIf(!integrationEnabled)('concurrent requests', () => {
       expect(n.rows[0].n).toBe(1);
     });
   });
+
+  const draftCredit = async (invoiceId: string, amount: number) => {
+    const made = await call(app, 'POST', `/entities/${T.entityId}/ar-credit-notes`, {
+      token: preparer,
+      body: {
+        invoiceId, creditNumber: `CN-${randomUUID().slice(0, 8)}`, creditDate: '2026-12-09', reason: 'Returned',
+        lines: [{ quantity: 1, unitPrice: amount, accountId: revenue }], idempotencyKey: randomUUID(),
+      },
+    });
+    expect(made.status).toBe(201);
+    return made.body.id as string;
+  };
+  const postCredit = (id: string) => call(app, 'POST', `/entities/${T.entityId}/ar-credit-notes/${id}/post`, { token: approver, body: {} });
+  /** A credit note of `amount` left wholly on the account: its invoice was already paid. */
+  const creditOnAccount = async (amount = 100) => {
+    const invoice = await postedInvoice(amount);
+    expect((await receipt([{ invoiceId: invoice, amount }], amount)).status).toBe(201);
+    const id = await draftCredit(invoice, amount);
+    expect((await postCredit(id)).status).toBe(200);
+    return id;
+  };
+  const refund = (sourceType: string, sourceId: string, amount: number) => call(app, 'POST', `/entities/${T.entityId}/ar-refunds`, {
+    token: preparer,
+    body: { sourceType, sourceId, cashAccountId, refundNumber: `RF-${randomUUID().slice(0, 8)}`, date: '2026-12-10', amount, idempotencyKey: randomUUID() },
+  });
+  const apply = (sourceId: string, invoiceId: string, amount: number) => call(app, 'POST', `/entities/${T.entityId}/ar-applications`, {
+    token: preparer, body: { sourceType: 'CREDIT_NOTE', sourceId, invoiceId, amount, date: '2026-12-10', idempotencyKey: randomUUID() },
+  });
+  const usedOf = async (creditNoteId: string) => (await data.owner.query(
+    `SELECT (COALESCE((SELECT SUM(amount) FROM party_refund WHERE ar_credit_note_id = $1), 0)
+           + COALESCE((SELECT SUM(amount) FROM ar_credit_note_allocation WHERE credit_note_id = $1), 0))::text AS used`, [creditNoteId])).rows[0].used;
+
+  it('pays a credit note back once when two refunds of all of it arrive together', async () => {
+    for (let round = 0; round < 5; round++) {
+      const credit = await creditOnAccount();
+      const answers = await Promise.all([refund('CREDIT_NOTE', credit, 100), refund('CREDIT_NOTE', credit, 100)]);
+      expect(statuses(answers)).toEqual([201, 404]);
+      expect(await usedOf(credit)).toBe('100.0000');
+    }
+  });
+
+  it('uses a credit note once when a refund and an application to another invoice arrive together', async () => {
+    for (let round = 0; round < 5; round++) {
+      const credit = await creditOnAccount();
+      const other = await postedInvoice();
+      const answers = await Promise.all([refund('CREDIT_NOTE', credit, 100), apply(credit, other, 100)]);
+      expect(statuses(answers)).toEqual([201, 404]);
+      expect(await usedOf(credit)).toBe('100.0000');
+    }
+  });
+
+  it('pays unapplied cash back once when two refunds of all of it arrive together', async () => {
+    const taken = await receipt([], 100);
+    expect(taken.status).toBe(201);
+    const answers = await Promise.all([refund('SETTLEMENT', taken.body.id, 100), refund('SETTLEMENT', taken.body.id, 100)]);
+    expect(statuses(answers)).toEqual([201, 404]);
+  });
+
+  it('credits an invoice once when two credit notes for all of it are posted together', async () => {
+    for (let round = 0; round < 5; round++) {
+      const invoice = await postedInvoice();
+      const [x, y] = [await draftCredit(invoice, 100), await draftCredit(invoice, 100)];
+      const answers = await Promise.all([postCredit(x), postCredit(y)]);
+      expect(statuses(answers)).toEqual([200, 409]);
+      const credited = await data.owner.query(`SELECT SUM(total_amount)::text AS total FROM ar_credit_note WHERE invoice_id = $1 AND status = 'POSTED'`, [invoice]);
+      expect(credited.rows[0].total).toBe('100.0000');
+    }
+  });
 });

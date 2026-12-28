@@ -397,10 +397,13 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
           if (!credit.party_account_id) {
             throw new Refusal(400, refusal('party_no_account', `The ${s.party} of this credit note has no ${kind === 'ar' ? 'receivable' : 'payable'} account`));
           }
+          // Locked by a statement of its own: one that waits for the lock would still add up the credits
+          // it saw before waiting, and miss the credit note it waited for.
+          await client.query(`SELECT 1 FROM ${s.invoice} WHERE id = $1 FOR UPDATE`, [credit.invoice_id]);
           const invoice = (await client.query(
             `SELECT i.id, i.invoice_number, i.status, i.tax_account_id, i.total_amount::text AS total, i.paid_amount::text AS paid,
                     i.total_func::text AS total_func, ${settledFuncSql(kind)}::text AS settled_func, ${creditableSql(kind)}::text AS creditable
-             FROM ${s.invoice} i WHERE i.id = $1 FOR UPDATE`,
+             FROM ${s.invoice} i WHERE i.id = $1`,
             [credit.invoice_id]
           )).rows[0];
           if (Money.gt(credit.total_amount, invoice.creditable)) {
