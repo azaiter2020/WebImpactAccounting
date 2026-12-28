@@ -9,6 +9,7 @@ import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
 import { useSeries } from './useSeries';
 import { useRecordInAddress } from './useRecordInAddress';
+import { useShownRecord } from './useShownRecord';
 import { useLastPrices } from './useLastPrices';
 import { lastPriceMap } from '../lib/item-prices';
 import { useLocale } from './LocaleProvider';
@@ -56,6 +57,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const [editing, setEditing] = useState<OrderDetail | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<OrderDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [busy, setBusy] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [showBook, setShowBook] = useState(false);
@@ -282,7 +284,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && (
-          <section className="panel no-print">
+          <section ref={recordPanel} className="panel no-print">
             <div className="topbar">
               <h2>{tr('ord.titleOne', { number: selected.order_number })}</h2>
               <div className="actions">

@@ -10,6 +10,7 @@ import { RefundPanel } from './RefundPanel';
 import { ChequeBouncePanel } from './ChequeBouncePanel';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useShownRecord } from './useShownRecord';
 import { PartyHoldNote } from './PartyHold';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
@@ -64,6 +65,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   const [missingAccounts, setMissingAccounts] = useState(false);
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<Settlement | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   // The list's paperclip count follows uploads and removals in the open record's files panel.
   const openId = selected?.id ?? null;
   const countFiles = useCallback((count: number) => setSettlements((rows) => withFileCount(rows, openId, count)), [openId]);
@@ -366,7 +368,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && (
-          <section className="panel">
+          <section ref={recordPanel} className="panel">
             <div className="topbar">
               <h2>{tr(`set.${kind}.title`, { number: selected.number })} {selected.bounce
                 ? <span className="state tone-danger">{tr(RETURN_WORDS[kind].state)}</span>

@@ -10,6 +10,7 @@ import { ApplyCreditsPanel } from './ApplyCreditsPanel';
 import { RecordHistory } from './RecordHistory';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useShownRecord } from './useShownRecord';
 import { PartyHoldNote } from './PartyHold';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
@@ -78,6 +79,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [submitted, setSubmitted] = useState(false);
   const [formKey, setFormKey] = useState(newKey);
   const [selected, setSelected] = useState<InvoiceDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   // The list's paperclip count follows uploads and removals in the open record's files panel.
   const openId = selected?.id ?? null;
   const countFiles = useCallback((count: number) => setInvoices((rows) => withFileCount(rows, openId, count)), [openId]);
@@ -547,7 +549,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && (
-          <section className="panel no-print">
+          <section ref={recordPanel} className="panel no-print">
             <div className="topbar">
               <h2>{tr('inv.title', { number: selected.invoiceNumber })}</h2>
               <div className="actions">

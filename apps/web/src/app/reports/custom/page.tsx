@@ -7,6 +7,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { LayoutEditor } from '../../../components/LayoutEditor';
 import { useLocale } from '../../../components/LocaleProvider';
+import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { useSession } from '../../../components/SessionProvider';
@@ -87,6 +88,7 @@ export default function CustomStatementsPage() {
   const [layouts, setLayouts] = useState<LayoutSummary[] | null>(null);
   const [periods, setPeriods] = useState<PeriodChoice[]>([]);
   const [selected, setSelected] = useState<LayoutSummary | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<{ form: LayoutForm; isNew: boolean; asTemplate: boolean } | null>(null);
   const [options, setOptions] = useState<RunOptions>({ periodId: '', date: '', yearToDate: false, compareTo: '' });
   const [report, setReport] = useState<LayoutReport | null>(null);
@@ -302,7 +304,7 @@ export default function CustomStatementsPage() {
         )}
 
         {selected && !editor && (
-          <section className="panel">
+          <section ref={recordPanel} className="panel">
             <div className="panel-head">
               <h2>{localized(selected.name, selected.nameAr, locale)} <span className="muted">· {statementLabel(selected.statement, locale)}{report ? ` · ${dates} · ${report.currency}` : ''}</span></h2>
             </div>

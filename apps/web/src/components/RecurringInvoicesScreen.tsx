@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useShownRecord } from './useShownRecord';
 import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
 import { useSession } from './SessionProvider';
@@ -48,6 +49,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
   const mayManage = can(access, kind === 'ap' ? 'manageRecurringSupplierInvoices' : 'manageRecurringInvoices');
   const [list, setList] = useState<RecurringInvoice[] | null>(null);
   const [selected, setSelected] = useState<RecurringInvoiceDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [parties, setParties] = useState<Party[] | null>(null);
@@ -236,7 +238,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && !editor && (
-          <section className="panel run-view">
+          <section ref={recordPanel} className="panel run-view">
             <div className="panel-head">
               <h2>{selected.code} · {selected.name}</h2>
               <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>

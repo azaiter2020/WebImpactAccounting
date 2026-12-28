@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useShownRecord } from './useShownRecord';
 import { PageHeader } from './PageHeader';
 import { RateField } from './RateField';
 import { Sidebar } from './Sidebar';
@@ -41,6 +42,7 @@ export function PaymentRunsScreen() {
   const mayRelease = can(access, 'releasePayments');
   const [list, setList] = useState<PaymentRun[] | null>(null);
   const [selected, setSelected] = useState<PaymentRunDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [form, setForm] = useState<RunForm | null>(null);
   const [formKey, setFormKey] = useState(newKey);
   // The payment run series: a run saved without a number takes its next one.
@@ -343,7 +345,7 @@ export function PaymentRunsScreen() {
         )}
 
         {selected && !form && view && (
-          <section className="panel run-view">
+          <section ref={recordPanel} className="panel run-view">
             <div className="panel-head">
               <h2>{t('prun.runTitle', { number: selected.runNumber })}</h2>
               <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>

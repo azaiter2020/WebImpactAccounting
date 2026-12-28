@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useShownRecord } from './useShownRecord';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
 import { AttachmentsPanel } from './AttachmentsPanel';
@@ -53,6 +54,7 @@ export function RequisitionsScreen() {
   const [editing, setEditing] = useState<RequisitionDetail | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<RequisitionDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [deciding, setDeciding] = useState<{ move: 'approve' | 'reject' | 'cancel'; note: string; tried: boolean } | null>(null);
   const [ordering, setOrdering] = useState<{ plan: OrderPlan; key: string; tried: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -300,7 +302,7 @@ export function RequisitionsScreen() {
         )}
 
         {selected && (
-          <section className="panel no-print">
+          <section ref={recordPanel} className="panel no-print">
             <div className="topbar">
               <h2>{tr('preq.titleOne', { number: selected.requisition_number })}</h2>
               <div className="actions">

@@ -7,6 +7,7 @@ import { EmployeeBalancesPanel } from '../../../components/EmployeeBalancesPanel
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
 import { useLocale } from '../../../components/LocaleProvider';
+import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
@@ -45,6 +46,7 @@ export default function EmployeeAdvancesPage() {
   const [filter, setFilter] = useState<AdvanceStatus | ''>('');
   const [list, setList] = useState<AdvanceSummary[] | null>(null);
   const [selected, setSelected] = useState<Advance | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [choices, setChoices] = useState<ClaimChoices | null>(null);
   const [payForm, setPayForm] = useState<PayForm | null>(null);
@@ -285,7 +287,7 @@ export default function EmployeeAdvancesPage() {
         )}
 
         {selected && !editor && (
-          <section className="panel run-view no-print">
+          <section ref={recordPanel} className="panel run-view no-print">
             <div className="panel-head">
               <h2>{selected.number} · {selected.employeeName}</h2>
               <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>

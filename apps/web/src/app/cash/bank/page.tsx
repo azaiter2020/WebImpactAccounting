@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { useLocale } from '../../../components/LocaleProvider';
+import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { useSession } from '../../../components/SessionProvider';
@@ -55,6 +56,7 @@ export default function BankReconciliationPage() {
   const [accountId, setAccountId] = useState('');
   const [statements, setStatements] = useState<StatementSummary[] | null>(null);
   const [selected, setSelected] = useState<StatementDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [form, setForm] = useState<StatementForm | null>(null);
   const [pasting, setPasting] = useState<string | null>(null);
   /** How the lines got into the form: typed, pasted or loaded as CSV, or read from an MT940 export. */
@@ -452,7 +454,7 @@ export default function BankReconciliationPage() {
         )}
 
         {selected && (
-          <section className="panel" aria-labelledby="statement-title">
+          <section ref={recordPanel} className="panel" aria-labelledby="statement-title">
             <div className="panel-head">
               <h2 id="statement-title">{t('bank.statementOf', { date: selected.statementDate, code: selected.cashAccount.code })}</h2>
               <div className="actions">

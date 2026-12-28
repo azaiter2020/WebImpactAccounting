@@ -18,6 +18,7 @@ import { today } from '../lib/reconciliation';
 import { activeChoices, itemLabel, listStructure, type StructureItem } from '../lib/structure';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useShownRecord } from './useShownRecord';
 
 type Notify = (text: string, ok: boolean) => void;
 const STATUS_TONE = { DRAFT: 'tone-neutral', APPROVED: 'tone-success' } as const;
@@ -34,6 +35,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
   const [budgets, setBudgets] = useState<Budget[] | null>(null);
   const [years, setYears] = useState<FiscalYear[]>([]);
   const [selected, setSelected] = useState<BudgetDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [editing, setEditing] = useState<{ id: string | null; form: BudgetForm } | null>(null);
   const [asOf, setAsOf] = useState(today);
   const [comparison, setComparison] = useState<BudgetVsActual | null>(null);
@@ -135,7 +137,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
       )}
 
       {selected && (
-        <section className="panel">
+        <section ref={recordPanel} className="panel">
           <div className="topbar">
             <h2>{selected.name} <span className={`state ${STATUS_TONE[selected.status]}`}>{t(`bud.status.${selected.status}`)}</span></h2>
             <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('bud.close')}</button>

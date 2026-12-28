@@ -7,6 +7,7 @@ import { withFileCount } from '../../lib/attachments';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { useLocale } from '../../components/LocaleProvider';
+import { useShownRecord } from '../../components/useShownRecord';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
@@ -432,6 +433,7 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
   files?: ReactNode;
 }) {
   const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const recordPanel = useShownRecord(journal.id);
   const actions = journalActions(journal, access, userId);
   const who = (id: string | null) => (id && id === userId ? t('jr.byYou') : '');
   const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : '');
@@ -448,7 +450,7 @@ function JournalDetail({ journal, access, userId, busy, accounts, dimensions, lo
   useEffect(() => { setPrompt(null); }, [journal.id, journal.version]);
 
   return (
-    <section className="panel">
+    <section ref={recordPanel} className="panel">
       <div className="topbar">
         <h2>
           {journal.journalNumber} <span className={`state journal-${journal.status.toLowerCase()}`}>{describeStatus(journal.status, locale)}</span>

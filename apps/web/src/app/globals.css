@@ -314,6 +314,8 @@ kbd {
 .card h2 { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
 .card strong { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px 22px; margin-top: 16px; box-shadow: var(--shadow-xs); }
+/* Scrolled to, a panel stops below the header that stays on top. */
+.panel { scroll-margin-top: calc(var(--header-h) + 16px); }
 .panel:first-child { margin-top: 0; }
 .panel h2 { margin: 0 0 14px; }
 .panel > h2:not(:first-child) { margin-top: 22px; }
@@ -712,6 +714,11 @@ svg.spin, .muted > svg { vertical-align: -3px; }
   .drawer-close { display: grid; }
   .drawer-backdrop { position: fixed; inset: 0; z-index: 25; background: rgba(16, 24, 40, 0.45); }
   .menu-button { display: grid; }
+  /* Rows of tabs scroll and checklist steps wrap, instead of widening the page. */
+  .tabs { max-width: 100%; overflow-x: auto; }
+  .tab { flex: 0 0 auto; white-space: nowrap; }
+  .step { flex-wrap: wrap; }
+  .step-main { flex: 1 1 240px; min-width: 0; }
   .app-header { padding: 0 12px; gap: 8px; }
   .header-search { width: 38px; padding: 0; justify-content: center; border-color: transparent; background: none; }
   .header-search span, .header-search kbd, .user-button-text, .user-button > svg { display: none; }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useShownRecord } from './useShownRecord';
 import { PartyHoldNote } from './PartyHold';
 import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
@@ -52,6 +53,7 @@ export function QuotationsScreen() {
   const [editing, setEditing] = useState<QuotationDetail | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<QuotationDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [confirm, setConfirm] = useState<'decline' | 'cancel' | null>(null);
   const [accepting, setAccepting] = useState<{ orderNumber: string; orderDate: string; key: string; tried: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -269,7 +271,7 @@ export function QuotationsScreen() {
         )}
 
         {selected && (
-          <section className="panel no-print">
+          <section ref={recordPanel} className="panel no-print">
             <div className="topbar">
               <h2>{tr('quo.titleOne', { number: selected.quotation_number })}</h2>
               <div className="actions">

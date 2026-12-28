@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { JournalEditor } from '../../../components/JournalEditor';
 import { useLocale } from '../../../components/LocaleProvider';
+import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
@@ -37,6 +38,7 @@ export default function RecurringJournalsPage() {
   const mayManage = can(access, 'manageRecurringJournals');
   const [list, setList] = useState<RecurringJournal[] | null>(null);
   const [selected, setSelected] = useState<RecurringDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -217,7 +219,7 @@ export default function RecurringJournalsPage() {
         )}
 
         {selected && !editor && (
-          <section className="panel run-view">
+          <section ref={recordPanel} className="panel run-view">
             <div className="panel-head">
               <h2>{selected.code} · {selected.name}</h2>
               <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>

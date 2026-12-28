@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
 import { useLocale } from '../../../components/LocaleProvider';
+import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
@@ -35,6 +36,7 @@ export default function PrepaymentsPage() {
   const may = { manage: can(access, 'manageAmortization'), approve: can(access, 'approveAmortization') };
   const [list, setList] = useState<Schedule[] | null>(null);
   const [selected, setSelected] = useState<ScheduleDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -183,7 +185,7 @@ export default function PrepaymentsPage() {
         )}
 
         {selected && !editor && (
-          <section className="panel run-view">
+          <section ref={recordPanel} className="panel run-view">
             <div className="panel-head">
               <h2>{selected.code} · {selected.description}</h2>
               <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>

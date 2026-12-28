@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { CsvImportPanel } from './CsvImportPanel';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
+import { useShownRecord } from './useShownRecord';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
 import { SessionNotice } from './SessionNotice';
@@ -41,6 +42,7 @@ export function PriceListsScreen() {
   const [newList, setNewList] = useState<{ code: string; name: string; currency: string } | null>(null);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [selected, setSelected] = useState<PriceListDetail | null>(null);
+  const recordPanel = useShownRecord(selected?.id);
   const [day, setDay] = useState(today);
   const [rows, setRows] = useState<PriceRow[] | null>(null);
   const [importing, setImporting] = useState(false);
@@ -169,7 +171,7 @@ export function PriceListsScreen() {
         )}
 
         {selected && (
-          <section className="panel">
+          <section ref={recordPanel} className="panel">
             <div className="topbar">
               <h2>{selected.code} {selected.name}</h2>
               <div className="actions">
