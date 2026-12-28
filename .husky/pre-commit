@@ -3,33 +3,25 @@
 
 echo "🔍 Running pre-commit checks..."
 
-# Get staged files
-STAGED_FILES=$(git diff --cached --name-only -- '*.ts' '*.tsx' '*.js' '*.json' '*.css' '*.scss' '*.md' |
-  grep -E '\.(ts|tsx|js|json|css|scss|md)$' |
-  grep -v '^ packages/' |
-  while IFS= read -r file; do
-    [ -f "$file" ] && printf '%s\n' "$file"
-  done || true)
+# Staged source files that still exist (a deleted file has nothing to lint)
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=d -- '*.ts' '*.tsx' '*.js')
 
 if [ -z "$STAGED_FILES" ]; then
-  echo "ℹ️  No relevant staged files, skipping lint/format"
+  echo "ℹ️  No relevant staged files, skipping lint"
   exit 0
 fi
 
 echo "📝 Checking staged files..."
 echo "$STAGED_FILES" | head -20
 
-# Run prettier on staged files
-echo "$STAGED_FILES" | xargs npx prettier --write --ignore-unknown 2>/dev/null || true
-
 # Run eslint on staged files
-echo "$STAGED_FILES" | xargs npx eslint --fix --max-warnings=500 2>/dev/null || {
+echo "$STAGED_FILES" | tr '\n' '\0' | xargs -0 npx eslint --fix --max-warnings=500 --no-warn-ignored || {
   echo "❌ ESLint failed. Please fix the errors above."
   exit 1
 }
 
-# Re-add files that may have been modified by prettier/eslint
-echo "$STAGED_FILES" | xargs git add 2>/dev/null || true
+# Re-add files that eslint may have modified
+echo "$STAGED_FILES" | tr '\n' '\0' | xargs -0 git add || exit 1
 
 echo "✅ Pre-commit checks passed"
 exit 0
