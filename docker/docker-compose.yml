@@ -71,6 +71,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (at least 32 characters)}
       ENCRYPTION_KEK: ${ENCRYPTION_KEK:?set ENCRYPTION_KEK (at least 32 characters)}
       CORS_ORIGIN: http://localhost:3000
+      # 1 with a front proxy that sets X-Forwarded-For; then also close port 3001 to the outside (.env.example).
+      TRUST_PROXY: ${TRUST_PROXY:-}
       NODE_ENV: development
     ports:
       - "3001:3001"

@@ -53,6 +53,27 @@ describe('rate limit key', () => {
   });
 });
 
+describe('renewing the access token', () => {
+  const refresh = (token: string, over: object = {}) => ({
+    method: 'POST', url: '/api/v1/refresh', ip: '203.0.113.7',
+    headers: { 'x-token-transport': 'cookie', cookie: `impact_refresh=${token}` }, ...over,
+  }) as never;
+
+  it('counts against the session, so other callers from the same address cannot use it up', async () => {
+    const token = await sign('user-a', { type: 'refresh', sid: 'session-1' });
+    expect(await rateLimitKey(refresh(token), keys, options)).toBe('session:session-1');
+  });
+
+  it('counts a forged cookie, an access token in the cookie and any other address by address', async () => {
+    const forged = await sign('user-a', { type: 'refresh', sid: 'session-1' }, 'someone-elses-key-0123456789-0123');
+    const access = await sign('user-a', { sid: 'session-1' });
+    const token = await sign('user-a', { type: 'refresh', sid: 'session-1' });
+    expect(await rateLimitKey(refresh(forged), keys, options)).toBe('ip:203.0.113.7');
+    expect(await rateLimitKey(refresh(access), keys, options)).toBe('ip:203.0.113.7');
+    expect(await rateLimitKey(refresh(token, { url: '/api/v1/login' }), keys, options)).toBe('ip:203.0.113.7');
+  });
+});
+
 describe('TRUST_PROXY', () => {
   it('is off unless set, a hop count, or a list of addresses', () => {
     expect(trustProxySetting(undefined)).toBe(false);
