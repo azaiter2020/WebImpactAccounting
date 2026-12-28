@@ -16,7 +16,7 @@ export type RequisitionStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' 
 export type Requisition = {
   id: string; requisition_number: string; request_date: string; needed_by: string | null; purpose: string | null; currency: string;
   estimated_total: string; status: RequisitionStatus; suggested_supplier_id: string | null; suggested_supplier_name: string | null;
-  requested_by_id: string; requested_by: string; created_at: string; submitted_at: string | null;
+  requested_by_id: string; requested_by: string; edited_by_ids?: string[]; created_at: string; submitted_at: string | null;
   decided_by_id: string | null; decided_by: string | null; decided_at: string | null; decision_note: string | null;
   purchase_order_id: string | null; purchase_order_number: string | null;
 };
@@ -154,12 +154,12 @@ export function requisitionRequest(form: RequisitionForm, idempotencyKey: string
 
 /**
  * What the user may do with it now. The requester (or anyone who may create) changes and
- * submits a draft and cancels it until ordered; someone who may approve and did not make
- * it approves or rejects a submitted one; a buyer orders an approved one.
+ * submits a draft and cancels it until ordered; someone who may approve and neither made
+ * nor changed it approves or rejects a submitted one; a buyer orders an approved one.
  */
-export function requisitionActions(r: Pick<Requisition, 'status' | 'requested_by_id'>, userId: string | null,
+export function requisitionActions(r: Pick<Requisition, 'status' | 'requested_by_id' | 'edited_by_ids'>, userId: string | null,
   may: { create: boolean; approve: boolean; order: boolean }) {
-  const own = !!userId && r.requested_by_id === userId;
+  const own = !!userId && (r.requested_by_id === userId || (r.edited_by_ids ?? []).includes(userId));
   return {
     edit: may.create && r.status === 'DRAFT',
     submit: may.create && r.status === 'DRAFT',

@@ -110,7 +110,7 @@ const QUERIES: Record<ApprovalKind, string> = {
            r.estimated_total::text AS amount, trim(r.currency) AS currency, r.created_by AS prepared_by_id, ${NAME('u')} AS prepared_by,
            COALESCE(r.submitted_at, r.updated_at) AS since
     FROM purchase_requisition r JOIN "user" u ON u.id = r.created_by
-    WHERE r.legal_entity_id = $1 AND r.status = 'SUBMITTED' AND r.created_by <> $2`,
+    WHERE r.legal_entity_id = $1 AND r.status = 'SUBMITTED' AND r.created_by <> $2 AND $2 <> ALL(r.edited_by)`,
   amortization_schedule: `
     SELECT 'amortization_schedule' AS kind, s.id, s.code AS reference, s.description AS detail, s.start_month::text AS date,
            s.amount::text AS amount, trim(le.base_currency) AS currency, COALESCE(s.last_edited_by, s.created_by) AS prepared_by_id,
@@ -137,7 +137,7 @@ const QUERIES: Record<ApprovalKind, string> = {
            NULL::text AS amount, NULL::text AS currency, COALESCE(c.counted_by, c.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
            COALESCE(c.counted_at, c.created_at) AS since
     FROM stock_count c JOIN warehouse w ON w.id = c.warehouse_id JOIN "user" u ON u.id = COALESCE(c.counted_by, c.created_by)
-    WHERE c.legal_entity_id = $1 AND c.status = 'DRAFT' AND c.created_by <> $2 AND c.counted_by IS DISTINCT FROM $2
+    WHERE c.legal_entity_id = $1 AND c.status = 'DRAFT' AND c.created_by <> $2 AND c.counted_by IS DISTINCT FROM $2 AND $2 <> ALL(c.counted_by_all)
       AND EXISTS (SELECT 1 FROM stock_count_line l WHERE l.count_id = c.id)
       AND NOT EXISTS (SELECT 1 FROM stock_count_line l WHERE l.count_id = c.id AND l.counted_quantity IS NULL)`,
   asset_verification: `

@@ -119,6 +119,19 @@ describe.skipIf(!integrationEnabled)('stock counts', () => {
     expect(cancelled.body.status).toBe('CANCELLED');
   });
 
+  it('is not posted by anyone who counted it, even when someone else counted last', async () => {
+    const made = await sheet({ countNumber: 'SC-LAST', countDate: '2026-12-06' });
+    const same = made.body.lines.map((l: { itemId: string; expected: string }) => ({ itemId: l.itemId, countedQuantity: l.expected }));
+    expect((await counts(made.body.id, same, admin)).status).toBe(200);
+    expect((await counts(made.body.id, same.slice(0, 1), storeman)).status).toBe(200);
+    expect((await post(made.body.id, admin)).body.code).toBe('sod_own_stock_count');
+    const waiting = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
+      .filter((i: { id: string }) => i.id === made.body.id);
+    expect(await waiting(admin)).toEqual([]);
+    expect(await waiting(chief)).toHaveLength(1);
+    await call(app, 'POST', `/entities/${T.entityId}/stock-counts/${made.body.id}/cancel`, { token: storeman });
+  });
+
   it('posts all lines or none: one that cannot be posted names its line and changes nothing', async () => {
     const made = await sheet({ countNumber: 'SC-3', countDate: '2026-12-07', includeZero: true });
     expect(made.body.lines.map((l: { itemCode: string }) => l.itemCode)).toEqual(['GASKET', 'PIPE', 'SEAL', 'VALVE']);

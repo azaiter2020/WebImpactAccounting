@@ -54,6 +54,8 @@ export const AcceptedOut = z.object({ id, status: z.string(), salesOrderId: id, 
 const requisitionHeader = {
   id, requisition_number: z.string(), request_date: z.string(), needed_by: text, purpose: text, currency: z.string(), estimated_total: money,
   status: z.string(), suggested_supplier_id: id.nullable(), suggested_supplier_name: text, requested_by_id: id, requested_by: z.string(),
+  /** Everyone who changed it after it was made: like the requester, they may not approve it. */
+  edited_by_ids: z.array(id),
   created_at: z.string(), submitted_at: text, decided_by_id: id.nullable(), decided_by: text, decided_at: text, decision_note: text,
   purchase_order_id: id.nullable(), purchase_order_number: text,
 };

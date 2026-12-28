@@ -16,7 +16,7 @@ import { orderTotals, referenceProblem } from './orders.js';
 /**
  * Purchase requisitions: a request to buy items, posting nothing. The
  * requester drafts and submits it; someone else approves or rejects it
- * (never the requester); purchasing turns an approved one into a draft
+ * (never the requester, nor anyone who changed it); purchasing turns an approved one into a draft
  * purchase order, choosing the supplier and prices then (the estimates by
  * default). Draft, submitted or approved requisitions may be cancelled.
  */
@@ -56,7 +56,7 @@ const RequisitionParams = z.object({ entityId: z.string().uuid(), requisitionId:
 
 type Body = z.infer<typeof ChangeSchema>;
 type Outcome = { status: number; body: Record<string, unknown> };
-type Header = { id: string; requisition_number: string; status: string; created_by: string };
+type Header = { id: string; requisition_number: string; status: string; created_by: string; edited_by: string[] };
 
 /** The estimate: each line's quantity x estimated price, rounded, added up (lines with no estimate count nothing). */
 export function estimatedTotal(lines: Array<{ quantity: string; estimatedPrice?: string | undefined }>): string {
@@ -67,7 +67,7 @@ const NAME = (alias: string) =>
   `COALESCE(NULLIF(trim(concat_ws(' ', ${alias}.profile->>'firstName', ${alias}.profile->>'lastName')), ''), ${alias}.email)`;
 const SELECT = `SELECT r.id, r.requisition_number, r.request_date::text AS request_date, r.needed_by::text AS needed_by, r.purpose, r.currency,
                        r.estimated_total::text AS estimated_total, r.status, r.suggested_supplier_id, s.name AS suggested_supplier_name,
-                       r.created_by AS requested_by_id, ${NAME('ru')} AS requested_by, r.created_at, r.submitted_at,
+                       r.created_by AS requested_by_id, r.edited_by AS edited_by_ids, ${NAME('ru')} AS requested_by, r.created_at, r.submitted_at,
                        r.decided_by AS decided_by_id, ${NAME('du')} AS decided_by, r.decided_at, r.decision_note,
                        r.purchase_order_id, po.order_number AS purchase_order_number
                   FROM purchase_requisition r
@@ -97,7 +97,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
 
   async function lockRequisition(client: PoolClient, entityId: string, id: string): Promise<Header | null> {
     return (await client.query(
-      'SELECT id, requisition_number, status, created_by FROM purchase_requisition WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [id, entityId]
+      'SELECT id, requisition_number, status, created_by, edited_by FROM purchase_requisition WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [id, entityId]
     )).rows[0] ?? null;
   }
 
@@ -179,7 +179,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
     const body = (request.body as z.output<typeof ChangeSchema>);
     const problem = await checkRequisition(request, entityId, body);
     if (problem) return reply.code(problem.status).send(problem.body);
-    const { tenantId } = request.tenantContext!;
+    const { tenantId, userId } = request.tenantContext!;
     try {
       const outcome: Outcome = await fastify.pg.transaction(async (client: PoolClient) => {
         const r = await lockRequisition(client, entityId, requisitionId);
@@ -187,9 +187,10 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
         if (r.status !== 'DRAFT') return wrongStatus(r);
         await client.query(
           `UPDATE purchase_requisition SET requisition_number = COALESCE(NULLIF($2, ''), requisition_number), request_date = $3, needed_by = $4, purpose = $5, suggested_supplier_id = $6,
-             currency = $7, estimated_total = $8, updated_at = now() WHERE id = $1`,
+             currency = $7, estimated_total = $8, updated_at = now(),
+             edited_by = CASE WHEN $9::uuid = ANY(edited_by) THEN edited_by ELSE edited_by || $9::uuid END WHERE id = $1`,
           [requisitionId, body.requisitionNumber, body.requestDate, body.neededBy ?? null, body.purpose || null, body.suggestedSupplierId ?? null,
-            body.currency, estimatedTotal(body.lines)]
+            body.currency, estimatedTotal(body.lines), userId]
         );
         await client.query('DELETE FROM purchase_requisition_line WHERE requisition_id = $1', [requisitionId]);
         await insertLines(client, requisitionId, tenantId, entityId, body.lines);
@@ -224,6 +225,9 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
         if (!(move.from as readonly string[]).includes(r.status)) return wrongStatus(r);
         if (move.decides && r.created_by === userId) {
           return { status: 403, body: refusal('sod_own_requisition', 'You made this requisition, so someone else must approve or reject it') };
+        }
+        if (move.decides && r.edited_by.includes(userId)) {
+          return { status: 403, body: refusal('sod_edited_requisition', 'You changed this requisition, so someone else must approve or reject it') };
         }
         if (action === 'reject' && !note) return { status: 400, body: refusal('requisition_reason_needed', 'Say why the requisition is rejected') };
         await client.query(

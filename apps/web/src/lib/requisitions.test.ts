@@ -55,6 +55,7 @@ describe('requisition actions', () => {
   it('lets someone else decide a submitted one, never its requester', () => {
     expect(requisitionActions({ status: 'SUBMITTED', requested_by_id: 'u1' }, 'u2', may)).toMatchObject({ decide: true, ownToDecide: false, edit: false, cancel: true });
     expect(requisitionActions({ status: 'SUBMITTED', requested_by_id: 'u1' }, 'u1', may)).toMatchObject({ decide: false, ownToDecide: true });
+    expect(requisitionActions({ status: 'SUBMITTED', requested_by_id: 'u1', edited_by_ids: ['u3', 'u2'] }, 'u2', may)).toMatchObject({ decide: false, ownToDecide: true });
     expect(requisitionActions({ status: 'DRAFT', requested_by_id: 'u1' }, 'u1', may)).toMatchObject({ edit: true, submit: true, decide: false, order: false });
     expect(requisitionActions({ status: 'APPROVED', requested_by_id: 'u1' }, 'u1', { ...may, order: false })).toMatchObject({ order: false, cancel: true });
     expect(requisitionActions({ status: 'ORDERED', requested_by_id: 'u1' }, 'u2', may)).toEqual({ edit: false, submit: false, cancel: false, decide: false, ownToDecide: false, order: false });

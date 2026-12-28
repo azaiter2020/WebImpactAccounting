@@ -94,6 +94,27 @@ describe.skipIf(!integrationEnabled)('purchase requisitions', () => {
     expect([own.status, own.body.code]).toEqual([403, 'sod_own_requisition']);
   });
 
+  it('is not approved by anyone who changed it, even when someone else saved last', async () => {
+    const id = (await draft()).body.id as string;
+    const change = (token: string) => call(app, 'PUT', `${base()}/${id}`, {
+      token, body: { requisitionNumber: '', requestDate: '2026-12-10', currency: 'USD', lines: [{ itemId: item, quantity: '1', estimatedPrice: '9' }] },
+    });
+    // The administrator may approve requisitions: they change this one, then its requester saves it again.
+    expect((await change(admin)).status).toBe(200);
+    expect((await change(admin)).status).toBe(200);
+    expect((await change(requester)).status).toBe(200);
+    await act(id, 'submit', requester);
+    const refused = await act(id, 'approve', admin);
+    expect([refused.status, refused.body.code]).toEqual([403, 'sod_edited_requisition']);
+    expect((await act(id, 'reject', admin, { note: 'No' })).body.code).toBe('sod_edited_requisition');
+    const waiting = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
+      .filter((i: { id: string }) => i.id === id);
+    expect(await waiting(admin)).toEqual([]);
+    expect(await waiting(approver)).toHaveLength(1);
+    expect((await call(app, 'GET', `${base()}/${id}`, { token: approver })).body.edited_by_ids).toHaveLength(2);
+    expect((await act(id, 'approve', approver)).body.status).toBe('APPROVED');
+  });
+
   it('orders an approved requisition into a draft purchase order at the prices given or estimated', async () => {
     const id = (await draft({ requisitionNumber: 'PR-ORD' })).body.id as string;
     await act(id, 'submit', requester);

@@ -197,7 +197,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
   );
 
   const openCount = async (entityId: string, countId: string) => {
-    const count = (await pg.query('SELECT id, status, count_number, warehouse_id, count_date::text AS count_date, created_by, counted_by FROM stock_count WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
+    const count = (await pg.query('SELECT id, status, count_number, warehouse_id, count_date::text AS count_date, created_by, counted_by, counted_by_all FROM stock_count WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
       [countId, entityId])).rows[0];
     if (!count) throw new Refusal(404, refusal('stock_count_not_found', 'Stock count not found'));
     if (count.status !== 'DRAFT') {
@@ -240,7 +240,8 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
               [tenantId, entityId, countId, line.itemId, onHand, line.countedQuantity, line.unitCost ?? null]
             );
           }
-          await pg.query('UPDATE stock_count SET counted_by = $1, counted_at = now() WHERE id = $2', [userId, countId]);
+          await pg.query(`UPDATE stock_count SET counted_by = $1, counted_at = now(),
+             counted_by_all = CASE WHEN $1 = ANY(counted_by_all) THEN counted_by_all ELSE counted_by_all || $1::uuid END WHERE id = $2`, [userId, countId]);
         });
         return reply.send(await readCount(entityId, countId));
       } catch (error) {
@@ -276,7 +277,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
       try {
         await pg.transaction(async () => {
           const count = await openCount(entityId, countId);
-          if (count.created_by === userId || count.counted_by === userId) {
+          if (count.created_by === userId || count.counted_by === userId || count.counted_by_all.includes(userId)) {
             throw new Refusal(403, refusal('sod_own_stock_count', 'You made or counted this stock count, so someone else must post it'));
           }
           const lines = (await pg.query(
