@@ -28,6 +28,8 @@ export const EmployeeBalancesOut = z.object({
     id, number: z.string(), name: z.string(), nameAr: text, active: z.boolean(), owes: money, owed: money, other: money, net: money, lastDay: text,
   }).loose()),
   totals: z.object({ owes: money, owed: money, net: money }).loose(),
+  /** Net pay was left out: the user has no access to payroll. */
+  payHidden: z.boolean(),
 });
 export const EmployeeStatementOut = z.object({
   employee: z.object({ id, number: z.string(), name: z.string(), nameAr: text }).loose(),
@@ -37,6 +39,7 @@ export const EmployeeStatementOut = z.object({
     account: z.object({ code: z.string(), nameEn: z.string(), nameAr: text, type: z.string() }).loose(), debit: money, credit: money, balance: money,
   }).loose()),
   closing: money,
+  payHidden: z.boolean(),
 });
 
 const reconciledSide = z.object({

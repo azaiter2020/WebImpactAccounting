@@ -119,6 +119,25 @@ describe.skipIf(!integrationEnabled)('advances recovered through payroll', () =>
     // Until paid, the employee is owed their pay: 650 owed to them, 50 still owed on the advance.
     const owedPay = (await call(app, 'GET', path('employee-balances'), { token: admin })).body;
     expect(owedPay.employees).toEqual([expect.objectContaining({ number: 'E-1', owes: '50.0000', owed: '650.0000', net: '-600.0000' })]);
+    expect(owedPay.payHidden).toBe(false);
+
+    // Without payroll access: the advance and what the run took back from it, but not the pay, and the answer says so.
+    for (const role of ['ap_clerk', 'general_accountant'] as const) {
+      const token = (await login(app, (await data.user(`pr-${role}`, { tenant: T, role })).email)).accessToken;
+      const seen = (await call(app, 'GET', path('employee-balances'), { token })).body;
+      expect(seen).toMatchObject({ payHidden: true, totals: { owes: '50.0000', owed: '0.0000' } });
+      expect(seen.employees).toEqual([expect.objectContaining({ number: 'E-1', owes: '50.0000', owed: '0.0000', net: '50.0000' })]);
+      const statement = (await call(app, 'GET', path(`employee-balances/${emp['E-1']}`), { token })).body;
+      expect(statement).toMatchObject({ payHidden: true, closing: '50.0000' });
+      expect(statement.lines.map((l: { account: { code: string } }) => l.account.code)).toEqual(['1450', '1450']);
+      expect(JSON.stringify([seen, statement])).not.toContain('650');
+      if (role !== 'general_accountant') continue;
+      // The run's journal still shows every line, but not whose pay a line is.
+      const journalOf = async (as: string) => (await call(app, 'GET', `/journals/${approved.body.journal_id}`, { token: as })).body;
+      const people = (journal: { lines: Array<{ accountCode: string; employeeId: string | null }> }) => journal.lines.filter((l) => l.employeeId).map((l) => l.accountCode);
+      expect(people(await journalOf(token))).toEqual(['1450']);
+      expect(people(await journalOf(admin))).toEqual(['2200', '1450']);
+    }
     const unpaid = (await call(app, 'GET', path('payroll-reconciliation?asOfDate=2026-12-26'), { token: admin })).body;
     expect(unpaid).toMatchObject({ unpaidNetPay: '650.0000', difference: '0.0000', unexplained: '0.0000' });
     const paid = await call(app, 'POST', path(`payroll-runs/${runId}/payment`), { token: admin, body: { paymentDate: '2026-12-26', paidFromAccountId: acc.bank } });

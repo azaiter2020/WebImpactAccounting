@@ -8400,6 +8400,7 @@
     "employees[].other",
     "employees[].owed",
     "employees[].owes",
+    "payHidden",
     "totals",
     "totals.net",
     "totals.owed",
@@ -8439,6 +8440,7 @@
     "lines[].journalId",
     "lines[].journalNumber",
     "lines[].source",
+    "payHidden",
     "to"
    ],
    "400": [

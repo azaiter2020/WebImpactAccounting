@@ -8,6 +8,8 @@
  * liability side (credits less debits on LIABILITY accounts: what is owed to them) and any other
  * account, as at a day. Statement: one employee's lines between two days, with the balance brought
  * forward and a running balance (debits positive: in the employee's debt).
+ *
+ * Net pay is left out for users without payroll access (pay-privacy.ts), and the answer says so.
  * Registered inside arApCashRoutes, so its authentication hook applies.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -18,6 +20,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
 import { EmployeeBalancesOut, EmployeeStatementOut, LedgerRefused } from './ledger-schemas.js';
+import { netPayAccountsSql, seesPay } from '../assets-tax-payroll-projects/pay-privacy.js';
 import { CLAIM_APPROVE, CLAIM_CREATE, CLAIM_PAY } from './expense-claims.js';
 
 const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
@@ -33,6 +36,7 @@ export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<v
   fastify.get('/entities/:entityId/employee-balances', { ...guard, schema: { querystring: BalancesQuery, response: { 200: EmployeeBalancesOut } } }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(EntityParams, request.params, 'params');
     const { asOf } = parseRequest(BalancesQuery, request.query ?? {}, 'query');
+    const pay = seesPay(request.user);
     const rows = (await fastify.pg.query(
       `SELECT e.id, e.employee_number, e.first_name, e.last_name, e.name_ar, e.employment_status,
               COALESCE(SUM(l.debit_func - l.credit_func) FILTER (WHERE a.account_type = 'ASSET'), 0)::numeric(19,4)::text AS owes,
@@ -45,19 +49,20 @@ export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<v
        JOIN account a ON a.id = l.account_id
        JOIN payroll_employee e ON e.id = l.employee_id
        WHERE j.legal_entity_id = $1 AND j.posted_at IS NOT NULL AND ($2::date IS NULL OR j.accounting_date <= $2::date)
+         AND ($3::boolean OR l.account_id NOT IN ${netPayAccountsSql('$1')})
        GROUP BY e.id
        HAVING SUM(l.debit_func - l.credit_func) <> 0
            OR COALESCE(SUM(l.debit_func - l.credit_func) FILTER (WHERE a.account_type = 'ASSET'), 0) <> 0
            OR COALESCE(SUM(l.credit_func - l.debit_func) FILTER (WHERE a.account_type = 'LIABILITY'), 0) <> 0
        ORDER BY e.employee_number`,
-      [entityId, asOf ?? null]
+      [entityId, asOf ?? null, pay]
     )).rows;
     const employees = rows.map((r) => ({
       id: r.id, number: r.employee_number, name: `${r.first_name} ${r.last_name}`, nameAr: r.name_ar ?? null, active: r.employment_status === 'ACTIVE',
       owes: r.owes, owed: r.owed, other: r.other, net: r.net, lastDay: r.last_day,
     }));
     const sum = (k: 'owes' | 'owed' | 'net') => Money.toString(employees.reduce((s, e) => Money.add(s, e[k]), Money.fromString('0')));
-    return { asOf: asOf ?? null, employees, totals: { owes: sum('owes'), owed: sum('owed'), net: sum('net') } };
+    return { asOf: asOf ?? null, employees, totals: { owes: sum('owes'), owed: sum('owed'), net: sum('net') }, payHidden: !pay };
   });
 
   fastify.get('/entities/:entityId/employee-balances/:employeeId', { ...guard, schema: { querystring: StatementQuery, response: { 200: EmployeeStatementOut, ...LedgerRefused } } }, async (request, reply) => {
@@ -68,8 +73,10 @@ export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<v
       'SELECT id, employee_number, first_name, last_name, name_ar FROM payroll_employee WHERE id = $1 AND legal_entity_id = $2', [employeeId, entityId]
     )).rows[0];
     if (!employee) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
+    const pay = seesPay(request.user);
     // Reversed journals too: the reversal counts, so what it reverses must.
-    const posted = `j.legal_entity_id = $1 AND j.posted_at IS NOT NULL AND l.employee_id = $2`;
+    const posted = `j.legal_entity_id = $1 AND j.posted_at IS NOT NULL AND l.employee_id = $2
+         ${pay ? '' : `AND l.account_id NOT IN ${netPayAccountsSql('$1')}`}`;
     const forward = (await fastify.pg.query(
       `SELECT COALESCE(SUM(l.debit_func - l.credit_func), 0)::numeric(19,4)::text AS b FROM journal_line l JOIN journal_header j ON j.id = l.journal_id
        WHERE ${posted} AND $3::date IS NOT NULL AND j.accounting_date < $3::date`, [entityId, employeeId, from ?? null]
@@ -95,6 +102,7 @@ export async function employeeBalanceRoutes(fastify: FastifyInstance): Promise<v
         };
       }),
       closing: Money.toString(running),
+      payHidden: !pay,
     };
   });
 }

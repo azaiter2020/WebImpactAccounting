@@ -33,6 +33,7 @@ import { buildStandard, prepareStandard, type StandardStatement } from './standa
 import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { CreateJournalSchema, JournalDraftSchema, checkJournalDraft as checkDraft, createManualJournal, insertJournalLines, type JournalDraft } from './journal-drafts.js';
 import { isoDate } from '../../utils/request-validation.js';
+import { netPayAccountsSql, seesPay } from '../assets-tax-payroll-projects/pay-privacy.js';
 
 
 const dateSchema = isoDate;
@@ -910,13 +911,16 @@ export async function accountingRoutes(app: FastifyInstance) {
     const people = Object.fromEntries(peopleResult.rows.map((u: { id: string; name: string }) => [u.id, u.name]));
 
     const linesResult = await fastify.pg.query(
-      `SELECT jl.*, a.code as account_code, a.name_en as account_name_en
+      `SELECT jl.*, a.code as account_code, a.name_en as account_name_en,
+              jl.employee_id IS NOT NULL AND jl.account_id IN ${netPayAccountsSql('$2')} AS net_pay
        FROM journal_line jl
        JOIN account a ON jl.account_id = a.id
        WHERE jl.journal_id = $1
        ORDER BY jl.line_number`,
-      [id]
+      [id, header.legal_entity_id]
     );
+    // Whose net pay a posted line is, only for those with payroll access. A draft keeps it: its lines are sent back when it is saved.
+    const hidesPay = header.posted_at !== null && !seesPay(request.user);
 
     reply.send({
       id: header.id,
@@ -978,7 +982,7 @@ export async function accountingRoutes(app: FastifyInstance) {
         exchangeRate: decimalText(l.exchange_rate),
         customerId: l.customer_id,
         supplierId: l.supplier_id,
-        employeeId: l.employee_id,
+        employeeId: hidesPay && l.net_pay ? null : l.employee_id,
         assetId: l.asset_id,
         projectId: l.project_id,
         costCenterId: l.cost_center_id,

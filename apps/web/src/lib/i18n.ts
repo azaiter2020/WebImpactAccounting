@@ -782,6 +782,7 @@ const en = {
   'adv.problem.instalment': 'The instalment must be above zero and not more than the advance.',
   'eb.title': 'Balances by employee',
   'eb.intro': 'From the ledger: advances not yet used or handed back are owed by the employee; claims approved and not yet paid back, and pay from approved payroll runs not yet paid, are owed to them.',
+  'eb.payHidden': 'Pay is not shown: seeing it needs access to payroll.',
   'eb.asOf': 'As at',
   'eb.empty': 'No employee owes or is owed anything.',
   'eb.loadFailed': 'Unable to load the employee balances.',

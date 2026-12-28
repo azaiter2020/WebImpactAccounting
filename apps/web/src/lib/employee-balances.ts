@@ -11,7 +11,10 @@ export type EmployeeBalance = {
   id: string; number: string; name: string; nameAr: string | null; active: boolean;
   owes: string; owed: string; other: string; net: string; lastDay: string | null;
 };
-export type EmployeeBalances = { asOf: string | null; employees: EmployeeBalance[]; totals: { owes: string; owed: string; net: string } };
+export type EmployeeBalances = { asOf: string | null; employees: EmployeeBalance[]; totals: { owes: string; owed: string; net: string };
+  /** Net pay was left out: the user has no access to payroll. */
+  payHidden?: boolean;
+};
 export type EmployeeStatementLine = {
   journalId: string; journalNumber: string; date: string; source: string; description: string | null;
   account: { code: string; nameEn: string; nameAr: string | null; type: string }; debit: string; credit: string; balance: string;

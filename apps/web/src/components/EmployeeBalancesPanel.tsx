@@ -79,6 +79,7 @@ export function EmployeeBalancesPanel({ token, entityId, refresh }: { token: str
         </label>
       </div>
       <p className="muted">{t('eb.intro')}</p>
+      {balances?.payHidden && <p className="muted">{t('eb.payHidden')}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {balances && balances.employees.length === 0 && <p className="empty">{t('eb.empty')}</p>}
       {balances && balances.employees.length > 0 && (
