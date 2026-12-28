@@ -3,7 +3,7 @@
 import { Download, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
-import { formatAmount, subtractAmounts } from '../lib/amounts';
+import { formatAmount, isNegativeAmount, scaledAmount, subtractAmounts, sumAmounts } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
   CATEGORY_ACCOUNT_TYPES, DEPRECIATION_METHODS, DISPOSAL_ACCOUNT_TYPES, assetSideState, blankCategory, categoryRequest, createCategory,
@@ -326,8 +326,8 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
         </div>
         {result !== null && (
           <p className="full-line">
-            <span className={`state ${result < 0 ? 'tone-warning' : 'tone-success'}`}>
-              {t(result < 0 ? 'p4.disp.loss' : 'p4.disp.gain', { amount: formatAmount(Math.abs(result)) })}
+            <span className={`state ${isNegativeAmount(result) ? 'tone-warning' : 'tone-success'}`}>
+              {t(isNegativeAmount(result) ? 'p4.disp.loss' : 'p4.disp.gain', { amount: formatAmount(result.replace('-', '')) })}
             </span>
           </p>
         )}
@@ -394,10 +394,10 @@ export function ImpairForm({ token, entityId, asset, notify, onDone, onClose, re
         </div>
         <div className="field"><label htmlFor="imp-value">{form.by === 'recoverable' ? t('p4.imp.recoverable') : t(reversing ? 'p4.rev.amount' : 'p4.imp.amount')}</label><input id="imp-value" type="number" min="0" step="0.01" value={form.value} onChange={(e) => set({ value: e.target.value })} /></div>
         <div className="field full-line"><label htmlFor="imp-reason">{t('p4.imp.reason')}</label><textarea id="imp-reason" rows={2} maxLength={2000} value={form.reason} onChange={(e) => set({ reason: e.target.value })} /></div>
-        {change !== null && change > 0 && (reversing || change <= Number(asset.bookValue)) && (
+        {change !== null && scaledAmount(change) > BigInt(0) && (reversing || !isNegativeAmount(subtractAmounts(asset.bookValue, change))) && (
           <p className="full-line">
             <span className={`state ${reversing ? 'tone-success' : 'tone-warning'}`}>
-              {t(reversing ? 'p4.rev.preview' : 'p4.imp.preview', { amount: formatAmount(change), after: formatAmount(Number(asset.bookValue) + (reversing ? change : -change)) })}
+              {t(reversing ? 'p4.rev.preview' : 'p4.imp.preview', { amount: formatAmount(change), after: formatAmount(reversing ? sumAmounts([asset.bookValue, change]) : subtractAmounts(asset.bookValue, change)) })}
             </span>
           </p>
         )}

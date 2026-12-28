@@ -4,7 +4,7 @@
  */
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
-import { typedAmount } from './amounts';
+import { amountString, isNegativeAmount, scaledAmount, subtractAmounts, typedAmount, typedScaled } from './amounts';
 import { csvField } from './reports';
 
 type Fetch = typeof fetch;
@@ -180,10 +180,9 @@ export function disposalRequest(form: DisposalForm): { body: Record<string, unkn
 }
 
 /** The gain (positive) or loss (negative) the disposal would show, from the book value now. */
-export function disposalGainLoss(bookValue: string | number, proceeds: string): number | null {
-  const p = proceeds.trim() === '' ? 0 : Number(proceeds);
-  if (!Number.isFinite(p) || p < 0) return null;
-  return (Math.round(p * 10000) - Math.round(Number(bookValue) * 10000)) / 10000;
+export function disposalGainLoss(bookValue: string | number, proceeds: string): string | null {
+  const received = typedScaled(proceeds);
+  return received === null ? null : amountString(received - scaledAmount(bookValue));
 }
 
 export async function disposeAsset(
@@ -215,14 +214,13 @@ export type ImpairmentProblem = 'date' | 'value' | 'notBelow' | 'reason';
  * or the amount), or for a reversal the write-back before the API's limits
  * (recoverable amount less book value); null while it is not a number.
  */
-export function impairmentPreview(bookValue: string | number, form: ImpairmentForm, reversal = false): number | null {
+export function impairmentPreview(bookValue: string | number, form: ImpairmentForm, reversal = false): string | null {
   if (form.value.trim() === '') return null;
-  const value = Number(form.value);
-  if (!Number.isFinite(value) || value < 0) return null;
-  const book = Math.round(Number(bookValue) * 10000);
-  if (form.by === 'amount') return value;
-  const difference = (book - Math.round(value * 10000)) / 10000;
-  return reversal ? -difference : difference;
+  const value = typedScaled(form.value);
+  if (value === null) return null;
+  if (form.by === 'amount') return amountString(value);
+  const book = scaledAmount(bookValue);
+  return amountString(reversal ? value - book : book - value);
 }
 
 /** The impairment to send, or the first problem. Book value checks are the API's too. */
@@ -232,7 +230,7 @@ export function impairmentRequest(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.impairmentDate)) return { problem: 'date' };
   const change = impairmentPreview(bookValue, form, reversal);
   if (change === null) return { problem: 'value' };
-  if (change <= 0 || (!reversal && change > Number(bookValue))) {
+  if (scaledAmount(change) <= BigInt(0) || (!reversal && isNegativeAmount(subtractAmounts(bookValue, change)))) {
     return { problem: form.by === 'recoverable' ? (reversal ? 'notAbove' : 'notBelow') : 'value' };
   }
   if (!form.reason.trim()) return { problem: 'reason' };

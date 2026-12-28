@@ -28,7 +28,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
 import { assetCardPrintHref } from '../../lib/asset-card-print';
-import { formatAmount, typedAmount } from '../../lib/amounts';
+import { formatAmount, sumAmounts, typedAmount } from '../../lib/amounts';
 import { errorText, readApiError } from '../../lib/api-error';
 import {
   assetRegisterCsv, filterRegister, listCategories, loadAssetReconciliation, placementParts, registerChoices, REGISTER_NONE,
@@ -250,8 +250,8 @@ export default function PhaseFourPage() {
     }, () => t('p4.costRecorded'), t('p4.costFailed'));
   }
 
-  const bookValue = assets.reduce((sum, asset) => sum + Number(asset['current_book_value'] || 0), 0);
-  const cost = assets.filter((asset) => asset.status !== 'DISPOSED').reduce((sum, asset) => sum + Number(asset['acquisition_cost'] || 0), 0);
+  const bookValue = sumAmounts(assets.map((asset) => text(asset['current_book_value'])));
+  const cost = sumAmounts(assets.filter((asset) => asset.status !== 'DISPOSED').map((asset) => text(asset['acquisition_cost'])));
   const mayAddAsset = can(access, 'createAsset');
   const mayDispose = can(access, 'disposeAsset');
   const disposingAsset = assets.find((a) => a.id === disposing);

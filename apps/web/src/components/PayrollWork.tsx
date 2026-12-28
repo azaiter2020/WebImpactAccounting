@@ -2,7 +2,7 @@
 
 import { Banknote, Plus, Users } from 'lucide-react';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
-import { formatAmount } from '../lib/amounts';
+import { amountString, formatAmount, typedScaled } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { describeSource } from '../lib/journals';
@@ -291,7 +291,7 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
             {form.lines.map((line, index) => {
               const employee = byId.get(line.employeeId);
               const name = employee ? `${employee.employee_number} · ${fullName(employee)}` : line.employeeId;
-              const net = (Math.round(Number(line.grossPay || 0) * 10000) - Math.round(Number(line.deductions || 0) * 10000)) / 10000;
+              const gross = typedScaled(line.grossPay), deductions = typedScaled(line.deductions);
               return (
                 <tr key={line.employeeId}>
                   <td><input type="checkbox" checked={line.include} aria-label={t('pay.run.includeOne', { name })} onChange={(e) => setLine(index, { include: e.target.checked })} /></td>
@@ -303,7 +303,7 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
                         value={line[field]} onChange={(e) => setLine(index, { [field]: e.target.value })} />
                     </td>
                   ))}
-                  <td className="number">{line.include && Number.isFinite(net) ? formatAmount(net) : ''}</td>
+                  <td className="number">{line.include && gross !== null && deductions !== null ? formatAmount(amountString(gross - deductions)) : ''}</td>
                 </tr>
               );
             })}

@@ -93,6 +93,13 @@ export function typedAmount(typed: string): string {
   return text === '' ? '0' : text;
 }
 
+/** A typed amount as ten-thousandths, blank as zero, rounded past four decimals; null when it is not a number of zero or more. */
+export function typedScaled(typed: string): bigint | null {
+  const value = Number(typed);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return parseAmount(typed) ?? scaledAmount(value);
+}
+
 /**
  * An amount from the API (an exact decimal string such as "-1250.5000", or a number) as
  * signed ten-thousandths; beyond four decimals it rounds half away from zero. Not a number: 0.

@@ -63,8 +63,10 @@ describe('asset disposals', () => {
   });
 
   it('shows the gain or loss against book value', () => {
-    expect(disposalGainLoss('3400.0000', '3500')).toBe(100);
-    expect(disposalGainLoss('1133.3300', '')).toBe(-1133.33);
+    expect(disposalGainLoss('3400.0000', '3500')).toBe('100');
+    expect(disposalGainLoss('1133.3300', '')).toBe('-1133.33');
+    // Exact where ordinary numbers lose the last places.
+    expect(disposalGainLoss('123456789012345.6789', '123456789012345.68')).toBe('0.0011');
     expect(disposalGainLoss('10', 'x')).toBeNull();
   });
 
@@ -79,8 +81,8 @@ describe('impairment', () => {
   const form = (over: Partial<ImpairmentForm> = {}): ImpairmentForm => ({ impairmentDate: '2026-12-31', by: 'recoverable', value: '3150', reason: 'Market fell', ...over });
 
   it('works out the write-down from a recoverable amount or takes the amount', () => {
-    expect(impairmentPreview('3500.0000', form())).toBe(350);
-    expect(impairmentPreview('3500', form({ by: 'amount', value: '60' }))).toBe(60);
+    expect(impairmentPreview('3500.0000', form())).toBe('350');
+    expect(impairmentPreview('3500', form({ by: 'amount', value: '60' }))).toBe('60');
     expect(impairmentPreview('3500', form({ value: '' }))).toBeNull();
   });
 
@@ -94,7 +96,7 @@ describe('impairment', () => {
   });
 
   it('writes back up to a recoverable amount above the book value', () => {
-    expect(impairmentPreview('3000', form({ value: '3400' }), true)).toBe(400);
+    expect(impairmentPreview('3000', form({ value: '3400' }), true)).toBe('400');
     expect(impairmentRequest(form({ value: '3400' }), '3000', 'k', true)).toEqual({ body: { reversalDate: '2026-12-31', recoverableAmount: '3400', reason: 'Market fell', idempotencyKey: 'k' } });
     expect(impairmentRequest(form({ value: '2900' }), '3000', 'k', true)).toEqual({ problem: 'notAbove' });
     // An amount above the book value is fine to ask for: the API says how much can come back.
