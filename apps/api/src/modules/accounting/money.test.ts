@@ -16,6 +16,7 @@ describe.skipIf(!integrationEnabled)('money arithmetic', () => {
   let cash: string;
   let revenue: string;
   let receivable: string;
+  let taxPayable: string;
   let customerId: string;
 
   const token = async (label: string) => {
@@ -41,6 +42,7 @@ describe.skipIf(!integrationEnabled)('money arithmetic', () => {
     )).rows[0].id as string;
     cash = await account('1000', 'ASSET', 'DEBIT');
     receivable = await account('1100', 'ASSET', 'DEBIT');
+    taxPayable = await account('2100', 'LIABILITY', 'CREDIT');
     revenue = await account('4000', 'REVENUE', 'CREDIT');
     customerId = (await data.owner.query(
       `INSERT INTO customer (tenant_id, legal_entity_id, code, name, account_id)
@@ -139,6 +141,7 @@ describe.skipIf(!integrationEnabled)('money arithmetic', () => {
           dueDate: '2027-01-06',
           currency: 'USD',
           arAccountId: receivable,
+          taxAccountId: taxPayable,
           idempotencyKey: number,
           lines: lines.map((line) => ({ ...line, accountId: revenue })),
         },
