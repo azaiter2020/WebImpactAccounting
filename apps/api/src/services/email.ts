@@ -22,7 +22,7 @@ export interface OutgoingEmail {
   to: string;
   subject: string;
   text: string;
-  /** Files sent with it (email_message.attachments), removed from the outbox once sent or given up on. */
+  /** Files sent with it (email_message.attachments), removed from the outbox once sent, or given up on for good (NOT_RETRIABLE_KINDS). */
   attachments?: EmailAttachment[];
 }
 
@@ -40,11 +40,14 @@ export const MAX_ATTEMPTS = 5;
  * password reset link or an invitation (identity/password-reset-link.ts), a
  * payment reminder to a customer (ar-ap-cash/payment-reminders.ts: user_id is
  * whoever sent it, so it is cancelled if they leave before it goes), a payment
- * advice to a supplier (ar-ap-cash/payment-runs.ts, likewise).
+ * advice to a supplier (ar-ap-cash/payment-runs.ts, likewise), a sign-in from a
+ * new kind of device (identity/routes.ts).
  */
-export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset', 'user_invitation', 'payment_reminder', 'payment_advice', 'customer_invoice', 'customer_statement', 'customer_receipt', 'customer_quotation', 'supplier_purchase_order', 'customer_sales_order', 'email_confirmation'];
+export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset', 'user_invitation', 'payment_reminder', 'payment_advice', 'customer_invoice', 'customer_statement', 'customer_receipt', 'customer_quotation', 'supplier_purchase_order', 'customer_sales_order', 'email_confirmation', 'new_sign_in'];
 /** Kinds whose text holds a secret (a link to set a password or confirm an address): it is blanked once the email is sent or given up on. */
 export const SECRET_EMAIL_KINDS = ['password_reset', 'user_invitation', 'email_confirmation'];
+/** Kinds that cannot be sent again once failed: the link is blanked, or the report is run again instead, so its file is dropped. */
+export const NOT_RETRIABLE_KINDS = [...SECRET_EMAIL_KINDS, 'report_schedule_run'];
 const BLANKED = '[removed once sent]';
 /** Minutes to wait after the nth failed attempt. */
 const RETRY_MINUTES = [5, 15, 60, 240];
@@ -85,8 +88,8 @@ export function logTransport(log: { info: (obj: object, msg: string) => void }):
 export async function smtpTransport(smtpUrl: string): Promise<EmailTransport> {
   let nodemailer: any;
   try {
-    const moduleName = 'nodemailer';
-    nodemailer = await import(moduleName);
+    // Named in the import itself, so the worker's bundle (docker/Dockerfile.worker) carries it.
+    nodemailer = await import('nodemailer');
   } catch {
     throw new Error('MAIL_TRANSPORT=smtp needs the nodemailer package: npm install nodemailer -w apps/api');
   }
@@ -191,9 +194,9 @@ export async function deliverPendingEmails(
         `UPDATE email_message SET status = $2::text, last_error = $3, updated_at = now(),
            next_attempt_at = now() + make_interval(mins => $4),
            body_text = CASE WHEN $2::text = 'FAILED' AND kind = ANY($5::text[]) THEN $6 ELSE body_text END,
-           attachments = CASE WHEN $2::text = 'FAILED' THEN NULL ELSE attachments END
+           attachments = CASE WHEN $2::text = 'FAILED' AND kind = ANY($7::text[]) THEN NULL ELSE attachments END
          WHERE id = $1`,
-        [email.id, giveUp ? 'FAILED' : 'PENDING', message, retryDelayMinutes(email.attempts), SECRET_EMAIL_KINDS, BLANKED]
+        [email.id, giveUp ? 'FAILED' : 'PENDING', message, retryDelayMinutes(email.attempts), SECRET_EMAIL_KINDS, BLANKED, NOT_RETRIABLE_KINDS]
       );
       fastify.log.warn({ emailId: email.id, attempts: email.attempts, giveUp, error: message }, 'Email delivery failed');
       if (giveUp) result.failed++; else result.retrying++;

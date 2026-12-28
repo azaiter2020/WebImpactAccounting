@@ -6,23 +6,20 @@
  * subject, kind, status, attempts and the last error. Never the text, which for
  * some kinds holds a link to set a password or confirm an address.
  *
- * A failed email can be sent again unless its text or attachment is gone: the
- * links of SECRET_EMAIL_KINDS are blanked when they fail (the person asks for a
- * new one), and a failed email's attachments are dropped (a scheduled report is
- * run again instead).
+ * A failed email can be sent again, with its attachments, unless its text or
+ * attachment is gone: the links of SECRET_EMAIL_KINDS are blanked when they fail
+ * (the person asks for a new one), and a scheduled report's file is dropped (it
+ * is run again instead).
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
-import { SECRET_EMAIL_KINDS } from '../../services/email.js';
+import { NOT_RETRIABLE_KINDS } from '../../services/email.js';
 
 export const READ_PERMISSION = 'notification.email.read';
 export const RETRY_PERMISSION = 'notification.email.retry';
-
-/** Kinds that cannot be sent again once failed (the text or attachment is gone). */
-export const NOT_RETRIABLE_KINDS = [...SECRET_EMAIL_KINDS, 'report_schedule_run'];
 
 const Status = z.enum(['PENDING', 'SENT', 'FAILED', 'CANCELLED']);
 

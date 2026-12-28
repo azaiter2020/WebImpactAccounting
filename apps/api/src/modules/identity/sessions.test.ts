@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Buffer } from 'node:buffer';
 import type { FastifyInstance } from 'fastify';
-import { PASSWORD, TestData, call, decodeJwt, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { PASSWORD, TestData, call, deliverTenantEmails, decodeJwt, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { MAX_SESSIONS } from './sessions.js';
 
 // Signed-in devices (sessions.ts): each sign-in is its own session, listed and ended by its owner.
@@ -121,6 +121,8 @@ describe.skipIf(!integrationEnabled)('signed-in devices', () => {
     // Known from then on.
     expect(await signIn(IPHONE)).toBe(200);
     expect(await told()).toHaveLength(1);
+    // It is sent, not cancelled for having no notification behind it.
+    expect((await deliverTenantEmails(app, data.owner, T.tenantId)).sentTo).toContain(user.email);
   });
 
   it('signs out every device when the password is changed or reset by an administrator', async () => {

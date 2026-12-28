@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { MAX_ATTEMPTS, deliverPendingEmails } from '../../services/email.js';
 import { TestData, call, deliverTenantEmails, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 
 describe.skipIf(!integrationEnabled)('Emails sent (the outbox, for administrators)', () => {
@@ -88,6 +89,28 @@ describe.skipIf(!integrationEnabled)('Emails sent (the outbox, for administrator
     const again = await call(app, 'POST', `/email-messages/${failed}/retry`, { token: adminToken });
     expect(again.status).toBe(409);
     expect(again.body).toMatchObject({ code: 'email_retry_not_failed', details: { status: 'SENT' } });
+  });
+
+  it('keeps the file of a failed document email, so sending it again sends the file too', async () => {
+    const file = { filename: 'INV-9.pdf', contentType: 'application/pdf', contentBase64: 'JVBERi0=' };
+    const withFile = async (kind: string) => {
+      const id = await queue(T, admin.id, kind, 'PENDING', { to: `${kind}@example.test` });
+      await data.owner.query('UPDATE email_message SET attachments = $2, attempts = $3 WHERE id = $1', [id, JSON.stringify([file]), MAX_ATTEMPTS - 1]);
+      return id;
+    };
+    const invoice = await withFile('customer_invoice');
+    const report = await withFile('report_schedule_run');
+    await deliverPendingEmails(app, { name: 'down', send: async () => { throw new Error('SMTP is down'); } }, { tenantId: T.tenantId, from: 'ERP <erp@x.test>' });
+    const row = async (id: string) => (await data.owner.query('SELECT status, attachments FROM email_message WHERE id = $1', [id])).rows[0];
+    expect(await row(invoice)).toEqual({ status: 'FAILED', attachments: [file] });
+    // A failed report is run again instead: its file goes.
+    expect(await row(report)).toEqual({ status: 'FAILED', attachments: null });
+
+    expect((await call(app, 'POST', `/email-messages/${invoice}/retry`, { token: adminToken })).status).toBe(200);
+    const sent: unknown[] = [];
+    await deliverPendingEmails(app, { name: 'test', send: async (email) => { sent.push(email.attachments); } }, { tenantId: T.tenantId, from: 'ERP <erp@x.test>' });
+    expect(sent).toEqual([[file]]);
+    expect(await row(invoice)).toEqual({ status: 'SENT', attachments: null });
   });
 
   it.each(['password_reset', 'user_invitation', 'email_confirmation', 'report_schedule_run'])(
