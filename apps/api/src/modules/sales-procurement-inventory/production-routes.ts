@@ -335,6 +335,15 @@ export async function productionRoutes(fastify: FastifyInstance) {
       // Work in progress is not stock: an item's inventory account would count it twice in the inventory reconciliation.
       const stockAccount = (await pg.query('SELECT code FROM item WHERE legal_entity_id = $1 AND inventory_account_id = $2 LIMIT 1', [entityId, body.wipAccountId])).rows[0];
       if (stockAccount) return reply.code(400).send(refusal('wip_account_is_inventory', `The work in progress account is item ${stockAccount.code}'s inventory account: give it an account of its own`, { item: stockAccount.code }));
+      // Orders in progress hold materials on the account set now, and complete against whichever is set then.
+      const set = await readAccounts(entityId);
+      if (set && set.wipAccountId !== body.wipAccountId) {
+        const { orders } = await reconcileWip(pg, entityId, 'infinity');
+        if (orders[0]) {
+          return reply.code(409).send(refusal('wip_account_in_use', `Production order ${orders[0].orderNumber} still holds materials in work in progress: complete it or return them before changing the account`,
+            { order: orders[0].orderNumber, count: orders.length }));
+        }
+      }
       const { tenantId, userId } = request.tenantContext!;
       await pg.query(
         `INSERT INTO manufacturing_accounts (legal_entity_id, tenant_id, wip_account_id, conversion_account_id, updated_by)

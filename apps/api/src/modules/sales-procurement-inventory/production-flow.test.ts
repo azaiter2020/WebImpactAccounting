@@ -153,6 +153,17 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
     expect((await act('cancel', { reason: 'x' }, token.production)).body.code).toBe('production_order_has_wip');
   });
 
+  it('keeps the work in progress account while an order holds materials on it', async () => {
+    const other = (await data.owner.query(
+      `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from)
+       SELECT chart_of_accounts_id, '1351', '1351', '1351', 'ASSET', 'DEBIT', '2026-01-01' FROM account WHERE id = $1 RETURNING id`, [acc.wip]
+    )).rows[0].id;
+    const refused = await call(app, 'PUT', path('manufacturing-accounts'), { token: token.chief!, body: { wipAccountId: other } });
+    expect([refused.status, refused.body.code]).toEqual([409, 'wip_account_in_use']);
+    // The same account again, with another conversion account, is no change to it.
+    expect((await call(app, 'PUT', path('manufacturing-accounts'), { token: token.chief!, body: { wipAccountId: acc.wip, conversionAccountId: acc.conversion } })).status).toBe(200);
+  });
+
   it('completes the order at actual cost and leaves nothing in work in progress', async () => {
     expect((await act('complete', { date: '2026-12-04', producedQuantity: '25' })).body.code).toBe('production_complete_before_issue');
     const done = await act('complete', { date: '2026-12-07', producedQuantity: '25', conversionCost: '42' });

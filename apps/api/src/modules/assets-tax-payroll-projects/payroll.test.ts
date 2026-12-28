@@ -261,6 +261,14 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     expect((await forecast(`asOf=2026-12-20&weeks=2&currency=${other}`)).payrollOwed).toBeNull();
   });
 
+  it('keeps the accounts something is still owed on, until it is paid over', async () => {
+    const deductions = await setAccounts({ deductionsAccountId: acc.contributions });
+    expect([deductions.status, deductions.body]).toMatchObject([409, { code: 'payroll_account_in_use', details: { role: 'deductions_payable' } }]);
+    const contributions = await setAccounts({ contributionsAccountId: acc.deductions });
+    expect([contributions.status, contributions.body]).toMatchObject([409, { code: 'payroll_account_in_use', details: { role: 'contributions_payable' } }]);
+    expect((await setAccounts()).status).toBe(200);
+  });
+
   it('pays the net pay once, from an asset account, not before the run, and only for those allowed', async () => {
     const pay = (body: Record<string, unknown>, as = token) => call(app, 'POST', path(`payroll-runs/${runId}/payment`), {
       token: as, body: { paymentDate: '2026-12-28', paidFromAccountId: acc.bank, ...body },

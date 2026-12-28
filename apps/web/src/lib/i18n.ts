@@ -5884,6 +5884,8 @@ const en = {
   'err.payroll_run_empty': 'The run pays nothing',
   'err.payroll_run_number_used': 'Payroll run {run} already exists',
   'err.payroll_accounts_not_set': 'This company has no payroll accounts yet',
+  'err.payroll_account_in_use': 'The {role} account cannot change while {owed} is still owed on it: pay that over first',
+  'err.wip_account_in_use': 'The work in progress account cannot change while production order {order} holds materials: complete it or return them first',
   'err.payroll_net_pay_shared': 'Net pay needs an account of its own: what is paid to employees and what is owed to the authorities are settled apart',
   'err.employee_number_used': 'Employee {employee} already exists',
   'err.payroll_run_not_found': 'Payroll run not found',

@@ -473,6 +473,19 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       if (body.netPayAccountId === body.deductionsAccountId || body.netPayAccountId === body.contributionsAccountId) {
         return reply.code(400).send(refusal('payroll_net_pay_shared', 'Net pay needs an account of its own: what is paid to employees and what is owed to the authorities are settled apart'));
       }
+      // What is owed to the authorities is paid from the account set at the time, so it must not change while
+      // something is owed on it. (Net pay is paid from the account its own run used.)
+      const set = await readPayrollAccounts(pg, entityId);
+      for (const [kind, field, role, label] of [
+        ['DEDUCTIONS', 'deductionsAccountId', 'deductions_payable', 'employee deductions'],
+        ['CONTRIBUTIONS', 'contributionsAccountId', 'contributions_payable', 'employer contributions'],
+      ] as const) {
+        if (!set || set[field] === body[field]) continue;
+        const owed = await outstanding(entityId, kind, null);
+        if (!Money.isZero(Money.of(owed))) {
+          return reply.code(409).send(refusal('payroll_account_in_use', `${owed} of ${label} is still owed on the account set now: pay it over before changing the account`, { role, owed }));
+        }
+      }
       const { tenantId, userId } = request.tenantContext!;
       await pg.query(
         `INSERT INTO payroll_accounts (legal_entity_id, tenant_id, wages_expense_account_id, employer_cost_expense_account_id,

@@ -5838,6 +5838,8 @@ export const ar: Record<MessageKey, string> = {
   'err.payroll_run_empty': 'المسير لا يدفع شيئًا',
   'err.payroll_run_number_used': 'مسير الرواتب {run} موجود من قبل',
   'err.payroll_accounts_not_set': 'لم تُحدَّد حسابات الرواتب لهذه الشركة بعد',
+  'err.payroll_account_in_use': 'لا يمكن تغيير حساب {role} ما دام عليه مبلغ مستحق قدره {owed}: سدّده أولًا',
+  'err.wip_account_in_use': 'لا يمكن تغيير حساب الإنتاج تحت التشغيل ما دام أمر الإنتاج {order} يحتفظ بمواد: أكمله أو أعد المواد أولًا',
   'err.payroll_net_pay_shared': 'يحتاج صافي الأجور إلى حساب خاص به: ما يُدفع للموظفين وما يُستحق للجهات الرسمية يُسدَّدان كلٌّ على حدة',
   'err.employee_number_used': 'الموظف {employee} موجود من قبل',
   'err.payroll_run_not_found': 'لم يُعثر على مسير الرواتب',
