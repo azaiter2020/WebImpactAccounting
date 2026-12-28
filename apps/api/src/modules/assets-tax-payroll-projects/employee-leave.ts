@@ -28,7 +28,7 @@ type Row = Partial<Record<
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
 
 const dateSchema = isoDate;
-const days = decimal('positive');
+const days = decimal('positive', 2);
 const LeaveFields = {
   leaveType: z.enum(LEAVE_TYPES),
   startDate: dateSchema,

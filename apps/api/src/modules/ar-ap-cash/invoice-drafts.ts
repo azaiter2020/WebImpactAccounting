@@ -22,13 +22,13 @@ const dateSchema = isoDate;
 
 /** A foreign-currency document's rate: typed, or a recorded rate (exchange_rate.id), or both if they agree. */
 export const RateFields = {
-  exchangeRate: decimal('positive').optional(),
+  exchangeRate: decimal('positive', 8).optional(),
   exchangeRateId: z.string().uuid().optional(),
 };
 
 export const InvoiceLineSchema = z.object({
   description: z.string().optional(),
-  quantity: decimal('positive').default('1'),
+  quantity: decimal('positive', 6).default('1'),
   unitPrice: decimal('nonnegative'),
   /** Customer invoice lines only: an amount off quantity x unit price, before tax (never more than that). */
   discountAmount: decimal('nonnegative').optional(),

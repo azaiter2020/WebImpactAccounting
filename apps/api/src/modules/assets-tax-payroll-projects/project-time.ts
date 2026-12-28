@@ -37,7 +37,7 @@ const EntrySchema = z.object({
   taskId: z.string().uuid().nullable().optional().transform((v) => v ?? null),
   employeeId: z.string().uuid(),
   workDate: DAY,
-  hours: decimal('positive'),
+  hours: decimal('positive', 2),
   note: z.string().trim().max(500).nullable().optional().transform((v) => (v ? v : null)),
 });
 const CreateSchema = EntrySchema.extend({ idempotencyKey: z.string().trim().min(1).max(255) });

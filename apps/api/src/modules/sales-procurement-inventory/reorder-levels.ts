@@ -42,7 +42,7 @@ const LevelSchema = z.object({
   itemId: z.string().uuid(),
   warehouseId: z.string().uuid(),
   reorderPoint: decimal('nonnegative'),
-  reorderQuantity: decimal('positive'),
+  reorderQuantity: decimal('positive', 6),
   supplierId: z.string().uuid().nullable().optional(),
 });
 

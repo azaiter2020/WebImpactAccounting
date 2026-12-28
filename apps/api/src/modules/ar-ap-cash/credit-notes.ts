@@ -77,7 +77,7 @@ const dateSchema = isoDate;
 
 const CreditLineSchema = z.object({
   description: z.string().max(500).optional(),
-  quantity: decimal('positive').default('1'),
+  quantity: decimal('positive', 6).default('1'),
   unitPrice: decimal('nonnegative'),
   taxAmount: decimal('nonnegative').default('0'),
   accountId: z.string().uuid(),

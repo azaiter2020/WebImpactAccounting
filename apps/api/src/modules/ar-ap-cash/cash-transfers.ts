@@ -29,7 +29,7 @@ const TransferSchema = z.object({
   transferNumber: z.string().trim().max(100).default(''),
   transferDate: isoDate,
   amount: decimal('positive'),
-  exchangeRate: decimal('positive').optional(),
+  exchangeRate: decimal('positive', 8).optional(),
   exchangeRateId: z.string().uuid().optional(),
   reference: z.string().trim().max(255).optional(),
   description: z.string().trim().max(1000).optional(),

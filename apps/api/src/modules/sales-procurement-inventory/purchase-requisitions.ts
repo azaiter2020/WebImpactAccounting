@@ -25,7 +25,7 @@ const dateSchema = isoDate;
 const LineSchema = z.object({
   itemId: z.string().uuid(),
   warehouseId: z.string().uuid().optional(),
-  quantity: decimal('positive'),
+  quantity: decimal('positive', 6),
   estimatedPrice: decimal('nonnegative').optional(),
 });
 const RequisitionSchema = z.object({

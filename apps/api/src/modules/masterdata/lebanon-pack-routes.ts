@@ -27,7 +27,7 @@ type Params = { entityId: string };
 const TaxCodesLoad = z.object({ effectiveFrom: isoDate }).strict();
 const PayrollItemsLoad = z.object({
   /** LBP for one unit of the company's currency, typed by the company (PD-005); not used when the company keeps LBP. */
-  lbpPerUnit: decimal('positive').nullable().optional(),
+  lbpPerUnit: decimal('positive', 8).nullable().optional(),
 }).strict();
 
 const MinimumWageLoaded = z.object({

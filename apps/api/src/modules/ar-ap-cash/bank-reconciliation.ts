@@ -44,7 +44,7 @@ const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', '
 const BookSchema = z.object({
   accountId: z.string().uuid(),
   description: z.string().trim().max(1000).optional(),
-  exchangeRate: decimal('positive').optional(),
+  exchangeRate: decimal('positive', 8).optional(),
   exchangeRateId: z.string().uuid().optional(),
 });
 const EntityParams = z.object({ entityId: z.string().uuid() });

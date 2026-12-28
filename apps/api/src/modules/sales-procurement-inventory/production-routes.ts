@@ -31,7 +31,7 @@ import { businessToday } from '../../utils/business-day.js';
  */
 
 const dateSchema = isoDate;
-const quantity = decimal('positive');
+const quantity = decimal('positive', 6);
 
 const BomLine = z.object({ itemId: z.string().uuid(), quantity, scrapPercent: decimal('nonnegative').default('0') });
 const BomCreate = z.object({

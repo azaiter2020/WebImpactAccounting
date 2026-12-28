@@ -72,7 +72,7 @@ const RefundSchema = z.object({
   refundNumber: z.string().trim().max(100).default(''),
   date: isoDate,
   amount: decimal('positive'),
-  exchangeRate: decimal('positive').optional(),
+  exchangeRate: decimal('positive', 8).optional(),
   exchangeRateId: z.string().uuid().optional(),
   reference: z.string().trim().max(255).optional(),
   idempotencyKey: z.string().min(1).max(255),

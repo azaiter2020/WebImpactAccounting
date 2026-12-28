@@ -35,7 +35,11 @@ export function numberToDecimal(value: number): string | null {
 const isNegative = (v: string) => v.startsWith('-') && /[1-9]/.test(v);
 const isZero = (v: string) => !/[1-9]/.test(v);
 
-export function decimal(sign: 'any' | 'nonnegative' | 'positive' = 'any') {
+/**
+ * `places` is how many decimals the value is stored with (4 for amounts, 6 for quantities,
+ * 8 for rates): a positive value must not be zero at that many.
+ */
+export function decimal(sign: 'any' | 'nonnegative' | 'positive' = 'any', places = 4) {
   return z.union([z.number(), z.string()])
     .transform((value, ctx) => {
       const text = typeof value === 'number' ? numberToDecimal(value) : value.trim();
@@ -47,7 +51,7 @@ export function decimal(sign: 'any' | 'nonnegative' | 'positive' = 'any') {
         ctx.addIssue({ code: 'custom', message: NOT_NEGATIVE_MESSAGE });
         return z.NEVER;
       }
-      if (sign === 'positive' && isZero(text)) {
+      if (sign === 'positive' && isZero(text.replace(new RegExp(`(\\.\\d{${places}})\\d+$`), '$1'))) {
         ctx.addIssue({ code: 'custom', message: POSITIVE_MESSAGE });
         return z.NEVER;
       }
