@@ -458,7 +458,7 @@ export function AssetLedgerPanel({ r, controls }: { r: AssetReconciliation | nul
         <h2>{t('p4.rec.title')}</h2>
         {controls}
       </div>
-      {!r && <p className="error">{t('p4.rec.loadFailed')}</p>}
+      {!r && <p className="error" role="alert">{t('p4.rec.loadFailed')}</p>}
       {r && <>
       <p className="muted">{t('p4.rec.intro')} {t('cash.currency', { currency: r.currency })}</p>
       <SideTable title={t('p4.rec.cost')} side={r.cost} />

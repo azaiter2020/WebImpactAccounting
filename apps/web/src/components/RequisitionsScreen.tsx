@@ -292,7 +292,7 @@ export function RequisitionsScreen() {
               <dl className="facts full-line">
                 <dt>{tr('preq.estimate')}</dt><dd><strong>{formatAmount(amountString(requisitionEstimate(form.lines)))} {form.currency}</strong></dd>
               </dl>
-              {submitted && problem && <p className="error full-line">{problem}</p>}
+              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('preq.save')}</button>
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>
@@ -349,7 +349,7 @@ export function RequisitionsScreen() {
                   <label htmlFor="preq-note">{tr(deciding.move === 'reject' ? 'preq.rejectReason' : 'preq.noteOptional')}</label>
                   <textarea id="preq-note" rows={2} maxLength={2000} value={deciding.note} onChange={(e) => setDeciding({ ...deciding, note: e.target.value })} />
                 </div>
-                {deciding.tried && <p className="error full-line">{tr('err.requisition_reason_needed')}</p>}
+                {deciding.tried && <p className="error full-line" role="alert">{tr('err.requisition_reason_needed')}</p>}
                 <div className="actions full-line">
                   <button className={`button${deciding.move === 'approve' ? '' : ' danger'}`} type="submit" disabled={busy}>{tr(`preq.yes.${deciding.move}`)}</button>
                   <button className="button secondary" type="button" onClick={() => setDeciding(null)}>{tr('preq.keep')}</button>
@@ -407,7 +407,7 @@ export function RequisitionsScreen() {
                 <dl className="facts full-line">
                   <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(amountString(orderPlanTotal(selected, ordering.plan)))} {ordering.plan.currency}</strong></dd>
                 </dl>
-                {ordering.tried && planProblem && <p className="error full-line">{planProblem}</p>}
+                {ordering.tried && planProblem && <p className="error full-line" role="alert">{planProblem}</p>}
                 <div className="actions full-line">
                   <button className="button" type="submit" disabled={busy}>{tr('preq.orderIt')}</button>
                   <button className="button secondary" type="button" onClick={() => setOrdering(null)}>{tr('inv.cancel')}</button>

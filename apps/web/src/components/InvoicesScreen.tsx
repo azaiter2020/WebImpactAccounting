@@ -539,7 +539,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   </>
                 )}
               </dl>
-              {submitted && problem && <p className="error full-line">{problem}</p>}
+              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{editingId ? tr('inv.saveChanges') : tr('inv.saveDraft')}</button>
                 <button className="button secondary" type="button" onClick={closeForm}>{tr('inv.cancel')}</button>

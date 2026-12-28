@@ -132,7 +132,7 @@ export default function ExternalAuditorsPage() {
                 onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
             </div>
             <div className="field full" aria-live="polite">
-              {formProblem && <p className="error">{formProblem}</p>}
+              {formProblem && <p className="error" role="alert">{formProblem}</p>}
               {members && (
                 <p className="muted">
                   {t('ea.onlyNoRole')}

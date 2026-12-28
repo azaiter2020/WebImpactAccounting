@@ -110,7 +110,7 @@ export default function PlatformCurrenciesPage() {
             <p className="muted">{t('pcur.intro')}</p>
             <form className="form" onSubmit={(e) => void add(e)}>
               <CurrencyFields id="add" form={adding} onChange={setAdding} codeEditable />
-              {addSubmitted && addProblem && <p className="error full-line">{addProblem}</p>}
+              {addSubmitted && addProblem && <p className="error full-line" role="alert">{addProblem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={!token || busy}>{t('pcur.addButton')}</button>
               </div>
@@ -155,7 +155,7 @@ export default function PlatformCurrenciesPage() {
                               decimalsNote={decimalsLocked(c, locale)}
                               activeNote={c.isActive ? activeLocked(c, locale) : null}
                             />
-                            {editing.submitted && editProblem && <p className="error full-line">{editProblem}</p>}
+                            {editing.submitted && editProblem && <p className="error full-line" role="alert">{editProblem}</p>}
                             {!editing.form.isActive && c.isActive && !activeLocked(c) && c.companies > 0 && (
                               <p className="warning-text full-line">
                                 {t(c.companies === 1 ? 'pcur.usersOne' : 'pcur.usersMany', { n: c.companies, code: c.code })}

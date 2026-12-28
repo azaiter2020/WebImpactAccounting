@@ -1,7 +1,7 @@
 'use client';
 
 import { Building2, ChevronDown, ChevronRight, ChevronsUpDown, LogIn, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import {
   breadcrumb, parseClosedGroups, screenLabel, sectionTitle, serializeClosedGroups, SIDEBAR_COLLAPSED_KEY, SIDEBAR_GROUPS_KEY, visibleSections,
   withActiveOpen, type NavLink, type NavSection, type SidebarKey,
@@ -48,6 +48,15 @@ function subscribeWide(onChange: () => void) {
   return () => query?.removeEventListener('change', onChange);
 }
 const readWide = () => globalThis.matchMedia?.(WIDE).matches ?? true;
+
+/** Moves the focus past the menu to the screen, without touching the address. */
+function skipToContent(event: MouseEvent) {
+  event.preventDefault();
+  const main = globalThis.document.querySelector<ComponentRef<'main'>>('main');
+  if (!main) return;
+  main.tabIndex = -1;
+  main.focus();
+}
 
 const groupId = (title: string) => `nav-group-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
 
@@ -196,6 +205,7 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
 
   return (
     <>
+      <a className="skip-link no-print" href="#main" onClick={skipToContent}>{t('menu.skip')}</a>
       <aside className={sidebarClass} aria-label={t('menu.main')} ref={drawerRef} inert={drawer && !drawerOpen} onKeyDown={onDrawerKey}>
         <div className="sidebar-top">
           <a className="brand" href="/" title="Impact ERP">

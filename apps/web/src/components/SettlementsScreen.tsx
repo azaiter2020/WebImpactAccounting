@@ -358,7 +358,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                   )}
                 </dl>
               )}
-              {submitted && problem && <p className="error full-line">{problem}</p>}
+              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('set.recordAndPost')}</button>
                 <button className="button secondary" type="button" onClick={() => setForm(null)}>{tr('set.cancel')}</button>

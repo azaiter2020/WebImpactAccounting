@@ -63,7 +63,7 @@ export function RecordHistory({ token, subjectType, subjectId, canRead }: {
       </button>
       {shown && (
         <>
-          {error && <p className="error">{error}</p>}
+          {error && <p className="error" role="alert">{error}</p>}
           {events === null && !error && <p className="muted">{t('aud.loading')}</p>}
           {events?.length === 0 && <p className="muted">{t('aud.historyNone')}</p>}
           {events && events.length > 0 && (

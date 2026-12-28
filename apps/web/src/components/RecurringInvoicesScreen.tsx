@@ -233,7 +233,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
             <p className="muted">{t(`ri.${kind}.formIntro`)}</p>
             <TemplateEditor kind={kind} editor={editor} parties={parties} accounts={accounts} currencies={currencies} baseCurrency={baseCurrency} projects={projects} items={items}
               busy={busy} onChange={setEditor} onSave={() => void save()} onCancel={() => setEditor(null)} />
-            {submitted && problem && <p className="error">{problem}</p>}
+            {submitted && problem && <p className="error" role="alert">{problem}</p>}
           </section>
         )}
 

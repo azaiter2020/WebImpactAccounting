@@ -325,7 +325,7 @@ function PolicyEditor({ policy, accounts, busy, onSave, onCancel }: {
         <input id="fx-approval" required maxLength={500} placeholder={t('fx.approvalPlaceholder')}
           value={form.approvalReference} onChange={(e) => set('approvalReference', e.target.value)} />
       </div>
-      {submitted && problem && <p className="error full-line">{problem}</p>}
+      {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{t('fx.savePolicy')}</button>
         <button className="button secondary" type="button" onClick={onCancel}>{t('fx.cancel')}</button>
@@ -437,7 +437,7 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
             </select>
           </div>
           {accounts !== null && candidates.length === 0 && <p className="error full-line">{t('fx.r.noCandidates')}</p>}
-          {submitted && problem && <p className="error full-line">{problem}</p>}
+          {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('fx.r.save')}</button>
             <button className="button secondary" type="button" onClick={() => setEditing(false)}>{t('fx.cancel')}</button>

@@ -358,7 +358,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
               ].filter(Boolean).join(' · ')}
             </p>
           )}
-          {loadError && <p className="error">{loadError}</p>}
+          {loadError && <p className="error" role="alert">{loadError}</p>}
           {records.length === 0 && !loadError ? (
             <EmptyState icon={kind === 'ar' ? Contact : Truck} title={t(`party.${kind}.none`)} action={newButton}>
               {t(`party.${kind}.noneText`)}

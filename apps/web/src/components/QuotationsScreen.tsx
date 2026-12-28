@@ -261,7 +261,7 @@ export function QuotationsScreen() {
               <OrderLinesEditor lines={form.lines} currency={form.currency} onChange={(lines) => edit({ lines })}
                 items={items} warehouses={warehouses} discounts
                 listPrices={lookup ? priceMap(lookup) : undefined} priceNote={priceNote(lookup, locale)} />
-              {submitted && problem && <p className="error full-line">{problem}</p>}
+              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('quo.save')}</button>
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>
@@ -328,7 +328,7 @@ export function QuotationsScreen() {
                   <label htmlFor="quo-order-date">{tr('quo.orderDate')}</label>
                   <input id="quo-order-date" type="date" required max={selected.valid_until} value={accepting.orderDate} onChange={(e) => setAccepting({ ...accepting, orderDate: e.target.value })} />
                 </div>
-                {accepting.tried && !accepting.orderNumber.trim() && !orderSeries && <p className="error full-line">{tr('quo.problem.orderNumber')}</p>}
+                {accepting.tried && !accepting.orderNumber.trim() && !orderSeries && <p className="error full-line" role="alert">{tr('quo.problem.orderNumber')}</p>}
                 <div className="actions full-line">
                   <button className="button" type="submit" disabled={busy}>{tr('quo.acceptIt')}</button>
                   <button className="button secondary" type="button" onClick={() => setAccepting(null)}>{tr('inv.cancel')}</button>

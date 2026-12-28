@@ -244,7 +244,7 @@ export default function ExpenseClaimsPage() {
             <h2>{editor.kind === 'new' ? t('ec.newTitle') : t('ec.editTitle', { number: editor.claim.number })}</h2>
             <p className="muted">{t('ec.formIntro')}</p>
             <ClaimFields form={editor.form} choices={choices} onChange={(form) => setEditor({ ...editor, form })} />
-            {submitted && problem && <p className="error">{problem}</p>}
+            {submitted && problem && <p className="error" role="alert">{problem}</p>}
             <div className="actions">
               <button className="button" type="button" disabled={busy} onClick={() => void save()}>{t('ec.save')}</button>
               <button className="button secondary" type="button" onClick={() => setEditor(null)}>{t('ec.close')}</button>
@@ -370,7 +370,7 @@ export default function ExpenseClaimsPage() {
                   <input id="ec-pay-reference" maxLength={255} value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
                 </div>
                 </>}
-                {submitted && payProblem && <p className="error full-line">{payProblem}</p>}
+                {submitted && payProblem && <p className="error full-line" role="alert">{payProblem}</p>}
                 <div className="actions full-line">
                   <button className="button" type="button" disabled={busy} onClick={() => void pay(selected)}>{t('ec.payConfirm')}</button>
                   <button className="button secondary" type="button" onClick={() => setPayForm(null)}>{t('ec.close')}</button>

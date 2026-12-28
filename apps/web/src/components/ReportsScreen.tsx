@@ -52,7 +52,7 @@ function AccountDrillDown({ accountId, options, colSpan }: { accountId: string; 
   return (
     <tr className="inline-row drill-row">
       <td colSpan={colSpan}>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
         {!data && !error && <p className="muted">{t('rep.loadingLines')}</p>}
         {data && (
           <div className="drill">

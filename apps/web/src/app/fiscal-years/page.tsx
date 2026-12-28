@@ -241,7 +241,7 @@ export default function FiscalYearsPage() {
               <label><input type="radio" name="plan" checked={form.plan === 'NONE'} onChange={() => edit('plan', 'NONE')} /> {t('fy.planNone')}</label>
             </fieldset>
             <div className="field full preview" aria-live="polite">
-              {preview && !preview.ok && <p className="error">{preview.problem}</p>}
+              {preview && !preview.ok && <p className="error" role="alert">{preview.problem}</p>}
               {preview?.ok && (
                 <>
                   <p>

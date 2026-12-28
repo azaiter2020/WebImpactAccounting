@@ -214,7 +214,7 @@ export default function RecurringJournalsPage() {
               onCancel={() => setEditor(null)}
               extraFields={<ScheduleFields schedule={editor.schedule} isNew={editor.kind === 'new'}
                 onChange={(schedule) => setEditor({ ...editor, schedule })} />} />
-            {submitted && problem && <p className="error">{problem}</p>}
+            {submitted && problem && <p className="error" role="alert">{problem}</p>}
           </section>
         )}
 

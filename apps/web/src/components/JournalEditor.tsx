@@ -248,7 +248,7 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
         <button className="button secondary" type="button" onClick={() => onChange({ ...form, lines: [...form.lines, emptyLine()] })}>{t('jr.addLine')}</button>
         {foreign && <p className="muted">{t('jr.foreignNote', { currency: form.currency, base: currency })}</p>}
       </div>
-      {submitted && problem && <p className="error full-line">{problem}</p>}
+      {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{saveLabel ?? t('jr.saveDraft')}</button>
         <button className="button secondary" type="button" onClick={onCancel}>{t('jr.cancel')}</button>

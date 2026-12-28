@@ -274,7 +274,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               <OrderLinesEditor lines={form.lines} currency={form.currency} onChange={(next) => edit({ lines: next })}
                 items={items} warehouses={warehouses} discounts={discounts}
                 listPrices={kind === 'ap' ? (last ? startPrices : undefined) : (lookup ? startPrices : undefined)} priceNote={startNote} />
-              {submitted && problem && <p className="error full-line">{problem}</p>}
+              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('ord.save')}</button>
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>

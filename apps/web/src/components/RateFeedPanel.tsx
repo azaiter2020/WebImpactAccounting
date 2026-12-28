@@ -65,7 +65,7 @@ export function RateFeedPanel({ token, onLoaded }: { token: string; onLoaded: ()
               <Fragment key={c.currency}><dt>{t('feed.never', { currency: c.currency })}</dt><dd>{c.reason}</dd></Fragment>
             ))}
           </dl>
-          {status.problem && <p className="error">{status.problem}</p>}
+          {status.problem && <p className="error" role="alert">{status.problem}</p>}
           {status.provider && (
             <div className="inline-form">
               <label htmlFor="feed-date">{t('feed.ratesOf')}</label>

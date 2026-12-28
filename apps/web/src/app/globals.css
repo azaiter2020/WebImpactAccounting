@@ -83,6 +83,13 @@ h2 { font-size: 16px; font-weight: 600; }
 h3 { font-size: 14px; font-weight: 600; }
 code { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; }
 :focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+/* The first stop for the Tab key: out of sight until it has the focus. */
+.skip-link {
+  position: fixed; top: 8px; inset-inline-start: 8px; z-index: 100; padding: 10px 16px; border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--brand-700); font-weight: 600; box-shadow: var(--shadow-lg);
+}
+.skip-link:not(:focus) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+main:focus { outline: none; }
 
 /* ── App shell: side menu, header, screen ──────────────────── */
 .shell {
@@ -337,7 +344,7 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea {
   border: 1px solid var(--border-strong); border-radius: 8px; padding: 9px 12px; background: var(--surface);
   box-shadow: var(--shadow-xs); transition: border-color 0.15s ease, box-shadow 0.15s ease; min-height: 40px;
 }
-input::placeholder, textarea::placeholder { color: var(--gray-400); }
+input::placeholder, textarea::placeholder { color: var(--text-muted); }
 input:not([type="checkbox"]):not([type="radio"]):focus, select:focus, textarea:focus { outline: none; border-color: var(--brand-500); box-shadow: var(--ring); }
 /* As specific as the field rule above, so disabled text fields look disabled too (not only selects). */
 input:not([type="checkbox"]):not([type="radio"]):disabled, select:disabled, textarea:disabled { background: var(--gray-50); color: var(--text-muted); cursor: not-allowed; }
@@ -360,7 +367,6 @@ fieldset.choice label { display: flex; align-items: center; gap: 8px; font-size:
   white-space: nowrap;
 }
 .button:hover { background: var(--brand-700); border-color: var(--brand-700); }
-.button:focus-visible { outline: none; box-shadow: var(--ring); }
 .button.secondary { background: var(--surface); color: var(--gray-700); border-color: var(--border-strong); }
 .button.secondary:hover { background: var(--gray-50); color: var(--text); }
 .button.danger { background: var(--danger-600); border-color: var(--danger-600); color: white; }
@@ -409,7 +415,7 @@ tfoot th, tfoot td { color: var(--text); font-size: 13px; font-weight: 600; back
 tr.highlight td { background: var(--warning-50); }
 tr.inline-row td, tr.inline-row:hover td { background: var(--gray-50); }
 tr.selected td { background: var(--brand-50); }
-tr.muted td { color: var(--gray-400); }
+tr.muted td { color: var(--text-muted); }
 .journal-lines select, .journal-lines input { width: 100%; min-width: 120px; }
 .journal-lines tr.has-tags td { border-bottom: 0; }
 .journal-lines tr.line-dims td { padding-top: 0; }
@@ -457,7 +463,7 @@ input.amount-input { width: 8.5rem; text-align: end; }
 .import-choices { margin-bottom: 8px; }
 .import-choices .choice-text span { white-space: normal; }
 .file-choice { cursor: pointer; }
-.file-choice:focus-within { outline: none; box-shadow: var(--ring); border-color: var(--brand-500); }
+.file-choice:focus-within { outline: 2px solid var(--brand-500); outline-offset: 2px; border-color: var(--brand-500); }
 .import-preview { display: grid; gap: 12px; margin-top: 12px; }
 .import-preview > p { display: flex; align-items: center; gap: 6px; margin: 0; }
 .import-panel > .field { margin-bottom: 10px; }
@@ -634,6 +640,7 @@ div.key-list { padding: 10px 12px; }
 .recovery-panel h2 { display: flex; align-items: center; gap: 8px; }
 .recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; margin: 12px 0 16px; padding-inline-start: 24px; font-size: 14px; }
 .recovery-codes code { letter-spacing: 0.04em; }
+.confirm-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; white-space: normal; }
 .confirm-change { display: grid; gap: 10px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--danger-600); border-radius: 10px; background: var(--surface); }
 .confirm-change p { margin: 0; font-size: 14px; }
 .confirm-change .actions { justify-content: flex-start; }
@@ -669,7 +676,7 @@ svg.spin, .muted > svg { vertical-align: -3px; }
   box-shadow: var(--shadow-xs); transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
 .choice-card:hover:not(:disabled) { border-color: var(--brand-200); background: var(--brand-50); }
-.choice-card:focus-visible { outline: none; box-shadow: var(--ring); border-color: var(--brand-500); }
+.choice-card:focus-visible { border-color: var(--brand-500); }
 .choice-card[aria-pressed="true"], .choice-card.current { border-color: var(--brand-500); background: var(--brand-50); box-shadow: 0 0 0 1px var(--brand-500); }
 .choice-card:disabled { cursor: default; opacity: 0.7; }
 .choice-icon { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--gray-100); color: var(--gray-600); }
@@ -786,8 +793,7 @@ tr.muted-row td { color: var(--text-muted); }
 .type-equity { background: #f4f3ff; color: #5925dc; }
 .type-revenue { background: var(--success-50); color: var(--success-700); }
 .type-expense { background: var(--warning-50); color: var(--warning-700); }
-tr.context-row td { color: var(--gray-400); }
-tr.context-row .type-pill, tr.context-row .tag { opacity: 0.6; }
+tr.context-row td { color: var(--text-muted); }
 .edit-form { padding: 6px 4px 4px; }
 .accounts-table td { vertical-align: top; }
 .accounts-table td:last-child { width: 1%; }
@@ -944,6 +950,8 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
 [dir="rtl"] .nav a.active::before { border-radius: 3px 0 0 3px; }
 /* Codes, amounts and email addresses stay left to right inside Arabic text. */
 [dir="rtl"] .account-code, [dir="rtl"] td.number, [dir="rtl"] .stat-value, [dir="rtl"] .menu-head span, [dir="rtl"] .user-card-text span { unicode-bidi: plaintext; }
+/* A figure's end is its right in both languages, so the column heading and total sit over and under it. */
+[dir="rtl"] :is(th.number, td.number, input.number) { text-align: right; }
 [dir="rtl"] .meter-share, [dir="rtl"] .meter-figure { direction: ltr; unicode-bidi: isolate; }
 .auth-language {
   position: absolute; top: 20px; inset-inline-end: 24px; display: inline-flex; align-items: center; gap: 6px;
@@ -1010,8 +1018,9 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
   .invoice-sheet { padding: 20px 16px; min-height: 0; }
   .invoice-head, .invoice-parties { flex-direction: column; }
   .invoice-title { text-align: start; }
-  .invoice-lines { display: block; overflow-x: auto; }
 }
+/* Wide tables scroll inside the sheet instead of being cut off at its edge. */
+@media screen and (max-width: 1150px) { .invoice-lines { display: block; overflow-x: auto; } }
 @media print {
   .print-page { padding: 0; background: white; min-height: 0; }
   .invoice-sheet { max-width: none; min-height: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }

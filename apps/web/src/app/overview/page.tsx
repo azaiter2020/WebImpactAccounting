@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocale } from '../../components/LocaleProvider';
 import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
+import { usePageTitle } from '../../components/PageTitle';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { canOpen } from '../../lib/access';
@@ -111,6 +112,7 @@ export default function OverviewPage() {
   const waiting = submitted.data?.journals ?? [];
   const toPost = approved.data?.journals.length ?? 0;
   const user = session?.user;
+  usePageTitle(t('overview.title'));
 
   return (
     <div className="shell">
@@ -174,7 +176,7 @@ export default function OverviewPage() {
                   </div>
                   <p className="panel-sub">{t('overview.expensesSub')}{pnl.data && <> · {t('overview.total')} {compactAmount(expenses.reduce((s, e) => s + Math.abs(e.amount), 0))} {currency}</>}</p>
                   {pnl.loading && <p className="muted">{t('overview.loading')}</p>}
-                  {pnl.error && <p className="error">{pnl.error}</p>}
+                  {pnl.error && <p className="error" role="alert">{pnl.error}</p>}
                   {pnl.data && expenses.length === 0 && <p className="muted">{t('overview.noExpenses')}</p>}
                   {expenses.length > 0 && (
                     <ul className="meter-list">
@@ -234,7 +236,7 @@ export default function OverviewPage() {
                     <Link href="/journals" className="panel-link">{t('overview.allJournals')} <ArrowRight size={14} aria-hidden="true" className="flip-rtl" /></Link>
                   </div>
                   {submitted.loading && <p className="muted">{t('overview.loading')}</p>}
-                  {submitted.error && <p className="error">{submitted.error}</p>}
+                  {submitted.error && <p className="error" role="alert">{submitted.error}</p>}
                   {submitted.data && waiting.length === 0 && (
                     <p className="all-clear"><CircleCheck size={18} aria-hidden="true" /> {t('overview.nothingWaiting')}</p>
                   )}

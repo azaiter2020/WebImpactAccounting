@@ -176,7 +176,7 @@ export default function PrepaymentsPage() {
             <h2>{editor.kind === 'new' ? t('amz.newTitle') : t('amz.editTitle', { code: editor.s.code })}</h2>
             <p className="muted">{t('amz.formIntro')}</p>
             <ScheduleFields form={editor.form} accounts={accounts} onChange={(form) => setEditor({ ...editor, form })} />
-            {submitted && problem && <p className="error">{problem}</p>}
+            {submitted && problem && <p className="error" role="alert">{problem}</p>}
             <div className="actions">
               <button className="button" type="button" disabled={busy} onClick={() => void save()}>{t('amz.save')}</button>
               <button className="button secondary" type="button" onClick={() => setEditor(null)}>{t('amz.close')}</button>

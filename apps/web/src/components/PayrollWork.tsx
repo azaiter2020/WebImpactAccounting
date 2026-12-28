@@ -424,7 +424,7 @@ export function PayrollLedgerPanel({ r, controls }: { r: PayrollReconciliation |
         <h2>{t('pay.rec.title')}</h2>
         {controls}
       </div>
-      {!r && <p className="error">{t('pay.rec.loadFailed')}</p>}
+      {!r && <p className="error" role="alert">{t('pay.rec.loadFailed')}</p>}
       {r && state && <>
         <p className="muted">{t('pay.rec.intro')} {t('cash.currency', { currency: r.currency })}</p>
         <div className="panel-head">

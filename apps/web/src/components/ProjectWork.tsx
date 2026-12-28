@@ -115,7 +115,7 @@ export function ProjectsPanel({ projects, token, entityId, manage, addAction, on
                     <tr className="inline-row"><td colSpan={7}>
                       <ProjectTasks token={token} entityId={entityId} project={project} manage={manage} notify={notify} />
                       {shown === undefined && <p className="muted">{t('prj.loadingCosts')}</p>}
-                      {shown === 'failed' && <p className="error">{t('prj.err.costs')}</p>}
+                      {shown === 'failed' && <p className="error" role="alert">{t('prj.err.costs')}</p>}
                       {Array.isArray(shown) && shown.length === 0 && <p className="muted">{t('prj.noCosts')}</p>}
                       {Array.isArray(shown) && shown.length > 0 && (
                         <table className="project-costs">
@@ -255,7 +255,7 @@ function ProjectLinesRow({ token, entityId, projectId, fromDate, toDate, colSpan
   return (
     <tr className="inline-row drill-row">
       <td colSpan={colSpan}>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
         {!data && !error && <p className="muted">{t('rep.loadingLines')}</p>}
         {data && (
           <div className="drill">
@@ -347,7 +347,7 @@ function ProjectTasks({ token, entityId, project, manage, notify }: {
         {manage && project.status === 'ACTIVE' && !adding && <button type="button" className="button secondary" onClick={() => setAdding(true)}>{t('prj.addTask')}</button>}
       </div>
       {tasks === null && <p className="muted">{t('prj.loadingTasks')}</p>}
-      {tasks === 'failed' && <p className="error">{t('prj.err.tasks')}</p>}
+      {tasks === 'failed' && <p className="error" role="alert">{t('prj.err.tasks')}</p>}
       {Array.isArray(tasks) && tasks.length === 0 && !adding && <p className="muted">{t('prj.noTasks')}</p>}
       {Array.isArray(tasks) && tasks.length > 0 && (
         <table className="project-costs">

@@ -5,6 +5,7 @@ import { MESSAGES, type MessageKey } from '../lib/i18n';
 import { screenBlocked } from '../lib/access';
 import { screenHref, screenIcon, screenLabel, type SidebarKey } from '../lib/navigation';
 import { useLocale } from './LocaleProvider';
+import { usePageTitle } from './PageTitle';
 import { useSession } from './SessionProvider';
 
 /**
@@ -23,6 +24,7 @@ export function PageHeader({ screen, title, subtitle, actions, actionsClassName 
   const { locale, t } = useLocale();
   const Icon = screen ? screenIcon(screen) : null;
   const shownTitle = screen && locale === 'ar' && typeof title === 'string' ? screenLabel(screen, title, locale) : title;
+  usePageTitle(typeof shownTitle === 'string' ? shownTitle : null);
   const pageKey = screen ? (`page.${screen}` as MessageKey) : null;
   const shownSubtitle = subtitle ?? (pageKey && pageKey in MESSAGES.en ? t(pageKey) : undefined);
   const { access } = useSession();

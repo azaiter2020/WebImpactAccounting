@@ -177,7 +177,7 @@ export default function PlatformTenantsPage() {
             <p className="muted">{t('ten.intro')}</p>
             <form className="form" onSubmit={(e) => void add(e)}>
               <TenantFields id="add" form={adding} onChange={setAdding} />
-              {addSubmitted && addProblem && <p className="error full-line">{addProblem}</p>}
+              {addSubmitted && addProblem && <p className="error full-line" role="alert">{addProblem}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={!token || busy}>{t('ten.addButton')}</button>
               </div>
@@ -223,7 +223,7 @@ export default function PlatformTenantsPage() {
                               <form className="form" onSubmit={(e) => void invite(e, x)}>
                                 <p className="muted full-line">{t('ten.inviteIntro', { name: x.name })}</p>
                                 <AdministratorFields id={`invite-${x.id}`} form={inviting.form} onChange={(form) => setInviting({ ...inviting, form })} />
-                                {inviting.submitted && inviteProblem && <p className="error full-line">{inviteProblem}</p>}
+                                {inviting.submitted && inviteProblem && <p className="error full-line" role="alert">{inviteProblem}</p>}
                                 <div className="actions">
                                   <button className="button" type="submit" disabled={busy}>{t('ten.inviteSend')}</button>
                                   <button className="button secondary" type="button" onClick={() => setInviting(null)}>{t('ten.cancelEdit')}</button>
@@ -249,7 +249,7 @@ export default function PlatformTenantsPage() {
                           <td colSpan={6}>
                             <form className="form" onSubmit={(e) => void save(e, x)}>
                               <TenantFields id={`edit-${x.id}`} form={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
-                              {editing.submitted && editProblem && <p className="error full-line">{editProblem}</p>}
+                              {editing.submitted && editProblem && <p className="error full-line" role="alert">{editProblem}</p>}
                               <div className="actions">
                                 <button className="button" type="submit" disabled={busy}>{t('ten.save')}</button>
                                 <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('ten.cancelEdit')}</button>
