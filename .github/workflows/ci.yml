@@ -97,7 +97,15 @@ jobs:
       JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else
       ENCRYPTION_KEK: ci-only-encryption-kek-not-used-anywhere
       NODE_ENV: test
+      # Prints the PDFs. Ubuntu lets Chrome use its sandbox, but not the runner's own Chromium,
+      # which the API would otherwise find first.
+      PDF_BROWSER_PATH: /usr/bin/google-chrome
     steps:
+      # First, so that a browser that cannot start says why, before the long test run.
+      - name: Check the PDF browser starts
+        run: |
+          timeout 60 "$PDF_BROWSER_PATH" --headless --disable-gpu --no-first-run --user-data-dir="$RUNNER_TEMP/chrome" --print-to-pdf="$RUNNER_TEMP/check.pdf" about:blank
+          test -s "$RUNNER_TEMP/check.pdf"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
