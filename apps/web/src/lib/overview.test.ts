@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin, totalIncome } from './overview';
+import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin } from './overview';
 import type { ProfitAndLoss } from './reports';
 
 const section = (total: number) => ({ accounts: [], total: total.toFixed(4) });
@@ -51,10 +51,6 @@ describe('expenseBreakdown', () => {
 });
 
 describe('profit figures', () => {
-  it('takes income from revenue, other and finance income', () => {
-    expect(totalIncome(pnl({ revenue: 1800, otherIncome: 20, financeIncome: 5 }))).toBe(1825);
-  });
-
   it('gives the margin on revenue, or null without revenue', () => {
     expect(profitMargin(pnl({ revenue: 1800 }, 846.5))).toBe(47);
     expect(profitMargin(pnl({}, -10))).toBeNull();

@@ -163,16 +163,6 @@ export function parseStatementDate(text: string): string | null {
 }
 
 /**
- * Lines pasted from a bank's export, one per row: date, description, reference,
- * amount, separated by tabs, semicolons or commas. A first row that is not a
- * line (a header) is skipped; any other row that is not a line is reported.
- */
-export function parsePastedLines(text: string, map?: ColumnMap): { lines: LineForm[]; bad: number[] } {
-  const rows = splitRows(text);
-  return linesFromColumns(rows, map ?? guessColumns(rows));
-}
-
-/**
  * Which column holds what. amount 'last' is the last cell of each row (rows
  * may be ragged when pasted by hand). A statement with money out and money in
  * in two columns names debit and credit instead of amount; a running balance

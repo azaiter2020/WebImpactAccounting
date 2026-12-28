@@ -126,9 +126,6 @@ async function currentAccess(
   return { roles: row.roles, permissions: row.permissions, modulesOff: row.modules_off };
 }
 
-/** @deprecated alias kept for existing imports; use requireTenantContext. */
-export const setTenantContext = requireTenantContext;
-
 /**
  * Changes an INACTIVE company still takes: saving a report run (a frozen copy of a
  * statement) changes nothing in its books, and a company being wound down needs them.

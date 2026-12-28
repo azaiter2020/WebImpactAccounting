@@ -333,6 +333,3 @@ export function exampleLayout(statement: LayoutStatement): LayoutForm {
     lines: lines[statement].map(lineForm), keptIds: {},
   };
 }
-
-/** A layout line's amount column as text: nothing on a heading. */
-export const isAmountLine = (line: ReportLine) => line.kind !== 'HEADING';

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, lineSpan, listKnownLines, listPastBookings, pastBookingFor, newStatementForm, openingGap, repeatedLines, parsePastedLines, parseSigned, parseStatementDate,
+  bookLine, bookedFromLine, createStatement, expectedClosing, guessColumns, linesFromColumns, matchKind, matchLine, matchSuggested, matchesFor, negate, lineSpan, listKnownLines, listPastBookings, pastBookingFor, newStatementForm, openingGap, repeatedLines, parseSigned, parseStatementDate,
   reconciliationRows, sameBankAccount, splitRows, statementFromAddress, statementHref, statementProblem, statementRequest, unmatchLine, type BookEntry, type StatementDetail, type StatementForm, type StatementLine,
 } from './bank-reconciliation';
 
@@ -32,7 +32,7 @@ describe('reading amounts and dates as banks write them', () => {
   });
 
   it('takes pasted rows, skipping a header and reporting rows that are not lines', () => {
-    const pasted = parsePastedLines([
+    const rows = splitRows([
       'Date,Description,Reference,Amount',
       '2026-12-03,Cedar Shop,R-1,500',
       '04/12/2026;Olive Supply;CHQ 7;-120',
@@ -40,6 +40,7 @@ describe('reading amounts and dates as banks write them', () => {
       'total,,,565',
       '2026-12-06,"Fee, monthly",(15)',
     ].join('\n'));
+    const pasted = linesFromColumns(rows, guessColumns(rows));
     expect(pasted.lines).toEqual([
       { date: '2026-12-03', description: 'Cedar Shop', reference: 'R-1', amount: '500' },
       { date: '2026-12-04', description: 'Olive Supply', reference: 'CHQ 7', amount: '-120' },

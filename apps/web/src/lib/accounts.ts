@@ -11,13 +11,6 @@ export const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENS
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 export type NormalBalance = 'DEBIT' | 'CREDIT';
 
-export const TYPE_LABELS: Record<AccountType, string> = {
-  ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Equity', REVENUE: 'Revenue', EXPENSE: 'Expense',
-};
-export const TYPE_PLURALS: Record<AccountType, string> = {
-  ASSET: 'Assets', LIABILITY: 'Liabilities', EQUITY: 'Equity', REVENUE: 'Revenue', EXPENSE: 'Expenses',
-};
-
 /** An account type's name, one account (Asset) or the group (Assets), in the language. */
 export const typeLabel = (type: AccountType, locale: Locale = 'en') => translate(locale, `acc.type.${type}`);
 export const typePlural = (type: AccountType, locale: Locale = 'en') => translate(locale, `acc.types.${type}`);
@@ -70,13 +63,6 @@ const CASH_FLOW: Option[] = [
 const OCI: Option[] = [
   { value: 'NOT_RECLASSIFIED', label: 'OCI, not reclassified to profit' }, { value: 'MAY_BE_RECLASSIFIED', label: 'OCI, may be reclassified to profit' },
 ];
-
-export const CLASSIFICATION_LABELS: Record<Classification, string> = {
-  balanceSheetClassification: 'Current / non-current',
-  plClassification: 'Profit and loss line',
-  cashFlowClassification: 'Cash flow',
-  ociClassification: 'Other comprehensive income',
-};
 
 /** The reporting classifications an account type takes, with their choices (the server refuses others), labelled in the language. */
 export function classificationOptions(type: AccountType, locale: Locale = 'en'): Partial<Record<Classification, Option[]>> {

@@ -28,13 +28,6 @@ export const isFlow = (kind: ReportKind) => kind === 'profit-and-loss' || kind =
 export type WindowMode = 'PERIOD' | 'YEAR_TO_DATE' | 'CUSTOM';
 export type CompareTo = '' | 'PREVIOUS_PERIOD' | 'PREVIOUS_YEAR' | 'PREVIOUS_YEAR_END';
 
-/** The comparison's name (in English; compareLabel gives it in a language). */
-export const COMPARE_LABELS: Record<Exclude<CompareTo, ''>, string> = {
-  PREVIOUS_PERIOD: 'Previous period',
-  PREVIOUS_YEAR: 'Same time last year',
-  PREVIOUS_YEAR_END: 'Previous year end',
-};
-
 /**
  * The reports that can be narrowed to the lines tagged with a branch, department,
  * cost centre or profit centre. The others cover the whole company (a balance sheet

@@ -195,29 +195,3 @@ export function requireAnyPermission(...permissions: string[]) {
   permissionChecks.add(check);
   return check;
 }
-
-export function requireRole(role: string) {
-  return async (request: FastifyRequest, reply: FastifyReply) => {
-    const user = await authenticateToken(request, reply);
-    if (!user.roles.includes(role)) {
-      reply.code(403).send(refusal('role_denied', 'Insufficient role'));
-      throw new RequestAnswered('Forbidden');
-    }
-  };
-}
-
-export function optionalAuth(request: FastifyRequest, reply: FastifyReply) {
-  const authHeader = request.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return;
-  }
-  (async () => {
-    try {
-      await authenticateToken(request, reply);
-    } catch {
-      // Ignore - optional auth
-    }
-  })().catch(() => {
-    // Ignore errors in optional auth
-  });
-}

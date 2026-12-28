@@ -58,11 +58,6 @@ export function expenseBreakdown(pnl: ProfitAndLoss): ExpenseShare[] {
     .sort((a, b) => b.share - a.share);
 }
 
-/** Revenue of the P&L: sales plus other and finance income. */
-export function totalIncome(pnl: ProfitAndLoss): number {
-  return Number(pnl.revenue.total) + Number(pnl.otherIncome.total) + Number(pnl.financeIncome.total);
-}
-
 /** Net profit as a share of revenue, as a percentage with one decimal; null without revenue. */
 export function profitMargin(pnl: ProfitAndLoss): number | null {
   const revenue = Number(pnl.revenue.total);

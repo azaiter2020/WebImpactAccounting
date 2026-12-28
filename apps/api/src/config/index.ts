@@ -43,8 +43,6 @@ const EnvSchema = z.object({
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
-  BCRYPT_ROUNDS: z.coerce.number().default(12),
-
   RATE_LIMIT_MAX: z.coerce.number().default(100),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(60000),
   /** Proxies whose X-Forwarded-For is believed: a hop count or addresses/CIDRs (utils/rate-limit-key.ts). Unset: none. */
