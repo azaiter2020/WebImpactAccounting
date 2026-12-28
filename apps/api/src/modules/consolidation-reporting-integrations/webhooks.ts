@@ -41,6 +41,8 @@ export const DISABLE_AFTER = 20;
 export const TIMEOUT_MS = 10_000;
 /** A claimed delivery not finished by then (the worker stopped) is tried again. */
 const CLAIM_SECONDS = 120;
+/** How many subscriptions are sent to at the same time. */
+const SIDE_BY_SIDE = 10;
 
 export function newSigningSecret(): string {
   return `whsec_${randomBytes(32).toString('base64url')}`;
@@ -126,7 +128,7 @@ export type WebhookTransport = ((request: WebhookRequest) => Promise<{ status: n
  * Sends with node's http(s), checking each resolved address as the connection is made.
  * The response body is read and dropped; redirects count as a failure (3xx is not 2xx).
  */
-export function httpTransport(allowPrivate = privateAllowed()): WebhookTransport {
+export function httpTransport(allowPrivate = privateAllowed(), timeoutMs = TIMEOUT_MS): WebhookTransport {
   const lookup = (hostname: string, options: object, callback: (err: Error | null, address: string | LookupAddress[], family?: number) => void) => {
     dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
       if (err) return callback(err, '');
@@ -148,18 +150,22 @@ export function httpTransport(allowPrivate = privateAllowed()): WebhookTransport
       return;
     }
     const client = url.protocol === 'https:' ? https : http;
+    const late = () => req.destroy(new Error(`No answer within ${timeoutMs / 1000} seconds`));
+    // For the whole exchange: `timeout` below only sees silence, not an answer that trickles in.
+    const deadline = setTimeout(late, timeoutMs);
     const req = client.request(url, {
       method: 'POST',
       headers: { ...request.headers, 'Content-Length': String(Buffer.byteLength(request.body)) },
       lookup: lookup as never,
-      timeout: TIMEOUT_MS,
+      timeout: timeoutMs,
     }, (res) => {
       res.resume();
       res.on('end', () => resolve({ status: res.statusCode ?? 0 }));
       res.on('error', reject);
     });
-    req.on('timeout', () => req.destroy(new Error(`No answer within ${TIMEOUT_MS / 1000} seconds`)));
+    req.on('timeout', late);
     req.on('error', reject);
+    req.on('close', () => clearTimeout(deadline));
     req.end(request.body);
   });
   send.allowPrivate = allowPrivate;
@@ -295,13 +301,20 @@ async function sendOne(db: Db, transport: WebhookTransport, row: {
   return { id: row.id, status, httpStatus, error };
 }
 
+// The oldest delivery due of each subscription, except those in $4.
 // A CTE, so the LIMIT holds: an IN (subquery) may be run again and claim more rows.
 const CLAIM = `
   WITH due AS (
-    SELECT d2.id FROM webhook_delivery d2 JOIN webhook_subscription s2 ON s2.id = d2.subscription_id
-     WHERE d2.status = 'PENDING' AND d2.next_attempt_at <= now() AND (d2.claimed_until IS NULL OR d2.claimed_until < now())
-       AND (s2.is_active OR d2.event_type = '${TEST_EVENT}') AND s2.signing_secret IS NOT NULL
-       AND ($1::uuid IS NULL OR d2.tenant_id = $1::uuid) AND ($3::uuid IS NULL OR d2.id = $3::uuid)
+    SELECT d2.id FROM webhook_subscription s2
+      JOIN LATERAL (
+        SELECT d3.id FROM webhook_delivery d3
+         WHERE d3.subscription_id = s2.id AND d3.status = 'PENDING' AND d3.next_attempt_at <= now()
+           AND (d3.claimed_until IS NULL OR d3.claimed_until < now())
+           AND (s2.is_active OR d3.event_type = '${TEST_EVENT}') AND ($3::uuid IS NULL OR d3.id = $3::uuid)
+         ORDER BY d3.next_attempt_at, d3.id LIMIT 1) oldest ON true
+      JOIN webhook_delivery d2 ON d2.id = oldest.id
+     WHERE s2.signing_secret IS NOT NULL AND ($1::uuid IS NULL OR s2.tenant_id = $1::uuid) AND s2.id <> ALL($4::uuid[])
+       AND d2.status = 'PENDING' AND (d2.claimed_until IS NULL OR d2.claimed_until < now())
      ORDER BY d2.next_attempt_at
      LIMIT $2
      FOR UPDATE OF d2 SKIP LOCKED)
@@ -322,9 +335,19 @@ export async function deliverDueWebhooks(
         AND ($1::uuid IS NULL OR d.tenant_id = $1::uuid)`,
     [options.tenantId ?? null, TEST_EVENT]
   );
-  const claimed = await db.query(CLAIM, [options.tenantId ?? null, options.limit ?? 50, options.deliveryId ?? null]);
+  // One to each subscription at a time, several side by side, claimed just before they are sent: a
+  // slow endpoint holds up nobody else, and no claim runs out while its delivery still waits.
+  const limit = options.limit ?? 50;
   const outcomes: DeliveryOutcome[] = [];
-  for (const row of claimed.rows) outcomes.push(await sendOne(db, transport, row));
+  const unreachable: string[] = [];
+  while (outcomes.length < limit) {
+    const claimed = await db.query(CLAIM, [options.tenantId ?? null, Math.min(SIDE_BY_SIDE, limit - outcomes.length), options.deliveryId ?? null, unreachable]);
+    if (claimed.rows.length === 0) break;
+    const sent = await Promise.all(claimed.rows.map((row: Parameters<typeof sendOne>[2]) => sendOne(db, transport, row)));
+    outcomes.push(...sent);
+    // It gave no answer: what else it has waits for the next round, a minute later.
+    sent.forEach((o, i) => { if (o.error !== null && o.httpStatus === null) unreachable.push(claimed.rows[i].subscription_id); });
+  }
   return outcomes;
 }
 

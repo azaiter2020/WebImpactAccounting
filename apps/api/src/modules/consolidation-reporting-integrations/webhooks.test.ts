@@ -59,6 +59,21 @@ describe('webhook signing and where requests may go', () => {
       .toEqual(['endpoint_invalid', 'endpoint_not_https', 'endpoint_credentials', 'endpoint_too_long', 'endpoint_private']);
   });
 
+  it('gives up on an answer that trickles in without end', async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200);
+      const drip = setInterval(() => res.write('.'), 50);
+      res.on('close', () => clearInterval(drip));
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
+      await expect(httpTransport(true, 400)({ headers: {}, body: '{}', url })).rejects.toThrow('No answer within 0.4 seconds');
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+
   it('refuses to connect to a private address, given as an address or found by name', async () => {
     const r = await receiver();
     try {
@@ -181,6 +196,27 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
     const deliveries = await call(app, 'GET', `/integrations/webhooks/${hook.id}/deliveries`, { token: admin });
     expect(deliveries.body.deliveries[0]).toMatchObject({ eventId: mine, status: 'DELIVERED', httpStatus: 200, attempts: 1 });
     await call(app, 'DELETE', `/integrations/webhooks/${hook.id}`, { token: admin });
+  });
+
+  it('does not let one unreachable endpoint hold up the others', async () => {
+    const [slow, fine] = [await subscribe('Slow'), await subscribe('Fine')];
+    await data.owner.query(`UPDATE webhook_subscription SET endpoint_url = 'http://127.0.0.1:9/slow' WHERE id = $1`, [slow.id]);
+    for (let i = 0; i < 3; i++) await event(T);
+    await dispatchOutbox(app.pg.system, { tenantId: T.tenantId });
+    let atOnce = 0;
+    let most = 0;
+    const transport = Object.assign(async (request: { url: string }) => {
+      most = Math.max(most, ++atOnce);
+      await new Promise((done) => setTimeout(done, request.url.endsWith('/slow') ? 300 : 20));
+      atOnce--;
+      if (request.url.endsWith('/slow')) throw new Error('No answer');
+      return { status: 200 };
+    }, { allowPrivate: true });
+    const outcomes = await deliverDueWebhooks(app.pg.system, transport, { tenantId: T.tenantId });
+    expect(most).toBe(2);
+    // The slow one is tried once; the other gets all of its events in the same round.
+    expect(outcomes.map((o) => o.status).sort()).toEqual(['DELIVERED', 'DELIVERED', 'DELIVERED', 'PENDING']);
+    for (const hook of [slow, fine]) await call(app, 'DELETE', `/integrations/webhooks/${hook.id}`, { token: admin });
   });
 
   it('retries a failure with back-off, gives up after the last attempt, and can be tried again', async () => {
