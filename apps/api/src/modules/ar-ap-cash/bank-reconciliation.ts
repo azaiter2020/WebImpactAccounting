@@ -63,9 +63,10 @@ type BookMovement = {
 
 /**
  * The account's receipts, payments and transfers, signed (money in positive),
- * with the statement line that matched each (null while unmatched).
+ * with the statement line that matched each (null while unmatched). Only the one with
+ * this id, when given: the account's whole history is not read to match one line.
  */
-async function bookMovements(db: Db, entityId: string, cashAccountId: string, through: string | null): Promise<BookMovement[]> {
+async function bookMovements(db: Db, entityId: string, cashAccountId: string, through: string | null, onlyId: string | null = null): Promise<BookMovement[]> {
   const rows = (await db.query(
     `SELECT * FROM (
        SELECT 'receipt' AS kind, d.id, d.receipt_number AS number, d.receipt_date AS date, d.amount AS signed, p.name AS party,
@@ -130,9 +131,9 @@ async function bookMovements(db: Db, entityId: string, cashAccountId: string, th
        JOIN employee_advance d ON d.id = x.advance_id JOIN payroll_employee e ON e.id = d.employee_id
        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'ADVANCE_RETURN'
      ) m
-     WHERE $3::date IS NULL OR date <= $3::date
+     WHERE ($3::date IS NULL OR date <= $3::date) AND ($4::uuid IS NULL OR id = $4::uuid)
      ORDER BY date, number`,
-    [cashAccountId, entityId, through]
+    [cashAccountId, entityId, through, onlyId]
   )).rows as BookRow[];
   return rows.map((r) => ({
     kind: r.kind, id: r.id, number: r.number, date: dayOf(r.date), amount: amount(r.signed), partyName: r.party,
@@ -447,7 +448,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
         )).rows[0];
         if (!line) throw new Refusal(404, refusal('statement_line_not_found', 'Statement line not found'));
         if (line.status === 'MATCHED') throw new Refusal(409, refusal('statement_line_matched', `Line ${line.line_number} is already matched`, { line: line.line_number }));
-        const book = await bookMovements(client, entityId, line.cash_account_id, null);
+        const book = await bookMovements(client, entityId, line.cash_account_id, null, body.id);
         const movement = book.find((m) => m.id === body.id
           && (body.kind === 'transfer' || body.kind === 'bank' || body.kind === 'refund' ? m.kind.startsWith(body.kind) : m.kind === body.kind));
         if (!movement) throw new Refusal(404, refusal('book_entry_not_found', 'No such receipt, payment, transfer or refund on this account'));
@@ -489,7 +490,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
           [statementId]
         )).rows.map((l) => ({ id: l.id as string, lineNumber: l.line_number as number, date: dayOf(l.transaction_date), amount: amount(l.amount), matched: l.status === 'MATCHED' }));
         const statementDate = dayOf(statement.statement_date);
-        const open = (await bookMovements(client, entityId, statement.cash_account_id, null)).filter((m) => !m.matchedLineId && m.date <= statementDate);
+        const open = (await bookMovements(client, entityId, statement.cash_account_id, statementDate)).filter((m) => !m.matchedLineId);
         const offers = suggestMatches(lines, open);
         const matched: Array<{ line: number; number: string }> = [];
         for (const line of lines) {
