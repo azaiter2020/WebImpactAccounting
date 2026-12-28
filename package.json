@@ -16,7 +16,7 @@
     "build": "npm run build:packages && npm run build -w @impact-erp/api -w @impact-erp/web",
     "build:web": "cd apps/web && npm run build",
     "build:api": "cd apps/api && npm run build",
-    "lint": "npx eslint \"apps/**/*.{ts,tsx}\" \"packages/**/*.{ts,tsx}\" --max-warnings=500",
+    "lint": "npx eslint \"apps/**/*.{ts,tsx}\" \"packages/**/*.{ts,tsx}\" --max-warnings=156",
     "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
     "test": "npm run build:packages && npm run test --workspaces --if-present",
     "test:unit": "npm run build:packages && npm run test -w @impact-erp/domain -w @impact-erp/testing -w @impact-erp/db -w @impact-erp/web",

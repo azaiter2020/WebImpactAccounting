@@ -1,3 +1,5 @@
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { RefusalSchema, refusal, refusalOf, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -93,7 +95,11 @@ async function baseCurrencyProblem(db: Queryable, code: string): Promise<Refusal
 /** What the company has recorded in its base currency; once any exists the base currency is fixed. */
 const RECORDS_IN_BASE_CURRENCY = ['journal_header', 'ar_invoice', 'ap_invoice', 'ar_receipt', 'ap_payment', 'cash_transaction'] as const;
 
-export async function organizationRoutes(fastify: any) {
+/** A company as its change returns it. */
+type EntityRow = { id: string; name: string; legal_name: string; base_currency: string; status: string; settings: Record<string, unknown>; updated_at: string };
+
+export async function organizationRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -379,11 +385,11 @@ export async function organizationRoutes(fastify: any) {
     });
 
     if (outcome.status !== 200) {
-      reply.code(outcome.status).send(refusalOf(outcome));
+      reply.code(outcome.status as 400 | 404 | 409).send(refusalOf(outcome));
       return;
     }
 
-    const entity = outcome.row;
+    const entity = outcome.row as EntityRow;
     reply.send({
       id: entity.id,
       name: entity.name,
@@ -409,6 +415,7 @@ export async function organizationRoutes(fastify: any) {
           isActive: z.boolean(),
           createdAt: z.string(),
         }),
+        404: RefusalSchema,
       },
       tags: ['Branches'],
       security: [{ bearerAuth: [] }],
@@ -816,7 +823,7 @@ export async function organizationRoutes(fastify: any) {
         if ((error as { code?: string } | null)?.code === '23505') return { status: 409, body: refusal('dimension_code_used', `${dim.label} code ${body.code} is already used`, { record: dim.table, code: body.code! }) };
         throw error;
       });
-      reply.code(outcome.status).send(outcome.body);
+      reply.code(outcome.status as 400 | 404 | 409).send(outcome.body as RefusalBody);
     });
   }
 

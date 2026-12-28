@@ -5515,6 +5515,9 @@
     "isActive",
     "name",
     "nameAr"
+   ],
+   "404": [
+    "error"
    ]
   }
  },
