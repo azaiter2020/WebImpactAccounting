@@ -23,6 +23,8 @@ export type S3Options = {
   prefix: string;
 };
 
+/** How long one request may take, answer included. */
+const TIME_LIMIT_MS = 30_000;
 const KEY = /^[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
@@ -109,7 +111,7 @@ export function s3Storage(options: S3Options, fetcher: typeof fetch = fetch, clo
       method, url, headers: extra, payloadHash: body ? sha256Hex(body) : EMPTY_SHA256,
       region: options.region, accessKeyId: options.accessKeyId, secretAccessKey: options.secretAccessKey, now: clock(),
     });
-    return fetcher(url, { method, headers, ...(body ? { body } : {}), redirect: 'error' });
+    return fetcher(url, { method, headers, ...(body ? { body } : {}), redirect: 'error', signal: AbortSignal.timeout(TIME_LIMIT_MS) });
   };
 
   return {

@@ -48,7 +48,8 @@ describe('a bucket as file storage', () => {
 
   it('puts, gets and deletes objects under the prefix, signed', async () => {
     const objects = new Map<string, Buffer>();
-    const fetcher = vi.fn(async (url: string, init: { method: string; headers: Record<string, string>; body?: Buffer }) => {
+    const fetcher = vi.fn(async (url: string, init: { method: string; headers: Record<string, string>; body?: Buffer; signal?: AbortSignal }) => {
+      expect(init.signal).toBeInstanceOf(AbortSignal); // no request waits for ever
       expect(init.headers['authorization']).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/\d{8}\/us-east-1\/s3\/aws4_request/);
       const path = new URL(url).pathname;
       if (init.method === 'PUT') { objects.set(path, init.body!); return new Response(null, { status: 200 }); }

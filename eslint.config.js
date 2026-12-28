@@ -61,6 +61,7 @@ export default [
         TextEncoder: 'readonly',
         TextDecoder: 'readonly',
         fetch: 'readonly',
+        AbortSignal: 'readonly',
         Request: 'readonly',
         Response: 'readonly',
         Headers: 'readonly',
