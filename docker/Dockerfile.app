@@ -13,7 +13,6 @@ COPY packages/domain/package.json packages/domain/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/testing/package.json packages/testing/
 COPY packages/tsconfig/package.json packages/tsconfig/
-COPY packages/ui/package.json packages/ui/
 # Install scripts are skipped: the root "prepare" hook needs .git.
 RUN npm ci --ignore-scripts
 

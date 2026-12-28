@@ -20,7 +20,6 @@ COPY packages/domain/package.json packages/domain/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/testing/package.json packages/testing/
 COPY packages/tsconfig/package.json packages/tsconfig/
-COPY packages/ui/package.json packages/ui/
 # Install scripts are skipped: the root "prepare" hook needs .git, and argon2
 # ships prebuilt binaries.
 RUN npm ci --ignore-scripts
@@ -40,7 +39,6 @@ COPY --from=builder /app/packages/domain/package.json packages/domain/
 COPY --from=builder /app/packages/eslint-config/package.json packages/eslint-config/
 COPY --from=builder /app/packages/testing/package.json packages/testing/
 COPY --from=builder /app/packages/tsconfig/package.json packages/tsconfig/
-COPY --from=builder /app/packages/ui/package.json packages/ui/
 # npm still runs the root "prepare" hook (husky, a dev dependency) for a
 # workspace install, even with --ignore-scripts; git hooks don't belong here.
 RUN npm pkg delete scripts.prepare && npm ci --omit=dev --ignore-scripts -w @impact-erp/api

@@ -12,7 +12,7 @@
     "dev:web": "cd apps/web && npm run dev",
     "dev:api": "cd apps/api && npm run dev",
     "dev:user": "node --env-file=.env scripts/dev-user.mjs",
-    "build:packages": "npm run build -w @impact-erp/domain && npm run build -w @impact-erp/api-contracts -w @impact-erp/ui -w @impact-erp/db -w @impact-erp/testing",
+    "build:packages": "npm run build -w @impact-erp/domain && npm run build -w @impact-erp/api-contracts -w @impact-erp/db -w @impact-erp/testing",
     "build": "npm run build:packages && npm run build -w @impact-erp/api -w @impact-erp/web",
     "build:web": "cd apps/web && npm run build",
     "build:api": "cd apps/api && npm run build",

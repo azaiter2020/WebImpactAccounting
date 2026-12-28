@@ -119,7 +119,6 @@ impact-erp/
 │   ├── domain/       # Shared domain primitives (Money, Date, UUID, Result)
 │   ├── testing/      # Test factories, property tests
 │   ├── api-contracts/ # OpenAPI/TypeScript contracts
-│   ├── ui/           # Design system, components
 │   ├── db/           # Migration runner
 │   ├── eslint-config/ # Shared ESLint config
 │   └── tsconfig/     # Shared TypeScript config

@@ -25,8 +25,7 @@
       "@impact-erp/domain/engagement": ["packages/domain/src/engagement.ts"],
       "@impact-erp/testing": ["packages/testing/src"],
       "@impact-erp/api-contracts": ["packages/api-contracts/src"],
-      "@impact-erp/db": ["packages/db/src"],
-      "@impact-erp/ui": ["packages/ui/src"]
+      "@impact-erp/db": ["packages/db/src"]
     }
   },
   "exclude": ["node_modules", "dist", "build", "**/*.test.ts", "**/*.spec.ts"]
