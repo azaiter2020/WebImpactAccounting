@@ -7,12 +7,16 @@
 # is the impact_api role's password; JWT_SECRET and ENCRYPTION_KEK are at least 32 characters.
 # Keep a copy of ENCRYPTION_KEK apart from the database backups: it opens the users' authenticator secrets.
 #
+# People open SITE_ADDRESS (default http://localhost), served by the front proxy (Caddyfile). For real
+# use set SITE_ADDRESS=https://<your domain> and NODE_ENV=production, which also keeps the sign-in
+# cookie to HTTPS. The API and the web app answer on their own ports only from this machine.
+#
 # First start (from the repo root; the README has the same steps):
 #   docker compose -f docker/docker-compose.yml up -d postgres redis
 #   DATABASE_URL=postgresql://impact_erp:<DB_PASSWORD>@localhost:5432/impact_erp npm run db:migrate:up
 #   docker compose -f docker/docker-compose.yml exec -T postgres psql -U impact_erp -d impact_erp \
 #     -v api_password=<API_DB_PASSWORD> < scripts/create-api-db-role.sql
-#   docker compose -f docker/docker-compose.yml up -d --build api app worker
+#   docker compose -f docker/docker-compose.yml up -d --build api app worker proxy
 version: '3.8'
 
 services:
@@ -71,12 +75,14 @@ services:
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (at least 32 characters)}
       ENCRYPTION_KEK: ${ENCRYPTION_KEK:?set ENCRYPTION_KEK (at least 32 characters)}
-      CORS_ORIGIN: http://localhost:3000
-      # 1 with a front proxy that sets X-Forwarded-For; then also close port 3001 to the outside (.env.example).
-      TRUST_PROXY: ${TRUST_PROXY:-}
-      NODE_ENV: development
+      CORS_ORIGIN: ${SITE_ADDRESS:-http://localhost}
+      # One proxy in front: the proxy service below. Another one before it (a CDN, a load balancer)
+      # needs more than a higher number here: Caddy must be told to trust it too (trusted_proxies).
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      NODE_ENV: ${NODE_ENV:-development}
     ports:
-      - "3001:3001"
+      # This machine only: whoever reaches it directly could claim any address (TRUST_PROXY).
+      - "127.0.0.1:3001:3001"
     volumes:
       - attachments:/app/storage/attachments
     depends_on:
@@ -100,7 +106,8 @@ services:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api:3001}
     container_name: impact-erp-app
     ports:
-      - "3000:3000"
+      # This machine only: it passes on the X-Forwarded-For it is sent.
+      - "127.0.0.1:3000:3000"
     depends_on:
       api:
         condition: service_healthy
@@ -110,6 +117,25 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+
+  proxy:
+    image: caddy:2-alpine
+    container_name: impact-erp-proxy
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates: without it each new container asks for them again.
+      - caddydata:/data
+    depends_on:
+      api:
+        condition: service_healthy
+      app:
+        condition: service_healthy
 
   worker:
     build:
@@ -124,8 +150,8 @@ services:
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (at least 32 characters)}
       ENCRYPTION_KEK: ${ENCRYPTION_KEK:?set ENCRYPTION_KEK (at least 32 characters)}
-      CORS_ORIGIN: http://localhost:3000
-      NODE_ENV: development
+      CORS_ORIGIN: ${SITE_ADDRESS:-http://localhost}
+      NODE_ENV: ${NODE_ENV:-development}
     depends_on:
       postgres:
         condition: service_healthy
@@ -182,4 +208,5 @@ volumes:
   pgdata:
   redisdata:
   attachments:
+  caddydata:
   pgadmindata:

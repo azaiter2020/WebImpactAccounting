@@ -1,0 +1,15 @@
+# The front proxy: the only part of the system people reach from outside.
+# SITE_ADDRESS is the address they open. With a domain (https://erp.example.com) Caddy gets and
+# renews its certificate by itself: the domain must point here, with ports 80 and 443 open.
+#
+# /api goes straight to the API, not through the web app, so the API has exactly one proxy in
+# front of it (TRUST_PROXY=1). Caddy replaces any X-Forwarded-For a caller sends with the
+# caller's real address, which sign-in limits and the audit trail then use.
+{$SITE_ADDRESS:http://localhost} {
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+	handle {
+		reverse_proxy app:3000
+	}
+}

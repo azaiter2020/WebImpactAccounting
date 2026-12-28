@@ -106,7 +106,7 @@ The export holds the whole database, passwords' hashes included: keep it out of 
 file lists the passwords and keys it needs and the first-start steps (tables, the API's database role).
 
 ```bash
-docker compose -f docker/docker-compose.yml up -d --build api app worker
+docker compose -f docker/docker-compose.yml up -d --build api app worker proxy
 
 # View logs
 docker compose -f docker/docker-compose.yml logs -f api
@@ -117,6 +117,13 @@ bash scripts/check-images.sh impact-erp/api impact-erp/app impact-erp/worker
 
 Run the API image with `docker/seccomp-chromium.json` (see `docker/Dockerfile.api`), or it cannot make PDFs,
 and with a volume on `/app/storage/attachments`, or attached files are lost with the container.
+
+People open the front proxy (Caddy, `docker/Caddyfile`), at http://localhost unless `SITE_ADDRESS` is set.
+For real use set `SITE_ADDRESS=https://<your domain>` and `NODE_ENV=production` in `docker/.env`. The domain
+must point to the machine and ports 80 and 443 must be open: Caddy then gets the HTTPS certificate by itself.
+The API counts sign-in attempts by the address the proxy reports, so keep ports 3000 and 3001 closed to
+the outside, as the compose file does. PostgreSQL, Redis, PgBouncer and pgAdmin are still published on every
+address of the machine: for real use, take their `ports` out of the compose file.
 
 The web image fixes the API's address when it is **built**: `/api` calls are forwarded to
 `NEXT_PUBLIC_API_URL` (default `http://localhost:3001`). Setting it on the running container has no effect.
