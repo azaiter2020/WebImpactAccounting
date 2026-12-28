@@ -20629,12 +20629,8 @@
    "type"
   ],
   "responses": {
-   "202": [
-    "created_at",
-    "destination_format",
-    "export_type",
-    "id",
-    "status"
+   "501": [
+    "error"
    ]
   }
  },
@@ -20648,12 +20644,8 @@
    "type"
   ],
   "responses": {
-   "202": [
-    "created_at",
-    "id",
-    "import_type",
-    "source_format",
-    "status"
+   "501": [
+    "error"
    ]
   }
  },

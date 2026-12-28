@@ -11,7 +11,7 @@ import { withIdempotencyLock } from '../../services/idempotency.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { resolveStatementWindow } from '../accounting/report-windows.js';
 import { KPI_CODES, KpiReportLayoutSchema, kpiReport, type KpiCode } from './kpis.js';
-import { ConsolidationRunOut, DefinitionCreatedOut, DefinitionListOut, EliminationOut, ExportQueuedOut, GroupListOut, GroupOut, GroupRefused, ImportQueuedOut, IntercompanyOut, MemberListOut, MemberOut, ReportRefused, RunListOut, RunOut, RunQueuedOut, ScheduleListOut, ScheduleOut } from './group-report-schemas.js';
+import { ConsolidationRunOut, DefinitionCreatedOut, DefinitionListOut, EliminationOut, GroupListOut, GroupOut, GroupRefused, IntercompanyOut, MemberListOut, MemberOut, ReportRefused, RunListOut, RunOut, RunQueuedOut, ScheduleListOut, ScheduleOut } from './group-report-schemas.js';
 import { AMOUNT_LIMIT, SMALLEST_AMOUNT } from '../../utils/decimal.js';
 
 const dateSchema = isoDate;
@@ -893,57 +893,19 @@ export async function consolidationReportingIntegrationsRoutes(fastify: FastifyI
   // Settings › Webhooks: subscriptions, signing secrets, tests and deliveries.
   await webhookRoutes(fastify);
 
+  // No general importer or exporter is built: said at once, not by a queued job that fails later.
+  // Accounts, journals, parties, items and price lists have their own imports.
   fastify.post(
     '/integrations/imports',
-    { schema: { body: DataJobSchema, response: { 202: ImportQueuedOut } }, preHandler: [requirePermission('integration.import.create')] },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = (request.body as z.output<typeof DataJobSchema>);
-      const result = await fastify.pg.query(
-        `INSERT INTO data_import (
-          tenant_id, legal_entity_id, import_type, source_format,
-          status, summary, idempotency_key, created_by
-        ) VALUES ($1,$2,$3,$4,'QUEUED','{}',$5,$6)
-        RETURNING id, import_type, source_format, status, created_at`,
-        [
-          ctx(request).tenantId, body.legalEntityId || null,
-          body.type, body.format, body.idempotencyKey,
-          ctx(request).userId,
-        ]
-      );
-      if (fastify.queue) {
-        await fastify.queue.send('data_import', {
-          importId: result.rows[0].id,
-          tenantId: ctx(request).tenantId,
-        });
-      }
-      reply.code(202).send(result.rows[0]);
-    }
+    { schema: { body: DataJobSchema, response: { 501: RefusalSchema } }, preHandler: [requirePermission('integration.import.create')] },
+    async (_request: FastifyRequest, reply: FastifyReply) =>
+      reply.code(501).send(refusal('import_not_available', 'General imports are not available: use the import on the screen of the records'))
   );
 
   fastify.post(
     '/integrations/exports',
-    { schema: { body: DataJobSchema, response: { 202: ExportQueuedOut } }, preHandler: [requirePermission('integration.export.create')] },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = (request.body as z.output<typeof DataJobSchema>);
-      const result = await fastify.pg.query(
-        `INSERT INTO data_export (
-          tenant_id, legal_entity_id, export_type, destination_format,
-          parameters, status, idempotency_key, created_by
-        ) VALUES ($1,$2,$3,$4,$5,'QUEUED',$6,$7)
-        RETURNING id, export_type, destination_format, status, created_at`,
-        [
-          ctx(request).tenantId, body.legalEntityId || null,
-          body.type, body.format, JSON.stringify(body.parameters),
-          body.idempotencyKey, ctx(request).userId,
-        ]
-      );
-      if (fastify.queue) {
-        await fastify.queue.send('data_export', {
-          exportId: result.rows[0].id,
-          tenantId: ctx(request).tenantId,
-        });
-      }
-      reply.code(202).send(result.rows[0]);
-    }
+    { schema: { body: DataJobSchema, response: { 501: RefusalSchema } }, preHandler: [requirePermission('integration.export.create')] },
+    async (_request: FastifyRequest, reply: FastifyReply) =>
+      reply.code(501).send(refusal('export_not_available', 'General exports are not available: use the export on the screen of the records'))
   );
 }

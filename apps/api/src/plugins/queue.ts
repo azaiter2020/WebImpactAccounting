@@ -171,8 +171,9 @@ async function queuePlugin(fastify: FastifyInstance) {
   }));
 
   // No importer or exporter is built yet (the chart of accounts has its own
-  // import/export, reports go out through report runs). A queued job fails
-  // saying so, rather than claiming to have done work it did not do.
+  // import/export, reports go out through report runs), and the API no longer
+  // queues them. A job left from before fails saying so, rather than claiming
+  // to have done work it did not do.
   boss.work('data_import', { localConcurrency: 2 }, eachJob(async (data: { importId: string; tenantId: string }) => {
     await fastify.pg.system.query(
       `UPDATE data_import SET status = 'FAILED', updated_at = NOW(),

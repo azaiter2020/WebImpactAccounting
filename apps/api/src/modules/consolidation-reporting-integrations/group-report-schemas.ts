@@ -58,5 +58,3 @@ const run = {
 export const RunListOut = z.object({ runs: z.array(z.object(run).loose()) });
 export const RunOut = z.object({ ...run, report: z.unknown() }).loose();
 
-export const ImportQueuedOut = z.object({ id, import_type: z.string(), source_format: z.string(), status: z.string(), created_at: stamp }).loose();
-export const ExportQueuedOut = z.object({ id, export_type: z.string(), destination_format: z.string(), status: z.string(), created_at: stamp }).loose();

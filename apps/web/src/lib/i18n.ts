@@ -6011,6 +6011,8 @@ const en = {
   'err.user_account_inactive': 'This account is not active',
   'err.mfa_recovery_invalid': 'That recovery code is not valid',
   'err.mfa_code_invalid': 'That code is not valid',
+  'err.import_not_available': 'General imports are not available: use the import on the screen of the records',
+  'err.export_not_available': 'General exports are not available: use the export on the screen of the records',
   'err.invoice_tax_account_missing': 'Choose the tax account for the tax amounts',
   'err.security_key_rejected': 'The security key was not accepted',
   'err.mfa_required': 'Enter your second factor to sign in',
