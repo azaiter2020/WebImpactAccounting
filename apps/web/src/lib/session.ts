@@ -259,7 +259,12 @@ export function sessionFromEnv(token: string | undefined, entityId: string | und
 
 /** Where to go after signing in: the page that sent the user here, if it is one of ours. */
 export function afterSignIn(next: string | null): string {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/sign-in') ? next : '/overview';
+  if (!next?.startsWith('/')) return '/overview';
+  // Resolved as the browser will: it reads "/\host" as "//host" and drops tabs and line breaks.
+  const here = 'http://this-app.invalid';
+  const url = URL.canParse(next, here) ? new URL(next, here) : null;
+  if (!url || url.origin !== here || url.pathname.startsWith('//') || url.pathname.startsWith('/sign-in')) return '/overview';
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /**

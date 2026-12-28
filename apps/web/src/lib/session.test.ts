@@ -132,6 +132,10 @@ describe('keeping the session', () => {
     expect(isPlatformOperator(null)).toBe(false);
     expect(afterSignIn('https://evil.test')).toBe('/overview');
     expect(afterSignIn('//evil.test')).toBe('/overview');
+    for (const other of ['/\\evil.test', '/\t/evil.test', '/\n\\evil.test', '/.//evil.test', '/x/..//evil.test', '\\\\evil.test', '//']) {
+      expect(afterSignIn(other), JSON.stringify(other)).toBe('/overview');
+    }
+    expect(afterSignIn('/journals?id=1&next=//x#lines')).toBe('/journals?id=1&next=//x#lines');
     expect(afterSignIn('/sign-in')).toBe('/overview');
     expect(userName(user)).toBe('Ada L');
     expect(userName({ ...user, firstName: '', lastName: '' })).toBe('a@x.test');
