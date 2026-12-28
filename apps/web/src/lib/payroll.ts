@@ -601,6 +601,19 @@ export const updateElement = (token: string | null, entityId: string, id: string
 
 export const getEmployee = (token: string | null, entityId: string, id: string, fetcher: Fetch = fetch) =>
   send<EmployeeDetail>(token, `${base(entityId)}/payroll-employees/${encodeURIComponent(id)}`, 'GET', undefined, 'Unable to load the employee', fetcher);
+/**
+ * What to send when an employee's form is saved: only the fields changed since it was opened,
+ * so that a salary or bank account someone else saved meanwhile is not put back.
+ */
+export function employeeChanges(opened: Record<string, string>, form: Record<string, string>): Record<string, string | null> {
+  const value = (key: string, text: string) => {
+    const typed = text.trim();
+    if (key === 'firstName' || key === 'lastName') return typed;
+    return key === 'grossSalary' ? typed || '0' : typed || null;
+  };
+  return Object.fromEntries(Object.entries(form).filter(([key, text]) => text !== opened[key]).map(([key, text]) => [key, value(key, text)]));
+}
+
 export const updateEmployee = (token: string | null, entityId: string, id: string, body: Record<string, unknown>, fetcher: Fetch = fetch) =>
   send<Employee>(token, `${base(entityId)}/payroll-employees/${encodeURIComponent(id)}`, 'PATCH', body, 'Unable to change the employee', fetcher);
 export const terminateEmployee = (token: string | null, entityId: string, id: string, body: { endDate: string; reason: string }, fetcher: Fetch = fetch) =>

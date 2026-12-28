@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  blankEmployee, blankPayrollAccounts, blankRun, employeeRequest, loadPayrollAccounts, payRun, payrollAccountsProblem, payrollState,
+  blankEmployee, blankPayrollAccounts, blankRun, employeeChanges, employeeRequest, loadPayrollAccounts, payRun, payrollAccountsProblem, payrollState,
   instalmentRecoveries, lineToPay, loadClearance, runActions, runFormTotals, runRecovers, runRequest, setRecoveries, unpaidLeaveDays, type Employee, type PayrollReconciliation, type RunForm,
 } from './payroll';
 
@@ -141,5 +141,15 @@ describe('unpaid leave on a run line', () => {
   it('adds up the approved requests, none when there are none', () => {
     expect(unpaidLeaveDays({})).toBe(0);
     expect(unpaidLeaveDays({ unpaidLeave: [{ id: 'a', startDate: '2026-12-01', endDate: '2026-12-02', days: '2.00' }, { id: 'b', startDate: '2026-12-10', endDate: '2026-12-10', days: '0.50' }] })).toBe(2.5);
+  });
+});
+
+describe('employeeChanges', () => {
+  it('sends only what was changed since the form was opened', () => {
+    const opened = { firstName: 'Rana', grossSalary: '1000', bankAccountRef: 'LB12', jobTitle: '' };
+    expect(employeeChanges(opened, { ...opened, jobTitle: ' Clerk ' })).toEqual({ jobTitle: 'Clerk' });
+    expect(employeeChanges(opened, { ...opened, bankAccountRef: '', grossSalary: '' })).toEqual({ bankAccountRef: null, grossSalary: '0' });
+    expect(employeeChanges(opened, { ...opened, firstName: ' ' })).toEqual({ firstName: '' });
+    expect(employeeChanges(opened, opened)).toEqual({});
   });
 });

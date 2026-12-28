@@ -121,6 +121,16 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     expect((await call(app, 'PATCH', path(`payroll-employees/${emp['E-4']}`), { token: officerToken, body: { jobTitle: 'x' } })).body.code).toBe('employee_terminated');
   });
 
+  it('keeps both changes when two people edit one employee at once', async () => {
+    const patch = (body: Record<string, unknown>) => call(app, 'PATCH', path(`payroll-employees/${emp['E-3']}`), { token: officerToken, body });
+    for (let i = 1; i <= 5; i++) {
+      const answers = await Promise.all([patch({ grossSalary: String(900 + i) }), patch({ bankAccountRef: `BANK-${i}` }), patch({ jobTitle: `Clerk ${i}` })]);
+      expect(answers.map((a) => a.status)).toEqual([200, 200, 200]);
+      const now = (await call(app, 'GET', path(`payroll-employees/${emp['E-3']}`), { token: officerToken })).body;
+      expect(now).toMatchObject({ gross_salary: `${900 + i}.0000`, bank_account_ref: `BANK-${i}`, job_title: `Clerk ${i}` });
+    }
+  });
+
   it('works a run out for everyone employed on its date', async () => {
     const res = await call(app, 'POST', path('payroll-runs'), {
       token: officerToken, body: { runNumber: 'PR-12', payrollDate: '2026-12-25', idempotencyKey: randomUUID() },

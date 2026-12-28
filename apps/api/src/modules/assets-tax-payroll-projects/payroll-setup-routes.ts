@@ -96,9 +96,11 @@ export async function employeeItems(pg: Queryable, entityId: string, employeeIds
     `SELECT employee_id, element_id, amount::text AS amount, rate::text AS rate, excluded
      FROM payroll_employee_element WHERE employee_id = ANY($1::uuid[])`, [employeeIds]
   )).rows as Array<{ employee_id: string; element_id: string; amount: string | null; rate: string | null; excluded: boolean }>;
+  const ownOf = new Map<string, Map<string, (typeof assigned)[number]>>();
+  for (const a of assigned) ownOf.set(a.employee_id, (ownOf.get(a.employee_id) ?? new Map()).set(a.element_id, a));
   const out = new Map<string, EmployeeElement[]>();
   for (const employeeId of employeeIds) {
-    const own = new Map(assigned.filter((a) => a.employee_id === employeeId).map((a) => [a.element_id, a]));
+    const own = ownOf.get(employeeId) ?? new Map<string, (typeof assigned)[number]>();
     const items: EmployeeElement[] = [];
     for (const e of elements) {
       const a = own.get(e.id);
@@ -197,21 +199,26 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
   fastify.patch<{ Params: { entityId: string; employeeId: string } }>('/entities/:entityId/payroll-employees/:employeeId', { schema: { body: EmployeeUpdate, response: { 200: EmployeeOut } }, preHandler: manageEmployees }, async (request: Req<{ entityId: string; employeeId: string }>, reply) => {
     const { entityId, employeeId } = request.params;
     const body = (request.body as z.output<typeof EmployeeUpdate>);
-    const current = await findEmployee(entityId, employeeId);
-    if (!current) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
-    if (current.employment_status !== 'ACTIVE') return reply.code(409).send(refusal('employee_terminated', `Employee ${current.employee_number}'s contract has ended`, { employee: current.employee_number }));
-    const end = body.contractEndDate === undefined ? current.contract_end_date : body.contractEndDate;
-    if (end && end < current.contract_start_date) return reply.code(400).send(refusal('validation_contract_dates', 'A contract cannot end before it starts'));
     const pick = <T>(value: T | undefined, was: T) => (value === undefined ? was : value);
-    const row = (await pg.query(
-      `UPDATE payroll_employee SET first_name = $3, last_name = $4, name_ar = $5, job_title = $6, gross_salary = $7, contract_end_date = $8,
-         social_security_number = $9, bank_account_ref = $10, updated_at = now()
-       WHERE id = $1 AND legal_entity_id = $2 RETURNING ${EMPLOYEE_COLUMNS}`,
-      [employeeId, entityId, pick(body.firstName, current.first_name), pick(body.lastName, current.last_name), pick(body.nameAr, current.name_ar),
-        pick(body.jobTitle, current.job_title), body.grossSalary === undefined ? current.gross_salary : Money.toString(Money.round(body.grossSalary)),
-        end, pick(body.socialSecurityNumber, current.social_security_number), pick(body.bankAccountRef, current.bank_account_ref)]
-    )).rows[0];
-    return row;
+    // Read under a lock: a field not sent keeps the value another person saved a moment ago.
+    const saved = await fastify.pg.transaction(async () => {
+      await pg.query('SELECT 1 FROM payroll_employee WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [employeeId, entityId]);
+      const current = await findEmployee(entityId, employeeId);
+      if (!current) return { status: 404, refused: refusal('payroll_employee_not_found', 'Employee not found') };
+      if (current.employment_status !== 'ACTIVE') return { status: 409, refused: refusal('employee_terminated', `Employee ${current.employee_number}'s contract has ended`, { employee: current.employee_number }) };
+      const end = pick(body.contractEndDate, current.contract_end_date);
+      if (end && end < current.contract_start_date) return { status: 400, refused: refusal('validation_contract_dates', 'A contract cannot end before it starts') };
+      return { row: (await pg.query(
+        `UPDATE payroll_employee SET first_name = $3, last_name = $4, name_ar = $5, job_title = $6, gross_salary = $7, contract_end_date = $8,
+           social_security_number = $9, bank_account_ref = $10, updated_at = now()
+         WHERE id = $1 AND legal_entity_id = $2 RETURNING ${EMPLOYEE_COLUMNS}`,
+        [employeeId, entityId, pick(body.firstName, current.first_name), pick(body.lastName, current.last_name), pick(body.nameAr, current.name_ar),
+          pick(body.jobTitle, current.job_title), body.grossSalary === undefined ? current.gross_salary : Money.toString(Money.round(body.grossSalary)),
+          end, pick(body.socialSecurityNumber, current.social_security_number), pick(body.bankAccountRef, current.bank_account_ref)]
+      )).rows[0] };
+    });
+    if ('refused' in saved) return reply.code(saved.status as number).send(saved.refused);
+    return saved.row;
   });
 
   // Ending a contract: the employee leaves runs dated after the end date.

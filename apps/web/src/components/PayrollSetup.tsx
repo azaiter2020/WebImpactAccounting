@@ -9,7 +9,7 @@ import { errorText } from '../lib/api-error';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
   CALCULATIONS_FOR, ELEMENT_KINDS, blankElement, elementSummary, createElement, createRemittance, elementForm, elementRequest, getEmployee,
-  listElements, listRemittances, removeEmployeeItem, setEmployeeItem, terminateEmployee, updateElement, updateEmployee,
+  employeeChanges, listElements, listRemittances, removeEmployeeItem, setEmployeeItem, terminateEmployee, updateElement, updateEmployee,
   type ElementForm, type EmployeeDetail, type PayElement, type Remittances,
 } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
@@ -209,6 +209,8 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
   const [employee, setEmployee] = useState<EmployeeDetail | null>(null);
   const [elements, setElements] = useState<PayElement[]>([]);
   const [details, setDetails] = useState<Record<string, string> | null>(null);
+  /** The form as it was opened: only what changed since is saved. */
+  const [opened, setOpened] = useState<Record<string, string>>({});
   const [ending, setEnding] = useState<{ endDate: string; reason: string } | null>(null);
   const [assign, setAssign] = useState<{ elementId: string; value: string; excluded: boolean }>({ elementId: '', value: '', excluded: false });
   const [problem, setProblem] = useState('');
@@ -268,23 +270,18 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
       {!active && <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version={employee.contract_end_date ?? ''} />}
       {canManage && active && !details && !ending && (
         <div className="actions">
-          <button className="button secondary" type="button" onClick={() => setDetails({
+          <button className="button secondary" type="button" onClick={() => { const form = {
             firstName: employee.first_name, lastName: employee.last_name, nameAr: employee.name_ar ?? '', jobTitle: employee.job_title ?? '',
             grossSalary: String(Number(employee.gross_salary)), contractEndDate: employee.contract_end_date ?? '',
             socialSecurityNumber: employee.social_security_number ?? '', bankAccountRef: employee.bank_account_ref ?? '',
-          })}>{t('pe.edit')}</button>
+          }; setOpened(form); setDetails(form); }}>{t('pe.edit')}</button>
           <button className="button secondary" type="button" onClick={() => setEnding({ endDate: today(), reason: '' })}>{t('pe.endContract')}</button>
         </div>
       )}
       {details && (
         <form className="form" noValidate onSubmit={(e) => {
           e.preventDefault();
-          const empty = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
-          void act(() => updateEmployee(token, entityId, employeeId, {
-            firstName: details['firstName']?.trim(), lastName: details['lastName']?.trim(), nameAr: empty(details['nameAr']), jobTitle: empty(details['jobTitle']),
-            grossSalary: details['grossSalary']?.trim() || '0', contractEndDate: empty(details['contractEndDate']),
-            socialSecurityNumber: empty(details['socialSecurityNumber']), bankAccountRef: empty(details['bankAccountRef']),
-          }), t('pe.saved', { number: employee.employee_number })).then((ok) => { if (ok) setDetails(null); });
+          void act(() => updateEmployee(token, entityId, employeeId, employeeChanges(opened, details)), t('pe.saved', { number: employee.employee_number })).then((ok) => { if (ok) setDetails(null); });
         }}>
           {field('firstName', t('pay.emp.first'), { maxLength: 100 })}
           {field('lastName', t('pay.emp.last'), { maxLength: 100 })}
