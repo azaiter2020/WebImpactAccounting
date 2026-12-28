@@ -2,7 +2,7 @@ import { RequestAnswered } from './answered.js';
 import { refusal } from '../utils/refusal.js';
 import { tokenKeys, verifyApiToken } from '../utils/jwt-keys.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
-import { createRemoteJWKSet, jwtVerify, JWTPayload } from 'jose';
+import type { JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
 import { UUID } from '@impact-erp/domain';
 import { setDbActor } from '../plugins/database.js';
@@ -79,17 +79,6 @@ function refuseMissing(reply: FastifyReply, user: UserContext, permissions: stri
   throw new RequestAnswered('Forbidden');
 }
 
-let JWKS: ReturnType<typeof createRemoteJWKSet> | null = null;
-
-function getJWKS() {
-  if (!JWKS) {
-    const env = getEnv();
-    const jwksUrl = `${env.CORS_ORIGIN}/.well-known/jwks.json`; // Adjust for your OIDC provider
-    JWKS = createRemoteJWKSet(new URL(jwksUrl));
-  }
-  return JWKS;
-}
-
 export async function authenticateToken(
   request: FastifyRequest,
   reply: FastifyReply
@@ -105,21 +94,8 @@ export async function authenticateToken(
   const env = getEnv();
 
   try {
-    let payload: JWTPayloadExtended;
-
-    // Try local JWT first
-    try {
-      const localPayload = await verifyApiToken(token, tokenKeys(env), { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE });
-      payload = localPayload as JWTPayloadExtended;
-    } catch {
-      // Fallback to OIDC JWKS
-      const jwks = getJWKS();
-      const { payload: oidcPayload } = await jwtVerify(token, jwks, {
-        issuer: env.JWT_ISSUER,
-        audience: env.JWT_AUDIENCE,
-      });
-      payload = oidcPayload as JWTPayloadExtended;
-    }
+    // Only tokens the API signed itself: no outside identity provider is set up.
+    const payload = await verifyApiToken(token, tokenKeys(env), { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }) as JWTPayloadExtended;
 
     // Refresh tokens are signed with the same key; they must not work as access tokens.
     if ((payload as JWTPayload & { type?: string }).type === 'refresh') {

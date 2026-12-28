@@ -366,6 +366,8 @@ function deliverTokens(
 
 export async function identityRoutes(app: FastifyInstance) {
   const fastify = app.withTypeProvider<ZodTypeProvider>();
+  /** Checked when there is no password to check, so that sign-in takes as long for an unknown address as for a known one. */
+  const noPasswordHash = await argon2.hash(crypto.randomUUID());
   /** Whether the password is the user's own (asked again before second factors change). */
   const passwordMatches = async (userId: string, password: string | undefined) => {
     if (!password) return false;
@@ -437,18 +439,21 @@ export async function identityRoutes(app: FastifyInstance) {
       [email.toLowerCase()]
     );
 
-    if (result.rows.length === 0) {
+    // The same work and the same answer whether the address is unknown, the account is locked or the
+    // password is wrong: otherwise the time taken, or the words, would say who has an account.
+    const user = result.rows[0];
+    const passwordRight = await argon2.verify(user?.password_hash ?? noPasswordHash, password);
+    if (!user) {
       reply.code(401).send(refusal('invalid_credentials', 'Invalid credentials'));
       return;
     }
 
-    const user = result.rows[0];
     const loginFailed = (errorCode: string, result: 'FAILURE' | 'DENIED' = 'FAILURE') =>
       recordAuthEvent(fastify, request, { action: 'auth.login', userId: user.id, result, errorCode });
 
     if (user.locked_until && new Date(user.locked_until) > new Date()) {
       await loginFailed('ACCOUNT_LOCKED');
-      reply.code(401).send(refusal('account_locked', 'Account temporarily locked'));
+      reply.code(401).send(refusal('invalid_credentials', 'Invalid credentials'));
       return;
     }
 
@@ -459,8 +464,7 @@ export async function identityRoutes(app: FastifyInstance) {
       [user.id]
     );
 
-    const validPassword = user.password_hash ? await argon2.verify(user.password_hash, password) : false;
-    if (!validPassword) {
+    if (!user.password_hash || !passwordRight) {
       await recordFailure();
       await loginFailed('INVALID_PASSWORD');
       reply.code(401).send(refusal('invalid_credentials', 'Invalid credentials'));

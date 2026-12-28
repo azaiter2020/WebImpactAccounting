@@ -61,7 +61,10 @@ describe.skipIf(!integrationEnabled)('identity', () => {
       }
       const res = await call(app, 'POST', '/login', { body: { email: victim.email, password: PASSWORD } });
       expect(res.status).toBe(401);
-      expect(res.body.error).toBe('Account temporarily locked');
+      // In the words of any refused sign-in: the lock says neither that the account exists nor that the password was right.
+      expect(res.body.code).toBe('invalid_credentials');
+      const locked = (await data.owner.query('SELECT locked_until > now() AS locked FROM "user" WHERE id = $1', [victim.id])).rows[0].locked;
+      expect(locked).toBe(true);
     });
   });
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Buffer } from 'node:buffer';
 import type { FastifyInstance } from 'fastify';
 import { PASSWORD, TestData, call, deliverTenantEmails, decodeJwt, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
@@ -26,6 +26,43 @@ describe.skipIf(!integrationEnabled)('signed-in devices', () => {
   afterAll(async () => {
     await app?.close();
     await data?.cleanup();
+  });
+
+  it('answers alike, in words and in time, for an unknown address, a wrong password and a locked account', async () => {
+    const user = await data.user('sessions-guess', { tenant: T, role: 'finance_director' });
+    const attempt = async (email: string, password: string) => {
+      const from = Date.now();
+      const answer = await call(app, 'POST', '/login', { body: { email, password } });
+      return { status: answer.status, body: answer.body, ms: Date.now() - from };
+    };
+    const known = [];
+    const unknown = [];
+    for (let i = 0; i < 3; i += 1) {
+      known.push(await attempt(user.email, 'not the password'));
+      unknown.push(await attempt('nobody-has-this@test.invalid', 'not the password'));
+    }
+    const refused = { status: 401, body: { error: 'Invalid credentials', code: 'invalid_credentials' } };
+    for (const answer of [...known, ...unknown]) expect(answer).toMatchObject(refused);
+    // It was over thirty times quicker before a password was checked for unknown addresses too.
+    const fastest = (list: Array<{ ms: number }>) => Math.min(...list.map((a) => a.ms));
+    expect(fastest(unknown)).toBeGreaterThan(fastest(known) * 0.3);
+
+    // Locked: the right password is refused in the same words, so the lock cannot be used to test guesses.
+    await data.owner.query(`UPDATE "user" SET locked_until = now() + interval '30 minutes' WHERE id = $1`, [user.id]);
+    expect(await attempt(user.email, PASSWORD)).toMatchObject(refused);
+    await data.owner.query('UPDATE "user" SET locked_until = NULL, failed_login_attempts = 0 WHERE id = $1', [user.id]);
+    expect((await attempt(user.email, PASSWORD)).status).toBe(200);
+  });
+
+  it('refuses a token it did not sign without asking any other server', async () => {
+    const outside = vi.spyOn(globalThis, 'fetch');
+    try {
+      expect((await periods(`${admin.slice(0, -4)}AAAA`)).status).toBe(401);
+      expect((await periods('not-a-token')).status).toBe(401);
+      expect(outside).not.toHaveBeenCalled();
+    } finally {
+      outside.mockRestore();
+    }
   });
 
   it('keeps each device signed in, and lists them with this one marked', async () => {
