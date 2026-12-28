@@ -290,8 +290,11 @@ export async function productionRoutes(fastify: FastifyInstance) {
   async function once(request: IdRequest, reply: FastifyReply, scope: string, key: string, work: () => Promise<void>) {
     const { entityId, id } = request.params;
     return withIdempotencyLock(fastify.pg, scope, entityId, `${id}:${key}`, async () => {
-      const done = (await pg.query('SELECT 1 FROM inventory_movement WHERE legal_entity_id = $1 AND idempotency_key LIKE $2 LIMIT 1',
-        [entityId, `${scope}:${id}:${key}%`])).rows.length > 0;
+      // The movements an earlier try made: one with this key, or one per material on the order.
+      const done = (await pg.query(
+        `SELECT 1 FROM inventory_movement WHERE legal_entity_id = $1 AND idempotency_key = ANY(
+           ARRAY(SELECT $2::text || ':' || item_id FROM production_order_line WHERE order_id = $3) || $2::text) LIMIT 1`,
+        [entityId, `${scope}:${id}:${key}`, id])).rows.length > 0;
       if (!done) {
         try {
           await fastify.pg.transaction(work);

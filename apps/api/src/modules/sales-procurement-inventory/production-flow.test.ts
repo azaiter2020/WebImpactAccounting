@@ -147,6 +147,9 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
     expect((await act('return', { date: '2026-12-06', lines: [{ itemId: item.flour, quantity: '1' }], idempotencyKey: key })).status).toBe(201);
     expect((await act('return', { date: '2026-12-06', lines: [{ itemId: item.flour, quantity: '1' }], idempotencyKey: key })).status).toBe(200);
     expect(await stock(main, item.flour!)).toEqual({ quantity: '51.000000', value: '102.0000' });
+    // A key that only starts like that one is another request: this one is looked at, and refused.
+    expect((await act('return', { date: '2026-12-06', lines: [{ itemId: item.flour, quantity: '51' }], idempotencyKey: key.slice(0, -4) })).body.code)
+      .toBe('production_return_exceeds');
 
     const wip = await call(app, 'GET', path('manufacturing/wip?asOfDate=2026-12-06'), { token: token.auditor! });
     expect(wip.body).toMatchObject({ register: '158.0000', ledger: '158.0000', unexplained: '0.0000', orders: [expect.objectContaining({ orderNumber: 'PO-1', value: '158.0000' })] });
