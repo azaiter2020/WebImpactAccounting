@@ -326,6 +326,25 @@ async function replaceTenantRoles(client: PoolClient, userId: string, tenantId: 
   }
 }
 
+/** Taking the administrator role from the company's only administrator: undoes the change. */
+class OnlyAdministrator extends Error {}
+
+/**
+ * Whether the user is the company's only administrator: someone must be left to administer it.
+ * Holds a lock until the transaction ends, so that two administrators cannot step down at once.
+ */
+async function isOnlyAdministrator(client: PoolClient, userId: string, tenantId: string): Promise<boolean> {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext('tenant_admins:' || $1))`, [tenantId]);
+  const admins = await client.query(
+    `SELECT DISTINCT ra.user_id FROM role_assignment ra
+     JOIN role r ON r.id = ra.role_id AND r.name = 'tenant_admin' AND r.is_system AND r.tenant_id IS NULL
+     JOIN membership m ON m.user_id = ra.user_id AND m.tenant_id = ra.tenant_id AND m.status = 'ACTIVE'
+     WHERE ra.tenant_id = $1 AND (ra.expires_at IS NULL OR ra.expires_at > NOW())`,
+    [tenantId]
+  );
+  return admins.rows.length === 1 && admins.rows[0].user_id === userId;
+}
+
 function canAssignRoles(user: { permissions: string[]; roles: string[] }): boolean {
   return user.permissions.includes('identity.role.assign') || user.roles.includes(PLATFORM_OPERATOR);
 }
@@ -1576,7 +1595,10 @@ export async function identityRoutes(app: FastifyInstance) {
         if (result.rows.length === 0) return null;
 
         if (updates.roles !== undefined) {
+          const wasOnly = await isOnlyAdministrator(client, id, tenantId);
           await replaceTenantRoles(client, id, tenantId, updates.roles, actorId);
+          // Thrown, so that nothing of the change is kept.
+          if (wasOnly && !(await isOnlyAdministrator(client, id, tenantId))) throw new OnlyAdministrator();
         }
 
         const row = await client.query(
@@ -1584,8 +1606,15 @@ export async function identityRoutes(app: FastifyInstance) {
           [id, tenantId]
         );
         return row.rows[0];
+      }).catch((error: unknown) => {
+        if (error instanceof OnlyAdministrator) return 'last_admin' as const;
+        throw error;
       });
 
+      if (updated === 'last_admin') {
+        reply.code(409).send(refusal('remove_last_admin', 'This is the company\'s only administrator; make someone else an administrator first'));
+        return;
+      }
       if (!updated) {
         reply.code(404).send(refusal('user_not_found', 'User not found'));
         return;
@@ -1748,17 +1777,7 @@ export async function identityRoutes(app: FastifyInstance) {
         );
         if (platform.rows.length > 0) return 'platform_operator' as const;
 
-        // Someone must be left to administer the company.
-        const admins = await client.query(
-          `SELECT ra.user_id FROM role_assignment ra
-           JOIN role r ON r.id = ra.role_id AND r.name = 'tenant_admin' AND r.is_system AND r.tenant_id IS NULL
-           JOIN membership m ON m.user_id = ra.user_id AND m.tenant_id = ra.tenant_id AND m.status = 'ACTIVE'
-           WHERE ra.tenant_id = $1 AND (ra.expires_at IS NULL OR ra.expires_at > NOW())
-           FOR SHARE OF m`,
-          [tenantId]
-        );
-        const adminIds = new Set<string>(admins.rows.map((r: { user_id: string }) => r.user_id));
-        if (adminIds.has(id) && adminIds.size === 1) return 'last_admin' as const;
+        if (await isOnlyAdministrator(client, id, tenantId)) return 'last_admin' as const;
 
         await client.query('DELETE FROM role_assignment WHERE user_id = $1 AND tenant_id = $2', [id, tenantId]);
         await client.query('DELETE FROM notification WHERE user_id = $1 AND tenant_id = $2', [id, tenantId]);
