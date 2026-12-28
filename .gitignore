@@ -82,7 +82,8 @@ Thumbs.db
 # Vercel
 .vercel
 
-# Next.js
+# Next.js (it writes next-env.d.ts itself)
+apps/web/next-env.d.ts
 .next/
 out/
 
