@@ -24,9 +24,11 @@ export function UserMenu({ user, onSignOut }: { user: SessionUser; onSignOut: ()
   }, [open]);
 
   const role = user.roles[0];
+  // Narrow screens show the initials only: the name is said all the same.
+  const label = role ? `${userName(user)}, ${roleName(locale, role)}` : userName(user);
   return (
     <div className="user-menu" ref={ref}>
-      <button type="button" className="user-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="user-button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="avatar" aria-hidden="true">{userInitials(user)}</span>
         <span className="user-button-text">
           <strong>{userName(user)}</strong>

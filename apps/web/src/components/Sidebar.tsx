@@ -1,7 +1,7 @@
 'use client';
 
 import { Building2, ChevronDown, ChevronRight, ChevronsUpDown, LogIn, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type KeyboardEvent, type ReactNode } from 'react';
 import {
   breadcrumb, parseClosedGroups, screenLabel, sectionTitle, serializeClosedGroups, SIDEBAR_COLLAPSED_KEY, SIDEBAR_GROUPS_KEY, visibleSections,
   withActiveOpen, type NavLink, type NavSection, type SidebarKey,
@@ -68,6 +68,23 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
   const crumb = breadcrumb(active, locale);
   const wide = useSyncExternalStore(subscribeWide, readWide, () => true);
   const iconMode = collapsed && wide;
+  // Narrow screens: the menu is a drawer over the page. Shut, it is out of reach; open, it holds the focus until it closes.
+  const drawer = !wide;
+  const drawerRef = useRef<ComponentRef<'aside'>>(null);
+  const menuButtonRef = useRef<ComponentRef<'button'>>(null);
+  const closeDrawer = () => { setDrawerOpen(false); menuButtonRef.current?.focus(); };
+  useEffect(() => {
+    if (drawer && drawerOpen) drawerRef.current?.querySelector<ComponentRef<'button'>>('.drawer-close')?.focus();
+  }, [drawer, drawerOpen]);
+  const onDrawerKey = (event: KeyboardEvent<ComponentRef<'aside'>>) => {
+    if (!drawer || !drawerOpen) return;
+    if (event.key === 'Escape') { closeDrawer(); return; }
+    if (event.key !== 'Tab') return;
+    const stops = [...event.currentTarget.querySelectorAll<ComponentRef<'a'>>('a[href], button')]
+      .filter((el) => !el.closest('[inert]') && el.getClientRects().length > 0);
+    const [from, to] = event.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
+    if (globalThis.document.activeElement === from) { event.preventDefault(); to?.focus(); }
+  };
 
   // Folded groups. The current screen's group opens whenever the screen changes.
   const groupsRaw = useSyncExternalStore(subscribeGroups, readGroups, () => '');
@@ -179,13 +196,13 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
 
   return (
     <>
-      <aside className={sidebarClass} aria-label={t('menu.main')}>
+      <aside className={sidebarClass} aria-label={t('menu.main')} ref={drawerRef} inert={drawer && !drawerOpen} onKeyDown={onDrawerKey}>
         <div className="sidebar-top">
           <a className="brand" href="/" title="Impact ERP">
             <span className="brand-mark" aria-hidden="true">I</span>
             <span className="brand-text">Impact ERP<small>{t('brand.tagline')}</small></span>
           </a>
-          <button type="button" className="drawer-close" aria-label={t('menu.close')} onClick={() => setDrawerOpen(false)}>
+          <button type="button" className="drawer-close" aria-label={t('menu.close')} onClick={closeDrawer}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>
@@ -226,10 +243,10 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
           </button>
         </div>
       </aside>
-      {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
+      {drawerOpen && <div className="drawer-backdrop" onClick={closeDrawer} aria-hidden="true" />}
 
       <header className="app-header">
-        <button type="button" className="header-icon menu-button" aria-label={t('menu.open')} onClick={() => setDrawerOpen(true)}>
+        <button type="button" className="header-icon menu-button" aria-label={t('menu.open')} ref={menuButtonRef} aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
           <Menu size={20} aria-hidden="true" />
         </button>
         {crumb && (

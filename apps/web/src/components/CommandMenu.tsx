@@ -56,7 +56,7 @@ export function CommandMenu({ sections }: { sections: readonly NavSection[] }) {
 
   return (
     <>
-      <button type="button" className="header-search" onClick={open} aria-haspopup="dialog">
+      <button type="button" className="header-search" onClick={open} aria-label={t('search.button')} aria-haspopup="dialog">
         <Search size={16} aria-hidden="true" />
         <span>{t('search.button')}</span>
         <kbd suppressHydrationWarning>{isMac ? '⌘' : 'Ctrl'} K</kbd>
