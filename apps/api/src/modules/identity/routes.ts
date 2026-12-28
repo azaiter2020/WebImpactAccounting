@@ -208,6 +208,18 @@ type Tokens = { accessToken: string; refreshToken: string };
 type SystemDb = FastifyInstance['pg']['system'];
 type Device = { userAgent: string | null; ip: string | null };
 
+/** Where an account counts beyond one company: the other companies it is active in, and platform access. */
+async function accountReach(pg: SystemDb, userId: string, tenantId: string): Promise<{ otherTenants: number; platformOperator: boolean }> {
+  const { rows } = await pg.query(
+    `SELECT
+       (SELECT count(*)::int FROM membership WHERE user_id = $1 AND tenant_id <> $2 AND status = 'ACTIVE') AS other_tenants,
+       EXISTS (SELECT 1 FROM role_assignment ra JOIN role r ON r.id = ra.role_id
+               WHERE ra.user_id = $1 AND r.name = '${PLATFORM_OPERATOR}' AND r.tenant_id IS NULL) AS platform_operator`,
+    [userId, tenantId]
+  );
+  return { otherTenants: rows[0].other_tenants, platformOperator: rows[0].platform_operator };
+}
+
 /**
  * Tokens for a session (sessions.ts): `start` signs a device in (a new session); `id`
  * continues one (refresh, company switch), and returns null when that session has ended
@@ -1529,6 +1541,27 @@ export async function identityRoutes(app: FastifyInstance) {
         }
       }
 
+      // The status belongs to the account, not to the company: changing it reaches every company
+      // the person works in, and platform access. One tenant's administrator must not (as for
+      // the password reset below); they can remove the person from their own company instead.
+      if (updates.status !== undefined) {
+        const current = (await fastify.pg.query(
+          `SELECT u.status FROM "user" u JOIN membership m ON m.user_id = u.id AND m.tenant_id = $2 AND m.status <> '${REMOVED}' WHERE u.id = $1`,
+          [id, tenantId]
+        )).rows[0];
+        if (current && current.status !== updates.status) {
+          const reach = await accountReach(fastify.pg.system, id, tenantId);
+          if (reach.platformOperator) {
+            reply.code(403).send(refusal('user_status_operator', 'A platform operator\'s account cannot be suspended, locked or reactivated by a tenant administrator'));
+            return;
+          }
+          if (reach.otherTenants > 0) {
+            reply.code(409).send(refusal('user_status_shared_user', 'This user also belongs to other companies, where the change would apply too; remove them from this company instead'));
+            return;
+          }
+        }
+      }
+
       const updated = await fastify.pg.transaction(async (client: PoolClient) => {
         const result = await client.query(
           `UPDATE "user" SET
@@ -1608,18 +1641,12 @@ export async function identityRoutes(app: FastifyInstance) {
       }
       // The password works in every tenant the user belongs to, and for platform access:
       // one tenant's administrator must not take over those.
-      const reach = await fastify.pg.system.query(
-        `SELECT
-           (SELECT count(*)::int FROM membership WHERE user_id = $1 AND tenant_id <> $2 AND status = 'ACTIVE') AS other_tenants,
-           EXISTS (SELECT 1 FROM role_assignment ra JOIN role r ON r.id = ra.role_id
-                   WHERE ra.user_id = $1 AND r.name = '${PLATFORM_OPERATOR}' AND r.tenant_id IS NULL) AS platform_operator`,
-        [id, tenantId]
-      );
-      if (reach.rows[0].platform_operator) {
+      const reach = await accountReach(fastify.pg.system, id, tenantId);
+      if (reach.platformOperator) {
         reply.code(403).send(refusal('password_reset_operator', 'A platform operator\'s password cannot be reset by a tenant administrator'));
         return;
       }
-      if (reach.rows[0].other_tenants > 0) {
+      if (reach.otherTenants > 0) {
         reply.code(409).send(refusal('password_reset_shared_user', 'This user also belongs to other companies; they must reset their own password'));
         return;
       }

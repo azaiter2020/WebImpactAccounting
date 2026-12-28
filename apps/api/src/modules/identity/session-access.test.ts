@@ -46,6 +46,25 @@ describe.skipIf(!integrationEnabled)('per-request access check', () => {
     expect((await periods(user.token)).body.error).toBe('Your account is not active');
   });
 
+  it('leaves the account of someone who also works elsewhere, or runs the platform, to others', async () => {
+    const other = await data.tenant('access-elsewhere');
+    const shared = await member('access-shared');
+    await data.owner.query("INSERT INTO membership (user_id, tenant_id, status) VALUES ($1, $2, 'ACTIVE')", [shared.id, other.tenantId]);
+    for (const status of ['SUSPENDED', 'LOCKED']) {
+      const refused = await call(app, 'PATCH', `/users/${shared.id}`, { token: admin, body: { status } });
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('user_status_shared_user');
+    }
+    expect((await periods(shared.token)).status).toBe(200);
+    // Everything else about them can still be changed, also with the status they have.
+    expect((await call(app, 'PATCH', `/users/${shared.id}`, { token: admin, body: { firstName: 'Rana', status: 'ACTIVE' } })).status).toBe(200);
+
+    const operator = await data.user('access-operator-member', { tenant: T, role: 'platform_operator' });
+    const refused = await call(app, 'PATCH', `/users/${operator.id}`, { token: admin, body: { status: 'SUSPENDED' } });
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe('user_status_operator');
+  });
+
   it('ends tokens issued before a password reset, not the ones issued after', async () => {
     const user = await member('access-reset');
     const reset = await call(app, 'POST', `/users/${user.id}/password-reset`, { token: admin, body: { password: 'Temporary-pass-77' } });
