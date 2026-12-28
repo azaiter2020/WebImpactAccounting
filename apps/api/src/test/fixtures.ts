@@ -229,12 +229,39 @@ export class TestData {
     this.users.push(id);
   }
 
-  /** audit_event is append-only; only the owner with app.audit_purge = 'on' may delete. */
   /** A tenant made through the API: cleaned up with the others. */
   adoptTenant(tenantId: string): void {
     this.tenants.push(tenantId);
   }
 
+  /**
+   * Credit notes name items and exchange journals, which the tenant's cascade may reach first,
+   * and a posted one is never deleted while its company exists: remove them with the triggers
+   * off, for this transaction only (needs the superuser the tests connect as).
+   */
+  private async purgeCreditNotes(): Promise<void> {
+    const client = await this.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      for (const side of ['ar', 'ap']) {
+        const notes = `(SELECT id FROM ${side}_credit_note WHERE tenant_id = ANY($1::uuid[]))`;
+        // No cascade either with the triggers off: whatever names a credit note goes first.
+        await client.query(`DELETE FROM party_refund WHERE ${side}_credit_note_id IN ${notes}`, [this.tenants]);
+        await client.query(`DELETE FROM ${side}_credit_note_allocation WHERE credit_note_id IN ${notes}`, [this.tenants]);
+        await client.query(`DELETE FROM ${side}_credit_note_line WHERE credit_note_id IN ${notes}`, [this.tenants]);
+        await client.query(`DELETE FROM ${side}_credit_note WHERE tenant_id = ANY($1::uuid[])`, [this.tenants]);
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** audit_event is append-only; only the owner with app.audit_purge = 'on' may delete. */
   private async purgeAudit(): Promise<void> {
     const client = await this.owner.connect();
     try {
@@ -285,6 +312,7 @@ export class TestData {
         // Order lines -> items do not cascade: clear the orders (and their lines) first.
         await this.owner.query('DELETE FROM sales_order WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         await this.owner.query('DELETE FROM purchase_order WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        await this.purgeCreditNotes();
         await this.owner.query('DELETE FROM tenant WHERE id = ANY($1::uuid[])', [this.tenants]);
         await this.purgeAudit();
       }
