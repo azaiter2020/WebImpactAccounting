@@ -96,6 +96,11 @@ const en = {
   'signIn.continueWith': 'Continue with {name} →',
   'signIn.currentEntity': 'the current entity',
   'signIn.signOut': 'Sign out',
+  'signIn.ended.access': 'You were signed out: you no longer have access to this company.',
+  'signIn.ended.inactive': 'You were signed out: your account is not active. Ask your administrator.',
+  'signIn.ended.password-reset': 'You were signed out because your password was reset. Sign in with the temporary password you were given.',
+  'signIn.ended.other-session': 'You were signed out of this tab: another tab signed in as a different user or company. Sign in again to carry on here.',
+  'signIn.ended.ended': 'Your session has ended. Sign in again.',
 
   // Overview
   'overview.title': 'Overview',
@@ -528,6 +533,10 @@ const en = {
   'rep.fiscalPeriod': 'Fiscal period',
   'rep.upToEndOf': 'Up to the end of',
   'rep.noPeriods': 'No fiscal periods',
+  'rep.problem.date': 'Choose the balance sheet date.',
+  'rep.problem.bothDates': 'Choose both dates of the range.',
+  'rep.problem.order': 'The range starts after it ends.',
+  'rep.problem.period': 'Choose a fiscal period.',
   'rep.upTo': 'Up to (optional)',
   'rep.asOf': 'As of',
   'rep.from': 'From',

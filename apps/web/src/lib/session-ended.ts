@@ -1,3 +1,5 @@
+import type { MessageKey } from './i18n';
+
 /**
  * The API ends a session at once when the user is removed from the company, suspended
  * or has their password reset: it answers 401 {error, sessionEnded: true}. The app
@@ -7,12 +9,12 @@
 export type EndedReason = 'access' | 'inactive' | 'password-reset' | 'other-session' | 'ended';
 
 /** What the sign-in page says. Fixed texts: the reason comes from the URL, which anyone can write. */
-export const ENDED_MESSAGES: Record<EndedReason, string> = {
-  access: 'You were signed out: you no longer have access to this company.',
-  inactive: 'You were signed out: your account is not active. Ask your administrator.',
-  'password-reset': 'You were signed out because your password was reset. Sign in with the temporary password you were given.',
-  'other-session': 'You were signed out of this tab: another tab signed in as a different user or company. Sign in again to carry on here.',
-  ended: 'Your session has ended. Sign in again.',
+export const ENDED_MESSAGES: Record<EndedReason, MessageKey> = {
+  access: 'signIn.ended.access',
+  inactive: 'signIn.ended.inactive',
+  'password-reset': 'signIn.ended.password-reset',
+  'other-session': 'signIn.ended.other-session',
+  ended: 'signIn.ended.ended',
 };
 
 /** The reason for an API error message (see middleware/tenant-context.ts in the API). */
@@ -73,7 +75,7 @@ export function sessionEndedUrl(reason: EndedReason, currentPath: string): strin
 }
 
 /** The message for the sign-in page from its query string, or null. Unknown reasons show nothing. */
-export function endedMessage(search: string): string | null {
+export function endedMessage(search: string): MessageKey | null {
   const reason = new globalThis.URLSearchParams(search).get('ended');
   return reason && Object.hasOwn(ENDED_MESSAGES, reason) ? ENDED_MESSAGES[reason as EndedReason] : null;
 }

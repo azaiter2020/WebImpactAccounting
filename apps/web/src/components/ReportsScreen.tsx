@@ -488,7 +488,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
 
         <section className="panel report-body">
           {!options && entityId && <p className="empty">{t('rep.loading')}</p>}
-          {problem && !(noPeriods && kind !== 'balance-sheet') && <p className="empty">{problem}</p>}
+          {problem && !(noPeriods && kind !== 'balance-sheet') && <p className="empty">{t(problem)}</p>}
           {(noPeriods && kind !== 'balance-sheet' && !(isFlow(kind) && options?.mode === 'CUSTOM')) || (error instanceof ReportError && (error.code ? NO_PERIOD_CODES.has(error.code) : /fiscal period/i.test(error.message))) ? (
             <div className="empty-state">
               <span className="empty-icon"><CalendarRange size={26} aria-hidden="true" /></span>

@@ -54,15 +54,15 @@ describe('report options', () => {
   });
 
   it('says what is missing before asking', () => {
-    expect(optionsProblem('trial-balance', options({ periodId: '' }))).toMatch(/fiscal period/);
+    expect(optionsProblem('trial-balance', options({ periodId: '' }))).toBe('rep.problem.period');
     expect(optionsProblem('balance-sheet', options({ periodId: '', date: '2026-12-31' }))).toBeNull();
-    expect(optionsProblem('balance-sheet', options({ date: '' }))).toMatch(/date/);
-    expect(optionsProblem('profit-and-loss', options({ mode: 'CUSTOM', fromDate: '2026-02-01' }))).toMatch(/both dates/);
-    expect(optionsProblem('profit-and-loss', options({ mode: 'CUSTOM', fromDate: '2026-02-01', toDate: '2026-01-01' }))).toMatch(/after/);
+    expect(optionsProblem('balance-sheet', options({ date: '' }))).toBe('rep.problem.date');
+    expect(optionsProblem('profit-and-loss', options({ mode: 'CUSTOM', fromDate: '2026-02-01' }))).toBe('rep.problem.bothDates');
+    expect(optionsProblem('profit-and-loss', options({ mode: 'CUSTOM', fromDate: '2026-02-01', toDate: '2026-01-01' }))).toBe('rep.problem.order');
     expect(optionsProblem('profit-and-loss', options({ mode: 'CUSTOM', periodId: '', fromDate: '2026-01-01', toDate: '2026-02-01' }))).toBeNull();
     expect(compareChoices('trial-balance')).toEqual([]);
     expect(compareChoices('general-ledger')).toEqual([]);
-    expect(optionsProblem('general-ledger', options({ periodId: '' }))).toMatch(/fiscal period/);
+    expect(optionsProblem('general-ledger', options({ periodId: '' }))).toBe('rep.problem.period');
     expect(compareChoices('balance-sheet')).toContain('PREVIOUS_YEAR_END');
   });
 });
@@ -300,7 +300,7 @@ describe('key ratios', () => {
     expect(compareChoices('kpis')).toEqual([]);
     expect(reportQuery('kpis', options({ mode: 'YEAR_TO_DATE', compareTo: 'PREVIOUS_YEAR' }))).toBe('periodId=p&yearToDate=true');
     expect(reportQuery('kpis', options({ mode: 'CUSTOM', fromDate: '2026-01-01', toDate: '2026-12-31' }))).toBe('fromDate=2026-01-01&toDate=2026-12-31');
-    expect(optionsProblem('kpis', options({ mode: 'CUSTOM' }))).toBe('Choose both dates of the range.');
+    expect(optionsProblem('kpis', options({ mode: 'CUSTOM' }))).toBe('rep.problem.bothDates');
   });
 
   it('exports the ratios as CSV, values as worked out', () => {

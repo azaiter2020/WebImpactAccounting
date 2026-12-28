@@ -102,14 +102,14 @@ export function defaultOptions(kind: ReportKind, periods: PeriodChoice[], today:
 }
 
 /** What stops the report from being asked for, or null. */
-export function optionsProblem(kind: ReportKind, o: ReportOptions): string | null {
-  if (kind === 'balance-sheet') return o.date ? null : 'Choose the balance sheet date.';
+export function optionsProblem(kind: ReportKind, o: ReportOptions): MessageKey | null {
+  if (kind === 'balance-sheet') return o.date ? null : 'rep.problem.date';
   if (isFlow(kind) && o.mode === 'CUSTOM') {
-    if (!o.fromDate || !o.toDate) return 'Choose both dates of the range.';
-    if (o.fromDate > o.toDate) return 'The range starts after it ends.';
+    if (!o.fromDate || !o.toDate) return 'rep.problem.bothDates';
+    if (o.fromDate > o.toDate) return 'rep.problem.order';
     return null;
   }
-  return o.periodId ? null : 'Choose a fiscal period.';
+  return o.periodId ? null : 'rep.problem.period';
 }
 
 /** Adds the dimensions chosen (none for a report that doesn't take them). */

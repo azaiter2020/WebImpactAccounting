@@ -48,7 +48,7 @@ export default function SignInPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   // Why the user was signed out, when the API ended their session (?ended=...).
-  const [ended, setEnded] = useState<string | null>(null);
+  const [ended, setEnded] = useState<ReturnType<typeof endedMessage>>(null);
   useEffect(() => { setEnded(endedMessage(globalThis.location.search)); }, []);
   // The temporary password just typed, so the change form need not ask for it again. Never stored.
   const [typedPassword, setTypedPassword] = useState<string | null>(null);
@@ -223,7 +223,7 @@ export default function SignInPage() {
         </>
       )}
 
-      {ended && !session?.user && <p className="warning-text" role="status">{ended}</p>}
+      {ended && !session?.user && <p className="warning-text" role="status">{t(ended)}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="success" role="status">{notice}</p>}
 
