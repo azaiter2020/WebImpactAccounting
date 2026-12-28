@@ -9,7 +9,7 @@
 #
 # People open SITE_ADDRESS (default http://localhost), served by the front proxy (Caddyfile). For real
 # use set SITE_ADDRESS=https://<your domain> and NODE_ENV=production, which also keeps the sign-in
-# cookie to HTTPS. The API and the web app answer on their own ports only from this machine.
+# cookie to HTTPS. Everything else answers on its own port only from this machine.
 #
 # First start (from the repo root; the README has the same steps):
 #   docker compose -f docker/docker-compose.yml up -d postgres redis
@@ -33,7 +33,7 @@ services:
     secrets:
       - db_password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U impact_erp -d impact_erp"]
       interval: 10s
@@ -52,7 +52,7 @@ services:
     volumes:
       - redisdata:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -175,7 +175,7 @@ services:
       MIN_POOL_SIZE: 20
       RESERVE_POOL_SIZE: 10
     ports:
-      - "6432:6432"
+      - "127.0.0.1:6432:6432"
     depends_on:
       postgres:
         condition: service_healthy
@@ -190,7 +190,7 @@ services:
       PGADMIN_DEFAULT_PASSWORD_FILE: /run/secrets/pgadmin_password
       PGADMIN_CONFIG_SERVER_MODE: 'False'
     ports:
-      - "5050:80"
+      - "127.0.0.1:5050:80"
     depends_on:
       - postgres
     secrets:
