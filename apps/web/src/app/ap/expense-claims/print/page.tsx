@@ -36,7 +36,7 @@ export default function PrintClaimPage() {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={claim ? `/ap/expense-claims?id=${encodeURIComponent(claim.id)}` : '/ap/expense-claims'}>
           <ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('ecprint.back')}
@@ -114,6 +114,6 @@ export default function PrintClaimPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

@@ -39,7 +39,7 @@ export default function PrintFxRunPage() {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/fx-revaluation"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('fxprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -104,6 +104,6 @@ export default function PrintFxRunPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

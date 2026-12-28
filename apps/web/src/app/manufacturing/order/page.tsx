@@ -36,7 +36,7 @@ export default function PrintProductionOrderPage() {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={orderId ? `/manufacturing?order=${encodeURIComponent(orderId)}` : '/manufacturing'}>
           <ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('poprint.back')}
@@ -118,6 +118,6 @@ export default function PrintProductionOrderPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

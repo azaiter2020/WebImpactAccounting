@@ -15,6 +15,7 @@ import {
   itemName, listStructure, sortItems, structureFormProblem, updateStructureItem,
   type StructureForm, type StructureItem, type StructureKind,
 } from '../../lib/structure';
+import { TabList } from '../../components/TabList';
 
 
 /** The add/edit form: `editing` is the item changed, null when adding one. */
@@ -174,13 +175,13 @@ export default function StructurePage() {
         <section className="panel">
           <div className="toolbar">
             <h2 className="print-only">{t(`str.kind.${kind}`)}{today && ` · ${t('lst.printAsOf', { date: today })}`}</h2>
-            <div className="tabs no-print" role="tablist" aria-label={t('page.structure')}>
+            <TabList className="tabs no-print" aria-label={t('page.structure')}>
               {STRUCTURE_KINDS.map((k) => (
                 <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? 'tab active' : 'tab'} onClick={() => switchKind(k)}>
                   {t(`str.kind.${k}`)} <span className="tab-count">{lists[k]?.filter((i) => i.isActive).length ?? '…'}</span>
                 </button>
               ))}
-            </div>
+            </TabList>
           </div>
           <p className="muted no-print">{t('str.retireNote')}</p>
           {token && entityId && !shown && !error && <p className="empty">{t('str.loading')}</p>}

@@ -56,7 +56,7 @@ export default function PrintBankReconciliationPage() {
   const rec = statement?.reconciliation ?? null;
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/cash/bank"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('bankprint.back')}</Link>
         <button className="button" type="button" disabled={!statement} onClick={() => globalThis.print()}>
@@ -151,6 +151,6 @@ export default function PrintBankReconciliationPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

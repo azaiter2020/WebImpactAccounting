@@ -42,6 +42,7 @@ import {
 import { projectName, type Project } from '../../lib/projects';
 import { today } from '../../lib/reconciliation';
 import { useLatest, useLoads } from '../../lib/use-loads';
+import { TabList } from '../../components/TabList';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
@@ -276,12 +277,12 @@ export default function PhaseFourPage() {
         <LoadProblem loads={loads} />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
 
-        <div className="tabs section-tabs" role="tablist" aria-label={t('p4.area')}>
+        <TabList className="tabs section-tabs" aria-label={t('p4.area')}>
           {SECTIONS.map((key) => (
             <button key={key} type="button" role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'}
               onClick={() => { openSection(key); setAdding(false); }}>{t(`p4.tab.${key}`)}</button>
           ))}
-        </div>
+        </TabList>
 
         {section === 'assets' && (
           <>

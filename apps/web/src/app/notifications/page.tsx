@@ -12,6 +12,7 @@ import {
   afterRead, afterReadAll, fetchNotifications, kindLabel, markAllRead, markRead, notificationLink, notificationText, timeAgo,
   type Filter, type Notification, type NotificationList,
 } from '../../lib/notifications';
+import { TabList } from '../../components/TabList';
 
 function LinkTo({ notification }: { notification: Notification }) {
   const { t } = useLocale();
@@ -71,14 +72,14 @@ export default function NotificationsPage() {
         <PageHeader screen="notifications" title="Notifications" subtitle={unreadCount > 0 ? t('notifications.unreadSub', { count: unreadCount }) : t('page.notifications')} />
         <section className="panel">
           <div className="toolbar">
-            <div className="tabs" role="tablist" aria-label={t('notif.show')}>
+            <TabList className="tabs" aria-label={t('notif.show')}>
               {(['unread', 'all'] as const).map((which) => (
                 <button key={which} type="button" role="tab" aria-selected={filter === which}
                   className={filter === which ? 'tab active' : 'tab'} onClick={() => setFilter(which)}>
                   {which === 'unread' ? t('notif.unreadTab') : t('notif.allTab')}
                 </button>
               ))}
-            </div>
+            </TabList>
             <button className="button secondary" type="button" onClick={() => void readAll()} disabled={!token || busy || unreadCount === 0}>
               {t('notif.readAll')}
             </button>

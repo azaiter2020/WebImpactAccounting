@@ -37,7 +37,7 @@ export default function PrintAssetCountPage() {
   const blanks = doc?.lines.some((l) => l.result === null) ?? false;
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/phase4?section=assets">
           <ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('acprint.back')}
@@ -116,6 +116,6 @@ export default function PrintAssetCountPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

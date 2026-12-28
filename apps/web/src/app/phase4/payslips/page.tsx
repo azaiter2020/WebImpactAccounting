@@ -47,7 +47,7 @@ export default function PayslipsPage() {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={runId ? `/phase4?section=payroll&run=${encodeURIComponent(runId)}` : '/phase4?section=payroll'}>
           <ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('slip.back')}
@@ -64,6 +64,6 @@ export default function PayslipsPage() {
       )}
       {slips && slips.length === 0 && <p className="muted">{t('slips.none')}</p>}
       {slips && slips.map((s) => <PayslipSheet key={s.employee.employeeNumber} slip={s} />)}
-    </div>
+    </main>
   );
 }

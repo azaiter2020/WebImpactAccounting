@@ -59,7 +59,7 @@ export default function PrintPriceListPage() {
   );
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/ar/price-lists"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('plprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -97,6 +97,6 @@ export default function PrintPriceListPage() {
           )}
         </article>
       )}
-    </div>
+    </main>
   );
 }

@@ -21,6 +21,7 @@ import {
 import { listCurrencies, type Currency } from '../../lib/currencies';
 import type { Locale, Translate } from '../../lib/i18n';
 import { localToday } from '../../lib/periods';
+import { TabList } from '../../components/TabList';
 
 type Tab = 'ALL' | AccountType;
 /** The account's name in the language, and the other one to show under it (if it differs). */
@@ -276,13 +277,13 @@ export default function AccountsPage() {
 
         <section className="panel">
           <div className="toolbar">
-            <div className="tabs" role="tablist" aria-label={t('ca.accountType')}>
+            <TabList className="tabs" aria-label={t('ca.accountType')}>
               {(['ALL', ...ACCOUNT_TYPES] as Tab[]).map((key) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} className={`tab${tab === key ? ' active' : ''}`} onClick={() => setTab(key)}>
                   {key === 'ALL' ? t('ca.all') : typePlural(key, locale)} <span className="tab-count">{counts[key]}</span>
                 </button>
               ))}
-            </div>
+            </TabList>
             <div className="toolbar-end">
               <label className="check-label"><input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> {t('ca.showInactive')}</label>
               <div className="search-input">

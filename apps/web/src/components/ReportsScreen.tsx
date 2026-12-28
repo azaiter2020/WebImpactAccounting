@@ -20,6 +20,7 @@ import { useSession } from './SessionProvider';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { Sidebar } from './Sidebar';
+import { TabList } from './TabList';
 
 const MODES: WindowMode[] = ['PERIOD', 'YEAR_TO_DATE', 'CUSTOM'];
 
@@ -411,11 +412,11 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
         {options && (
           <section className="panel report-options no-print" aria-label={t('rep.options')}>
             {isFlow(kind) && (
-              <div className="tabs" role="tablist" aria-label={t('rep.window')}>
+              <TabList className="tabs" aria-label={t('rep.window')}>
                 {MODES.map((mode) => (
                   <button key={mode} type="button" role="tab" aria-selected={options.mode === mode} className={`tab${options.mode === mode ? ' active' : ''}`} onClick={() => set('mode', mode)}>{t(`rep.mode.${mode}`)}</button>
                 ))}
-              </div>
+              </TabList>
             )}
             {kind !== 'balance-sheet' && !(isFlow(kind) && options.mode === 'CUSTOM') && (
               <div className="field">

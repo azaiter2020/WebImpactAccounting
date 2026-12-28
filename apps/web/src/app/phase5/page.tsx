@@ -11,6 +11,7 @@ import { SessionNotice } from '../../components/SessionNotice';
 import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { can } from '../../lib/access';
+import { TabList } from '../../components/TabList';
 
 type Section = 'consolidation' | 'reporting' | 'webhooks' | 'data';
 const SECTIONS: Section[] = ['consolidation', 'reporting', 'webhooks', 'data'];
@@ -65,12 +66,12 @@ export default function PhaseFivePage() {
         <PageHeader screen="phase5" title="Consolidation and integrations" />
         <SessionNotice needsEntity={false} />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
-        <div className="tabs section-tabs" role="tablist" aria-label={t('p5.area')}>
+        <TabList className="tabs section-tabs" aria-label={t('p5.area')}>
           {SECTIONS.map((key) => (
             <button key={key} type="button" role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'}
               onClick={() => setSection(key)}>{t(`p5.tab.${key}`)}</button>
           ))}
-        </div>
+        </TabList>
 
         {section === 'consolidation' && <ConsolidationGroups />}
 

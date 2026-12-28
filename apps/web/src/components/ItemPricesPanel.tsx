@@ -7,6 +7,7 @@ import { formatAmount } from '../lib/amounts';
 import type { Item } from '../lib/inventory';
 import { getItemPrices, invoiceHref, type ItemPrices, type PriceSide } from '../lib/item-prices';
 import { useLocale } from './LocaleProvider';
+import { TabList } from './TabList';
 
 /**
  * What an item was sold or bought at lately: posted invoice lines, newest first, with the lowest,
@@ -45,11 +46,11 @@ export function ItemPricesPanel({ token, entityId, items, sides }: { token: stri
           {items.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
         </select>
         {sides.length > 1 && (
-          <div className="tabs" role="tablist" aria-label={t('iprice.side')}>
+          <TabList className="tabs" aria-label={t('iprice.side')}>
             {sides.map((s) => (
               <button key={s} type="button" role="tab" aria-selected={side === s} className={`tab${side === s ? ' active' : ''}`} onClick={() => setSide(s)}>{t(`iprice.${s}`)}</button>
             ))}
-          </div>
+          </TabList>
         )}
       </div>
       {error && <p className="error" role="alert">{error}</p>}

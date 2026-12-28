@@ -44,7 +44,7 @@ export default function PrintChequeRegisterPage() {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
   return (
-    <div className="print-page landscape-page">
+    <main className="print-page landscape-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/cash"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('chqprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -111,6 +111,6 @@ export default function PrintChequeRegisterPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

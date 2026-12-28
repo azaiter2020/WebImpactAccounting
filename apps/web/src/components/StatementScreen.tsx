@@ -128,7 +128,7 @@ export function StatementScreen({ side }: { side: StatementSide }) {
   ].filter((line): line is string => !!line);
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={`/${side}`}><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t(words.back)}</Link>
         {draft && (
@@ -267,6 +267,6 @@ export function StatementScreen({ side }: { side: StatementSide }) {
           </table>
         </article>
       )}
-    </div>
+    </main>
   );
 }

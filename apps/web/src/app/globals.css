@@ -169,9 +169,9 @@ main:focus { outline: none; }
 .nav-flyout::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: -8px; width: 8px; }
 .nav-flyout-title { padding: 6px 10px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--sidebar-border); color: var(--sidebar-text-strong); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 @keyframes flyout-in { from { opacity: 0; } }
+/* For those who asked their system for less motion: nothing slides, fades, spins or shimmers. */
 @media (prefers-reduced-motion: reduce) {
-  .nav-group-links, .nav-chevron { transition: none; }
-  .nav-flyout { animation: none; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 :is(.nav, .nav-flyout) a {
   display: flex; align-items: center; gap: 11px; position: relative; height: 36px;

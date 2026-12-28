@@ -41,7 +41,7 @@ export default function PrintBomPage() {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/manufacturing"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('bomprint.back')}</Link>
         {doc && (
@@ -97,6 +97,6 @@ export default function PrintBomPage() {
           <p className="invoice-muted">{t('bomprint.scrapNote')}</p>
         </article>
       )}
-    </div>
+    </main>
   );
 }

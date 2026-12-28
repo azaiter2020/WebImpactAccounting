@@ -74,7 +74,7 @@ export function OrderPrintScreen({ kind }: { kind: Kind }) {
   }
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={back}><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('oprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -158,6 +158,6 @@ export function OrderPrintScreen({ kind }: { kind: Kind }) {
           <p className="invoice-muted invoice-base">{t(`oprint.${kind}.quote`)}</p>
         </article>
       )}
-    </div>
+    </main>
   );
 }

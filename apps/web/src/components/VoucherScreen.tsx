@@ -77,7 +77,7 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
   }
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={words.backHref}><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t(words.back)}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -152,6 +152,6 @@ export function VoucherScreen({ kind }: { kind: 'ar' | 'ap' }) {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

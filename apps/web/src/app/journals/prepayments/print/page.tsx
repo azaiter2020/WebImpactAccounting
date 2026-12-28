@@ -39,7 +39,7 @@ export default function PrintAmortizationPage() {
   const back = id ? `/journals/prepayments?id=${encodeURIComponent(id)}` : '/journals/prepayments';
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={back}><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('amzprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -107,6 +107,6 @@ export default function PrintAmortizationPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

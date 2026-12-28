@@ -37,7 +37,7 @@ export default function PrintSupplierInvoicePage() {
   const receipts = doc?.lines.some((l) => l.receipt) ?? false;
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/ap/invoices"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('apvprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -120,6 +120,6 @@ export default function PrintSupplierInvoicePage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

@@ -65,7 +65,7 @@ export default function PrintQuotationPage() {
   }
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/ar/quotations"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('qprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -147,6 +147,6 @@ export default function PrintQuotationPage() {
           <p className="invoice-muted invoice-base">{t('qprint.accept')}</p>
         </article>
       )}
-    </div>
+    </main>
   );
 }

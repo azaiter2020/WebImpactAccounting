@@ -18,6 +18,7 @@ import { chequeRegisterHref } from '../lib/cheque-register-print';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { useSeries } from './useSeries';
+import { TabList } from './TabList';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `dep-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -129,11 +130,11 @@ export function ChequesPanel() {
       </div>
       <p className="muted">{t('chq.intro')}</p>
       {sides.length > 1 && (
-        <div className="tabs" role="tablist" aria-label={t('chq.view')} style={{ marginBottom: 12 }}>
+        <TabList className="tabs" aria-label={t('chq.view')} style={{ marginBottom: 12 }}>
           {sides.map((k) => (
             <button key={k} type="button" role="tab" aria-selected={side === k} className={`tab${side === k ? ' active' : ''}`} onClick={() => setKind(k)}>{t(`chq.${k}`)}</button>
           ))}
-        </div>
+        </TabList>
       )}
       <form className="inline-form" onSubmit={show}>
         <label htmlFor="chq-from">{t('chq.from')}</label>

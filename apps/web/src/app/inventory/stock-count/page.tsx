@@ -37,7 +37,7 @@ export default function PrintStockCountPage() {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/inventory">
           <ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('stcprint.back')}
@@ -119,6 +119,6 @@ export default function PrintStockCountPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

@@ -47,7 +47,7 @@ export default function PrintAssetRegisterPage() {
   );
 
   return (
-    <div className="print-page landscape-page">
+    <main className="print-page landscape-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/phase4"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('farprint.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -129,6 +129,6 @@ export default function PrintAssetRegisterPage() {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

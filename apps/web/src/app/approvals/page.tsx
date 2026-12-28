@@ -18,6 +18,7 @@ import {
 } from '../../lib/approvals';
 import { journalAction, listJournals, type JournalSummary } from '../../lib/journals';
 import { useToday } from '../../lib/use-today';
+import { TabList } from '../../components/TabList';
 
 type Tab = 'approve' | 'post' | 'mine';
 
@@ -155,13 +156,13 @@ export default function ApprovalsPage() {
         <section className="panel">
           <div className="toolbar">
             <h2 className="print-only">{tabs.find(([key]) => key === tab)?.[1]}{today && ` · ${t('lst.printAsOf', { date: today })}`}</h2>
-            <div className="tabs no-print" role="tablist" aria-label={t('approvals.queue')}>
+            <TabList className="tabs no-print" aria-label={t('approvals.queue')}>
               {tabs.filter(([, , , allowed]) => allowed).map(([key, label, count]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'tab active' : 'tab'} onClick={() => switchTab(key)}>
                   {label} <span className="tab-count">{count}</span>
                 </button>
               ))}
-            </div>
+            </TabList>
             {tab !== 'mine' && list.length > 0 && (
               <div className="toolbar-end no-print">
                 <span className="muted">{t('approvals.selected', { count: chosen.length })}</span>

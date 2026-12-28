@@ -76,7 +76,7 @@ export function DeliveryNoteScreen({ kind }: { kind: Kind }) {
   const back = orderId ? `/${kind}/orders?id=${encodeURIComponent(orderId)}` : `/${kind}/orders`;
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href={back}><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('oprint.back')}</Link>
         {data && data.deliveries.length > 1 && (
@@ -147,6 +147,6 @@ export function DeliveryNoteScreen({ kind }: { kind: Kind }) {
           </div>
         </article>
       )}
-    </div>
+    </main>
   );
 }

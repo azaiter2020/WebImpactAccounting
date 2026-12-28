@@ -64,7 +64,7 @@ export default function PrintInvoicePage() {
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/ar/invoices"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('print.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
@@ -143,6 +143,6 @@ export default function PrintInvoicePage() {
           {doc.inBase && <p className="invoice-muted invoice-base">{t('print.baseTotal', doc.inBase)}</p>}
         </article>
       )}
-    </div>
+    </main>
   );
 }

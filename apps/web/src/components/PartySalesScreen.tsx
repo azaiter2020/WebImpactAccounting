@@ -16,6 +16,7 @@ import { byCategory, categorySalesCsv, changeText, getItemParties, getItemSales,
 import { localToday } from '../lib/periods';
 import { statementHref } from '../lib/statements';
 import { useLatest } from '../lib/use-loads';
+import { TabList } from './TabList';
 
 /**
  * Sales by customer ('ar') or purchases by supplier ('ap') over a period, in the company's currency:
@@ -166,11 +167,11 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
         <SessionNotice />
 
         <section className="panel no-print">
-          <div className="tabs" role="tablist" aria-label={t('psales.view')} style={{ marginBottom: 12 }}>
+          <TabList className="tabs" aria-label={t('psales.view')} style={{ marginBottom: 12 }}>
             <button type="button" role="tab" aria-selected={view === 'party'} className={`tab${view === 'party' ? ' active' : ''}`} onClick={() => choose('party')}>{t(`psales.${kind}.byParty`)}</button>
             <button type="button" role="tab" aria-selected={view === 'item'} className={`tab${view === 'item' ? ' active' : ''}`} onClick={() => choose('item')}>{t('psales.byItem')}</button>
             <button type="button" role="tab" aria-selected={view === 'category'} className={`tab${view === 'category' ? ' active' : ''}`} onClick={() => choose('category')}>{t('psales.byCategory')}</button>
-          </div>
+          </TabList>
           <form className="inline-form" onSubmit={show}>
             <label htmlFor="psales-from">{t('psales.from')}</label>
             <input id="psales-from" type="date" required value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />

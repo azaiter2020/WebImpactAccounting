@@ -24,6 +24,7 @@ import {
 } from '../../lib/manufacturing';
 import { today } from '../../lib/reconciliation';
 import { useLatest, useLoads } from '../../lib/use-loads';
+import { TabList } from '../../components/TabList';
 
 const SECTIONS = ['orders', 'boms', 'wip'] as const;
 type Section = (typeof SECTIONS)[number];
@@ -156,12 +157,12 @@ export default function ManufacturingPage() {
             foot={<span className="muted">{t('mf.kpi.madeFoot', { n: completed.length })}</span>} />
         </section>
 
-        <div className="tabs section-tabs" role="tablist" aria-label={t('mf.area')}>
+        <TabList className="tabs section-tabs" aria-label={t('mf.area')}>
           {SECTIONS.map((key) => (
             <button key={key} type="button" role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'}
               onClick={() => { setSection(key); setAdding(false); }}>{t(`mf.tab.${key}`)}</button>
           ))}
-        </div>
+        </TabList>
 
         {section === 'orders' && (
           <>

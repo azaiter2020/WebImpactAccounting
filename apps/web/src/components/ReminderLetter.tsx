@@ -56,7 +56,7 @@ export function ReminderLetter() {
   const sellerName = seller?.legalName || seller?.name || '';
 
   return (
-    <div className="print-page">
+    <main className="print-page">
       <div className="print-toolbar no-print">
         <Link className="button secondary" href="/ar/reminders"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('rem.back')}</Link>
         <button className="button" type="button" disabled={!reminder} onClick={() => globalThis.print()}>
@@ -148,6 +148,6 @@ export function ReminderLetter() {
           <p className="letter-text">{t('rem.signOff')}<br />{sellerName}</p>
         </article>
       )}
-    </div>
+    </main>
   );
 }
