@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { refusal, type RefusalDetails } from '../../utils/refusal.js';
 import { personNameSql } from '../../utils/person-name.js';
@@ -182,7 +183,7 @@ export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | n
  */
 export async function runFxRevaluation(fastify: FastifyInstance, input: RunInput): Promise<RunOutcome> {
   // One at a time per company: two at once would both see no pending journal and draft the same one.
-  return fastify.pg.transaction(async (client: any) => {
+  return fastify.pg.transaction(async (client: PoolClient) => {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`fx-revaluation:${input.entityId}`]);
     return revalueEntity(fastify, input);
   });
