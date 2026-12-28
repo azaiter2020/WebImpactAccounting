@@ -84,6 +84,9 @@ COPY --from=builder /app/packages ./packages
 COPY --from=builder /app/apps/api/package.json ./apps/api/
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 
+# Attached files go here unless ATTACHMENT_DIR or S3 is set: mount a volume, or they are lost with the container.
+RUN mkdir -p storage/attachments && chown -R api:nodejs storage
+
 USER api
 EXPOSE 3001
 ENV HOST=0.0.0.0 PORT=3001
