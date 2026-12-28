@@ -23,7 +23,7 @@ export const ClaimOut = z.object({
   payableAccountId: id, payableAccount: z.string(), total: money, status: z.string(), journalId: id.nullable(), journalNumber: z.string().nullable(),
   payment, paidDate: z.string().nullable(), settlementJournalId: id.nullable(), advanceApplied: money.nullable(),
   advances: z.array(z.object({ id, number: z.string(), amount: money }).loose()),
-  createdBy: person, createdAt: when, lastEditedBy: person, submittedBy: person, submittedAt: when, approvedBy: person, approvedAt: when,
+  createdBy: person, createdAt: when, lastEditedBy: person, editedByIds: z.array(id), submittedBy: person, submittedAt: when, approvedBy: person, approvedAt: when,
   rejectedBy: person, rejectedAt: when, rejectionReason: z.string().nullable(), cancelledBy: person, cancelledAt: when,
   version: z.number().int(), files: z.number().int(),
   lines: z.array(z.object({
@@ -35,7 +35,7 @@ export const ClaimOut = z.object({
 export const ClaimListOut = z.object({
   claims: z.array(z.object({
     id, number: z.string(), employeeId: id, employeeName: z.string(), claimDate: z.string(), description: z.string().nullable(), total: money,
-    status: z.string(), createdBy: id, lastEditedBy: id.nullable(), submittedBy: id.nullable(), files: z.number().int(),
+    status: z.string(), createdBy: id, lastEditedBy: id.nullable(), editedByIds: z.array(id), submittedBy: id.nullable(), files: z.number().int(),
   }).loose()),
 });
 
@@ -56,13 +56,13 @@ export const AdvanceOut = z.object({
   returns: z.array(z.object({
     id, number: z.string().nullable(), date: z.string().nullable(), amount: money, journalId: id.nullable(), cashAccount: z.string().nullable(), payrollRunId: id.nullable(),
   }).loose()),
-  createdBy: person, createdAt: when, lastEditedBy: person, approvedBy: person, approvedAt: when, cancelledBy: person, cancelledAt: when,
+  createdBy: person, createdAt: when, lastEditedBy: person, editedByIds: z.array(id), approvedBy: person, approvedAt: when, cancelledBy: person, cancelledAt: when,
   version: z.number().int(),
 }).loose();
 
 export const AdvanceListOut = z.object({
   advances: z.array(z.object({
     id, number: z.string(), employeeId: id, employeeName: z.string(), advanceDate: z.string(), description: z.string().nullable(),
-    amount: money, settled: money, returned: money, open: money, instalment: money.nullable(), status: z.string(), createdBy: id, lastEditedBy: id.nullable(),
+    amount: money, settled: money, returned: money, open: money, instalment: money.nullable(), status: z.string(), createdBy: id, lastEditedBy: id.nullable(), editedByIds: z.array(id),
   }).loose()),
 });

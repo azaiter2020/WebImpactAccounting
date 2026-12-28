@@ -15,7 +15,7 @@ type Person = { id: string; name: string | null } | null;
 
 export type AdvanceSummary = {
   id: string; number: string; employeeId: string; employeeName: string; advanceDate: string; description: string;
-  amount: string; settled: string; returned: string; open: string; status: AdvanceStatus; createdBy: string; lastEditedBy: string | null;
+  amount: string; settled: string; returned: string; open: string; status: AdvanceStatus; createdBy: string; lastEditedBy: string | null; editedByIds?: string[];
   /** How much comes out of each pay; null when none was agreed. */
   instalment?: string | null;
 };
@@ -65,11 +65,16 @@ export const advanceRequest = (form: AdvanceForm): AdvanceRequest => ({
 
 export type AdvanceAction = 'edit' | 'approve' | 'pay' | 'return' | 'cancel';
 
+/** Whether this person prepared or changed the advance, so someone else approves it. */
+export function isOwnAdvance(a: Pick<Advance, 'createdBy' | 'lastEditedBy' | 'editedByIds'>, userId: string | null): boolean {
+  return userId === null || [a.createdBy?.id, a.lastEditedBy?.id, ...(a.editedByIds ?? [])].includes(userId);
+}
+
 /** What the person may do with the advance now; approving is for someone who neither prepared nor changed it. */
-export function advanceActions(a: Pick<Advance, 'status' | 'createdBy' | 'lastEditedBy'>, may: { create: boolean; approve: boolean; pay: boolean }, userId: string | null): AdvanceAction[] {
+export function advanceActions(a: Pick<Advance, 'status' | 'createdBy' | 'lastEditedBy' | 'editedByIds'>, may: { create: boolean; approve: boolean; pay: boolean }, userId: string | null): AdvanceAction[] {
   const actions: AdvanceAction[] = [];
   if (a.status === 'DRAFT' && may.create) actions.push('edit');
-  if (a.status === 'DRAFT' && may.approve && a.createdBy?.id !== userId && a.lastEditedBy?.id !== userId) actions.push('approve');
+  if (a.status === 'DRAFT' && may.approve && !isOwnAdvance(a, userId)) actions.push('approve');
   if (a.status === 'APPROVED' && may.pay) actions.push('pay');
   if (a.status === 'PAID' && may.pay) actions.push('return');
   if ((a.status === 'DRAFT' || a.status === 'APPROVED') && may.create) actions.push('cancel');

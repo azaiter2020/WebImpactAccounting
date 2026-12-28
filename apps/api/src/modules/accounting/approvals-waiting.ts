@@ -10,7 +10,7 @@ import { moduleOfPermission } from '../../services/modules.js';
  * asset counts filled in for every line (to post or complete), leave, and project hours (one item per project, the hours as
  * its amount), draft customer and supplier invoices and credit notes to post, and period reopen requests (in a capacity
  * still needed), that they hold the right to approve (in a module switched on)
- * and that segregation of duties lets them approve: they neither prepared nor last
+ * and that segregation of duties lets them approve: they neither prepared nor
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
  * each is approved on its own screen, which checks all of it again.
  */
@@ -89,19 +89,19 @@ const QUERIES: Record<ApprovalKind, string> = {
     SELECT 'budget' AS kind, b.id, b.name AS reference, b.version AS detail, fc.start_date::text AS date, NULL::text AS amount, NULL::text AS currency,
            COALESCE(b.last_edited_by, b.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by, COALESCE(b.last_edited_at, b.created_at) AS since
     FROM budget b JOIN fiscal_calendar fc ON fc.id = b.fiscal_calendar_id JOIN "user" u ON u.id = COALESCE(b.last_edited_by, b.created_by)
-    WHERE b.legal_entity_id = $1 AND b.status = 'DRAFT' AND b.created_by <> $2 AND b.last_edited_by IS DISTINCT FROM $2
+    WHERE b.legal_entity_id = $1 AND b.status = 'DRAFT' AND b.created_by <> $2 AND b.last_edited_by IS DISTINCT FROM $2 AND $2 <> ALL(b.edited_by_all)
       AND EXISTS (SELECT 1 FROM budget_line l WHERE l.budget_id = b.id)`,
   payroll_run: `
     SELECT 'payroll_run' AS kind, r.id, r.run_number AS reference, NULL::text AS detail, r.payroll_date::text AS date, (r.net_total - r.advance_recovery_total)::text AS amount,
            trim(le.base_currency) AS currency, r.submitted_by AS prepared_by_id, ${NAME('u')} AS prepared_by, r.submitted_at AS since
     FROM payroll_run r JOIN legal_entity le ON le.id = r.legal_entity_id JOIN "user" u ON u.id = r.submitted_by
-    WHERE r.legal_entity_id = $1 AND r.status = 'SUBMITTED' AND r.created_by <> $2 AND r.submitted_by <> $2`,
+    WHERE r.legal_entity_id = $1 AND r.status = 'SUBMITTED' AND r.created_by <> $2 AND r.submitted_by <> $2 AND $2 <> ALL(r.edited_by_all)`,
   payment_run: `
     SELECT 'payment_run' AS kind, r.id, r.run_number AS reference, NULL::text AS detail, r.payment_date::text AS date,
            (SELECT SUM(l.amount) FROM ap_payment_run_line l WHERE l.run_id = r.id)::text AS amount, trim(r.currency) AS currency,
            COALESCE(r.updated_by, r.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by, r.updated_at AS since
     FROM ap_payment_run r JOIN "user" u ON u.id = COALESCE(r.updated_by, r.created_by)
-    WHERE r.legal_entity_id = $1 AND r.status = 'DRAFT' AND r.created_by <> $2 AND r.updated_by IS DISTINCT FROM $2
+    WHERE r.legal_entity_id = $1 AND r.status = 'DRAFT' AND r.created_by <> $2 AND r.updated_by IS DISTINCT FROM $2 AND $2 <> ALL(r.edited_by_all)
       AND EXISTS (SELECT 1 FROM ap_payment_run_line l WHERE l.run_id = r.id)
       AND NOT EXISTS (SELECT 1 FROM ap_payment_run_line l JOIN supplier s ON s.id = l.supplier_id
                       WHERE l.run_id = r.id AND s.bank_details_changed_by = $2)`,
@@ -116,14 +116,14 @@ const QUERIES: Record<ApprovalKind, string> = {
            s.amount::text AS amount, trim(le.base_currency) AS currency, COALESCE(s.last_edited_by, s.created_by) AS prepared_by_id,
            ${NAME('u')} AS prepared_by, s.created_at AS since
     FROM amortization_schedule s JOIN legal_entity le ON le.id = s.legal_entity_id JOIN "user" u ON u.id = COALESCE(s.last_edited_by, s.created_by)
-    WHERE s.legal_entity_id = $1 AND s.status = 'DRAFT' AND s.created_by <> $2 AND s.last_edited_by IS DISTINCT FROM $2`,
+    WHERE s.legal_entity_id = $1 AND s.status = 'DRAFT' AND s.created_by <> $2 AND s.last_edited_by IS DISTINCT FROM $2 AND $2 <> ALL(s.edited_by_all)`,
   expense_claim: `
     SELECT 'expense_claim' AS kind, c.id, c.claim_number AS reference, e.first_name || ' ' || e.last_name || ': ' || c.description AS detail,
            c.claim_date::text AS date, c.total::text AS amount, trim(le.base_currency) AS currency, c.submitted_by AS prepared_by_id,
            ${NAME('u')} AS prepared_by, c.submitted_at AS since
     FROM expense_claim c JOIN payroll_employee e ON e.id = c.employee_id JOIN legal_entity le ON le.id = c.legal_entity_id
     JOIN "user" u ON u.id = c.submitted_by
-    WHERE c.legal_entity_id = $1 AND c.status = 'SUBMITTED' AND c.created_by <> $2 AND c.last_edited_by IS DISTINCT FROM $2
+    WHERE c.legal_entity_id = $1 AND c.status = 'SUBMITTED' AND c.created_by <> $2 AND c.last_edited_by IS DISTINCT FROM $2 AND $2 <> ALL(c.edited_by_all)
       AND c.submitted_by IS DISTINCT FROM $2`,
   employee_advance: `
     SELECT 'employee_advance' AS kind, d.id, d.advance_number AS reference, e.first_name || ' ' || e.last_name || ': ' || d.description AS detail,
@@ -131,7 +131,7 @@ const QUERIES: Record<ApprovalKind, string> = {
            ${NAME('u')} AS prepared_by, d.created_at AS since
     FROM employee_advance d JOIN payroll_employee e ON e.id = d.employee_id JOIN legal_entity le ON le.id = d.legal_entity_id
     JOIN "user" u ON u.id = COALESCE(d.last_edited_by, d.created_by)
-    WHERE d.legal_entity_id = $1 AND d.status = 'DRAFT' AND d.created_by <> $2 AND d.last_edited_by IS DISTINCT FROM $2`,
+    WHERE d.legal_entity_id = $1 AND d.status = 'DRAFT' AND d.created_by <> $2 AND d.last_edited_by IS DISTINCT FROM $2 AND $2 <> ALL(d.edited_by_all)`,
   stock_count: `
     SELECT 'stock_count' AS kind, c.id, c.count_number AS reference, w.code || ' ' || w.name AS detail, c.count_date::text AS date,
            NULL::text AS amount, NULL::text AS currency, COALESCE(c.counted_by, c.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
@@ -145,14 +145,14 @@ const QUERIES: Record<ApprovalKind, string> = {
            NULL::text AS amount, NULL::text AS currency, COALESCE(v.counted_by, v.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
            COALESCE(v.counted_at, v.created_at) AS since
     FROM asset_verification v LEFT JOIN branch b ON b.id = v.branch_id JOIN "user" u ON u.id = COALESCE(v.counted_by, v.created_by)
-    WHERE v.legal_entity_id = $1 AND v.status = 'DRAFT' AND v.created_by <> $2 AND v.counted_by IS DISTINCT FROM $2
+    WHERE v.legal_entity_id = $1 AND v.status = 'DRAFT' AND v.created_by <> $2 AND v.counted_by IS DISTINCT FROM $2 AND $2 <> ALL(v.edited_by_all)
       AND NOT EXISTS (SELECT 1 FROM asset_verification_line l WHERE l.verification_id = v.id AND l.result IS NULL)`,
   employee_leave: `
     SELECT 'employee_leave' AS kind, l.id, e.employee_number AS reference, e.first_name || ' ' || e.last_name AS detail, l.start_date::text AS date,
            NULL::text AS amount, NULL::text AS currency, COALESCE(l.last_edited_by, l.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
            COALESCE(l.last_edited_at, l.created_at) AS since
     FROM employee_leave l JOIN payroll_employee e ON e.id = l.employee_id JOIN "user" u ON u.id = COALESCE(l.last_edited_by, l.created_by)
-    WHERE l.legal_entity_id = $1 AND l.status = 'DRAFT' AND l.created_by <> $2 AND l.last_edited_by IS DISTINCT FROM $2`,
+    WHERE l.legal_entity_id = $1 AND l.status = 'DRAFT' AND l.created_by <> $2 AND l.last_edited_by IS DISTINCT FROM $2 AND $2 <> ALL(l.edited_by_all)`,
   // One item per project: the hours waiting (as the amount, no currency), from the earliest day, prepared by whoever touched the oldest entry.
   project_time: `
     SELECT 'project_time' AS kind, p.id, p.code AS reference, p.name AS detail, MIN(t.work_date)::text AS date, SUM(t.hours)::text AS amount,
@@ -161,21 +161,21 @@ const QUERIES: Record<ApprovalKind, string> = {
            (array_agg(${NAME('u')} ORDER BY COALESCE(t.last_edited_at, t.created_at), t.id))[1] AS prepared_by,
            MIN(COALESCE(t.last_edited_at, t.created_at)) AS since
     FROM project_time t JOIN project p ON p.id = t.project_id JOIN "user" u ON u.id = COALESCE(t.last_edited_by, t.created_by)
-    WHERE t.legal_entity_id = $1 AND t.status = 'DRAFT' AND t.created_by <> $2 AND t.last_edited_by IS DISTINCT FROM $2
+    WHERE t.legal_entity_id = $1 AND t.status = 'DRAFT' AND t.created_by <> $2 AND t.last_edited_by IS DISTINCT FROM $2 AND $2 <> ALL(t.edited_by_all)
     GROUP BY p.id, p.code, p.name`,
-  // Draft invoices and credit notes, posted by someone who neither wrote nor (an invoice) last changed them.
+  // Draft invoices and credit notes, posted by someone who neither wrote nor (an invoice) changed them.
   ar_invoice: `
     SELECT 'ar_invoice' AS kind, i.id, i.invoice_number AS reference, p.name AS detail, i.invoice_date::text AS date, i.total_amount::text AS amount,
            trim(i.currency) AS currency, COALESCE(i.last_edited_by, i.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
            COALESCE(i.last_edited_at, i.created_at) AS since
     FROM ar_invoice i JOIN customer p ON p.id = i.customer_id JOIN "user" u ON u.id = COALESCE(i.last_edited_by, i.created_by)
-    WHERE i.legal_entity_id = $1 AND i.status = 'DRAFT' AND i.created_by <> $2 AND i.last_edited_by IS DISTINCT FROM $2`,
+    WHERE i.legal_entity_id = $1 AND i.status = 'DRAFT' AND i.created_by <> $2 AND i.last_edited_by IS DISTINCT FROM $2 AND $2 <> ALL(i.edited_by_all)`,
   ap_invoice: `
     SELECT 'ap_invoice' AS kind, i.id, i.invoice_number AS reference, p.name AS detail, i.invoice_date::text AS date, i.total_amount::text AS amount,
            trim(i.currency) AS currency, COALESCE(i.last_edited_by, i.created_by) AS prepared_by_id, ${NAME('u')} AS prepared_by,
            COALESCE(i.last_edited_at, i.created_at) AS since
     FROM ap_invoice i JOIN supplier p ON p.id = i.supplier_id JOIN "user" u ON u.id = COALESCE(i.last_edited_by, i.created_by)
-    WHERE i.legal_entity_id = $1 AND i.status = 'DRAFT' AND i.created_by <> $2 AND i.last_edited_by IS DISTINCT FROM $2`,
+    WHERE i.legal_entity_id = $1 AND i.status = 'DRAFT' AND i.created_by <> $2 AND i.last_edited_by IS DISTINCT FROM $2 AND $2 <> ALL(i.edited_by_all)`,
   ar_credit_note: `
     SELECT 'ar_credit_note' AS kind, c.id, c.credit_number AS reference, p.name || ' · ' || i.invoice_number AS detail, c.credit_date::text AS date,
            c.total_amount::text AS amount, trim(c.currency) AS currency, c.created_by AS prepared_by_id, ${NAME('u')} AS prepared_by, c.created_at AS since,

@@ -259,6 +259,18 @@ describe.skipIf(!integrationEnabled)('budgets', () => {
     expect(report.body.expenses).toMatchObject({ budget: '150.0000', actual: '40.0000' });
   });
 
+  it('is not approved by anyone who edited it, even when someone else saved it last', async () => {
+    const dina = (await login(app, (await data.user('budget-dina', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const { id } = (await create([{ accountId: acc['6000'], amount: 100 }], { name: 'Shared draft' })).body;
+    const edit = (token: string, amount: number) => call(app, 'PUT', path(`budgets/${id}/lines`), { token, body: { lines: [{ accountId: acc['6000'], amount }] } });
+    expect((await edit(dina, 500)).status).toBe(200);
+    expect((await edit(preparer, 510)).body.editedByIds).toHaveLength(2);
+    const waiting = async (token: string) => ((await call(app, 'GET', path('approvals/waiting'), { token })).body.items as Array<{ id: string }>).some((i) => i.id === id);
+    expect([await waiting(dina), await waiting(approver)]).toEqual([false, true]);
+    expect((await call(app, 'POST', path(`budgets/${id}/approve`), { token: dina })).body.code).toBe('sod_own_budget');
+    expect((await call(app, 'POST', path(`budgets/${id}/approve`), { token: approver })).body.status).toBe('APPROVED');
+  });
+
   it('is approved by someone who neither prepared nor edited it, then fixed', async () => {
     const created = await create([{ accountId: acc['6000'], amount: 100 }]);
     const id = created.body.id;

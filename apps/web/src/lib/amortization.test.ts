@@ -50,6 +50,7 @@ describe('what may be done', () => {
     expect(scheduleActions(schedule(), both, 'alice')).toEqual(['edit', 'cancel']);
     expect(scheduleActions(schedule(), both, 'bob')).toEqual(['edit', 'approve', 'cancel']);
     expect(scheduleActions(schedule({ lastEditedBy: { id: 'bob', name: 'Bob' } }), both, 'bob')).toEqual(['edit', 'cancel']);
+    expect(scheduleActions(schedule({ editedByIds: ['bob', 'alice'] }), both, 'bob')).toEqual(['edit', 'cancel']);
     expect(scheduleActions(schedule({ status: 'ACTIVE' }), both, 'bob')).toEqual(['cancel']);
     expect(scheduleActions(schedule({ status: 'ENDED' }), both, 'bob')).toEqual([]);
     expect(scheduleActions(schedule(), { manage: false, approve: false }, 'bob')).toEqual([]);

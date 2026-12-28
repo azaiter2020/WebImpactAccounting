@@ -67,6 +67,7 @@ describe('a payment run', () => {
     expect(runActions(run(), 'cashier', false, true)).toEqual({ actions: ['release', 'cancel'], releaseBlocked: null });
     expect(runActions(run(), 'clerk', true, true)).toEqual({ actions: ['change', 'cancel'], releaseBlocked: 'own' });
     expect(runActions(run({ updatedBy: { id: 'admin', name: 'Admin' } }), 'admin', true, true)).toEqual({ actions: ['change', 'cancel'], releaseBlocked: 'edited' });
+    expect(runActions(run({ updatedBy: { id: 'clerk', name: 'Clerk' }, editedByIds: ['admin', 'clerk'] }), 'admin', true, true)).toEqual({ actions: ['change', 'cancel'], releaseBlocked: 'edited' });
     expect(runActions(run(), 'clerk', true, false)).toEqual({ actions: ['change', 'cancel'], releaseBlocked: null });
     expect(runActions(run(), 'reader', false, false)).toEqual({ actions: [], releaseBlocked: null });
     expect(runActions(run({ status: 'RELEASED' }), 'cashier', true, true)).toEqual({ actions: [], releaseBlocked: null });

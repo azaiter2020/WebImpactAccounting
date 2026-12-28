@@ -76,9 +76,9 @@ const PATTERNS: Array<{ sqlState: string; pattern: RegExp; code: string | ((m: R
     code: (m) => (m[2] === 'role' ? 'sod_rule_role' : 'sod_rule_user'), details: (m) => ({ rule: m[1]!, permissions: m[3]! }),
   },
   { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal cannot be approved by the user who created or submitted it$/, code: 'sod_own_journal' },
-  { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal cannot be approved by the user who last edited it$/, code: 'sod_edited_journal' },
+  { sqlState: 'SOD01', pattern: /^Segregation of duties: a journal cannot be approved by (?:a user who|the user who last) edited it$/, code: 'sod_edited_journal' },
   { sqlState: 'SOD01', pattern: /^Segregation of duties: an invoice cannot be approved by the user who created it$/, code: 'sod_own_invoice' },
-  { sqlState: 'SOD01', pattern: /^Segregation of duties: an invoice cannot be approved by the user who last edited it$/, code: 'sod_edited_invoice' },
+  { sqlState: 'SOD01', pattern: /^Segregation of duties: an invoice cannot be approved by (?:a user who|the user who last) edited it$/, code: 'sod_edited_invoice' },
   { sqlState: 'SOD01', pattern: /^Segregation of duties: a reopen request cannot be approved by the user who made it$/, code: 'sod_own_reopen' },
 ];
 

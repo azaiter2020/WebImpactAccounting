@@ -117,7 +117,7 @@ export async function recoveriesByEmployee(db: Queryable, runId: string) {
   return map;
 }
 
-export async function payrollRecoveryRoutes(fastify: FastifyInstance, lockDraft: (entityId: string, runId: string) => Promise<unknown>,
+export async function payrollRecoveryRoutes(fastify: FastifyInstance, lockDraft: (entityId: string, runId: string, userId: string) => Promise<unknown>,
   answer: (reply: FastifyReply, entityId: string, runId: string, work: () => Promise<unknown>) => Promise<unknown>) {
   const pg = fastify.pg as unknown as Queryable;
   fastify.put<{ Params: { entityId: string; runId: string } }>(
@@ -128,7 +128,7 @@ export async function payrollRecoveryRoutes(fastify: FastifyInstance, lockDraft:
       const body = (request.body as z.output<typeof RecoveriesSchema>);
       const { tenantId, userId } = request.tenantContext!;
       return answer(reply, entityId, runId, async () => {
-        await lockDraft(entityId, runId);
+        await lockDraft(entityId, runId, userId);
         const ids = body.recoveries.map((r) => r.advanceId);
         if (new Set(ids).size !== ids.length) throw new Refusal(400, refusal('payroll_recovery_twice', 'An advance is listed more than once'));
         await pg.query('DELETE FROM payroll_advance_recovery WHERE run_id = $1', [runId]);

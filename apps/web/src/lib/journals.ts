@@ -46,12 +46,13 @@ export type JournalSummary = {
   totalDebitFunc: string;
   totalCreditFunc: string;
   createdAt: string;
-  /** Who prepared, submitted and last edited it (a reviewer can't approve those), and its version. */
+  /** Who prepared, submitted and edited it (a reviewer can't approve those), and its version. */
   createdBy?: string;
   createdByEmail?: string | null;
   submittedBy?: string | null;
   submittedAt?: string | null;
   lastEditedBy?: string | null;
+  editedByIds?: string[];
   version?: number;
   /** How many files are attached to it (older APIs leave it out). */
   fileCount?: number;
@@ -119,6 +120,7 @@ export type Journal = {
   cancelledAt: string | null;
   cancellationReason: string | null;
   lastEditedBy: string | null;
+  editedByIds?: string[];
   lastEditedAt: string | null;
   version: number;
   /** The name of each person on the journal, by user id (absent from older replies). */
@@ -294,13 +296,13 @@ export type JournalActions = {
 
 /**
  * What can be done to the journal. `userId` (null when unknown) hides approve on a
- * journal the user created, submitted or last edited: the API refuses those
+ * journal the user created, submitted or edited: the API refuses those
  * (segregation of duties). Unknown access shows everything the status allows.
  */
 export function journalActions(journal: Journal, access: Access | null, userId: string | null): JournalActions {
   const status = journal.status;
   const manual = journal.source === MANUAL_SOURCE;
-  const ownWork = userId !== null && [journal.createdBy, journal.submittedBy, journal.lastEditedBy].includes(userId);
+  const ownWork = userId !== null && [journal.createdBy, journal.submittedBy, journal.lastEditedBy, ...(journal.editedByIds ?? [])].includes(userId);
   const mayApprove = status === 'SUBMITTED' && can(access, 'approveJournal');
   const mayReverse = status === 'POSTED' && !journal.reversedAt && !journal.reversalJournalId && can(access, 'reverseJournal');
   const blockedBy = reverseBlockedBy(journal.source);

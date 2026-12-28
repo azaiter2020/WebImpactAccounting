@@ -81,6 +81,7 @@ describe('what may be done with a claim', () => {
     expect(claimActions(claim('SUBMITTED'), all, 'alice')).toEqual([]);
     expect(claimActions(claim('SUBMITTED'), all, 'bob')).toEqual(['approve', 'reject']);
     expect(claimActions({ ...claim('SUBMITTED'), submittedBy: person('bob') }, all, 'bob')).toEqual([]);
+    expect(claimActions({ ...claim('SUBMITTED'), editedByIds: ['bob', 'alice'] }, all, 'bob')).toEqual([]);
     expect(claimActions(claim('REJECTED'), { ...all, create: false }, 'bob')).toEqual([]);
     expect(claimActions(claim('APPROVED'), all, 'alice')).toEqual(['pay']);
     expect(claimActions(claim('APPROVED'), { ...all, pay: false }, 'bob')).toEqual([]);

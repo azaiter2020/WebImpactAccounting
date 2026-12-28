@@ -35,7 +35,7 @@ const taskRef = z.object({ id, code: z.string(), name: z.string() }).loose().nul
 
 export const TimeEntryOut = z.object({
   id, project: projectRef, task: taskRef, employee, workDate: z.string(), hours: amount, note: text, status: z.string(),
-  createdBy: text, createdById: id, edited: z.boolean(), lastEditedById: id.nullable(), decidedBy: text, decisionNote: text,
+  createdBy: text, createdById: id, edited: z.boolean(), lastEditedById: id.nullable(), editedByIds: z.array(id), decidedBy: text, decisionNote: text,
 }).loose();
 export const TimeEntriesOut = z.object({ entries: z.array(TimeEntryOut), more: z.boolean() });
 export const TimePeopleOut = z.object({ people: z.array(employee.extend({ start: z.string(), end: text }).loose()) });

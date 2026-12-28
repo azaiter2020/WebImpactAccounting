@@ -98,6 +98,20 @@ describe.skipIf(!integrationEnabled)('asset counts', () => {
     await expect(data.owner.query(`UPDATE asset_verification SET completed_by = created_by WHERE id = $1`, [made.id])).rejects.toThrow(/asset_verification_by_other/);
   });
 
+  it('is not completed by anyone who filled it in, even when someone else saved it last', async () => {
+    const made = (await sheet({}, accountant)).body;
+    const fill = (token: string) => call(app, 'PUT', path(`/${made.id}/lines`), {
+      token, body: { lines: [{ assetId: assets.laptop, result: 'FOUND' }, { assetId: assets.press, result: 'FOUND' }] },
+    });
+    expect((await fill(admin)).status).toBe(200);
+    expect((await fill(accountant)).status).toBe(200);
+    const waiting = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items as Array<{ id: string }>).some((i) => i.id === made.id);
+    expect([await waiting(admin), await waiting(chief)]).toEqual([false, true]);
+    const complete = (token: string) => call(app, 'POST', path(`/${made.id}/complete`), { token, body: {} });
+    expect((await complete(admin)).body.code).toBe('sod_own_asset_verification');
+    expect((await complete(chief)).body.status).toBe('COMPLETED');
+  });
+
   it('numbers a sheet saved without a number from the company\'s asset count series', async () => {
     expect((await sheet({ verificationNumber: '' })).body.code).toBe('asset_verification_number_needed');
     expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/ASSET_COUNT`, { token: admin, body: { prefix: 'AC-', nextNumber: 1, digits: 4 } })).status).toBe(200);

@@ -53,6 +53,8 @@ export type PayrollRun = {
   employee_count: number;
   created_by?: string;
   submitted_by?: string | null;
+  /** Everyone who changed what it pays. */
+  edited_by_all?: string[];
   approved_by?: string | null;
   submitted_at?: string | null;
   approved_at?: string | null;
@@ -515,10 +517,10 @@ export function instalmentRecoveries(
 }
 
 /** What a person may do with a run now. Whoever prepared or submitted it cannot approve it. */
-export function runActions(run: Pick<PayrollRun, 'status' | 'created_by' | 'submitted_by' | 'paid_date' | 'journal_id' | 'net_total' | 'net_to_pay'>, userId: string | null, can: { run: boolean; approve: boolean; pay: boolean }) {
+export function runActions(run: Pick<PayrollRun, 'status' | 'created_by' | 'submitted_by' | 'edited_by_all' | 'paid_date' | 'journal_id' | 'net_total' | 'net_to_pay'>, userId: string | null, can: { run: boolean; approve: boolean; pay: boolean }) {
   const draft = run.status === 'DRAFT';
   const submitted = run.status === 'SUBMITTED';
-  const own = Boolean(userId) && (run.created_by === userId || run.submitted_by === userId);
+  const own = userId !== null && (run.created_by === userId || run.submitted_by === userId || (run.edited_by_all ?? []).includes(userId));
   return {
     edit: draft && can.run,
     submit: draft && can.run,

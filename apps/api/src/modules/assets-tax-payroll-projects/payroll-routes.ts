@@ -186,7 +186,7 @@ async function openPeriod(pg: Queryable, entityId: string, date: string) {
 const RUN_COLUMNS = `r.id, r.run_number, r.payroll_date::text AS payroll_date, r.status, r.gross_total, r.deduction_total,
   r.net_total, r.employer_cost_total, r.advance_recovery_total, (r.net_total - r.advance_recovery_total) AS net_to_pay, r.journal_id, j.journal_number, r.paid_date::text AS paid_date,
   r.payment_journal_id, pj.journal_number AS payment_journal_number,
-  r.created_by, r.submitted_by, r.submitted_at, r.approved_by, r.approved_at, r.returned_reason,
+  r.created_by, r.edited_by_all, r.submitted_by, r.submitted_at, r.approved_by, r.approved_at, r.returned_reason,
   ${personNameSql('r.created_by')} AS created_by_name, ${personNameSql('r.submitted_by')} AS submitted_by_name,
   ${personNameSql('r.approved_by')} AS approved_by_name,
   (SELECT count(*)::int FROM payroll_line l WHERE l.run_id = r.id) AS employee_count`;
@@ -251,13 +251,20 @@ export async function payrollRoutes(fastify: FastifyInstance) {
   /** A run, locked, that must be in one of these states. */
   async function lockRun(entityId: string, runId: string, states: string[]) {
     const run = (await pg.query(
-      `SELECT id, run_number, payroll_date::text AS payroll_date, status, created_by, submitted_by FROM payroll_run
+      `SELECT id, run_number, payroll_date::text AS payroll_date, status, created_by, submitted_by, edited_by_all FROM payroll_run
        WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [runId, entityId]
-    )).rows[0] as { id: string; run_number: string; payroll_date: string; status: string; created_by: string; submitted_by: string | null } | undefined;
+    )).rows[0] as { id: string; run_number: string; payroll_date: string; status: string; created_by: string; submitted_by: string | null; edited_by_all: string[] } | undefined;
     if (!run) throw new Refusal(404, refusal('payroll_run_not_found', 'Payroll run not found'));
     if (!states.includes(run.status)) {
       throw new Refusal(409, refusal('payroll_run_status', `Payroll run ${run.run_number} is ${run.status}`, { run: run.run_number, status: run.status }));
     }
+    return run;
+  }
+
+  /** A draft run, locked for this person to change: whoever changes what it pays cannot approve it. */
+  async function lockToChange(entityId: string, runId: string, userId: string) {
+    const run = await lockRun(entityId, runId, ['DRAFT']);
+    await pg.query('UPDATE payroll_run SET edited_by_all = array_append(edited_by_all, $2::uuid) WHERE id = $1 AND $2::uuid <> ALL (edited_by_all)', [runId, userId]);
     return run;
   }
 
@@ -398,8 +405,8 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     const { entityId, runId } = request.params;
     const { userId } = request.tenantContext!;
     const run = await lockRun(entityId, runId, ['SUBMITTED']);
-    if (run.created_by === userId || run.submitted_by === userId) {
-      throw new Refusal(403, refusal('payroll_approve_own', 'Segregation of duties: you cannot approve a payroll run you prepared or submitted'));
+    if (run.created_by === userId || run.submitted_by === userId || run.edited_by_all.includes(userId)) {
+      throw new Refusal(403, refusal('payroll_approve_own', 'Segregation of duties: you cannot approve a payroll run you prepared, changed or submitted'));
     }
     const accounts = await checkedAccounts(entityId);
     await openPeriod(pg, entityId, run.payroll_date);
@@ -583,7 +590,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     }
   );
 
-  await payrollRecoveryRoutes(fastify, (entityId, runId) => lockRun(entityId, runId, ['DRAFT']),
+  await payrollRecoveryRoutes(fastify, lockToChange,
     (reply, entityId, runId, work) => change(reply, entityId, runId, work));
 
   fastify.get<{ Params: { entityId: string; runId: string } }>(
@@ -605,7 +612,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       const { entityId, runId, employeeId } = request.params;
       const body = (request.body as z.output<typeof LineChange>);
       return change(reply, entityId, runId, async () => {
-        const run = await lockRun(entityId, runId, ['DRAFT']);
+        const run = await lockToChange(entityId, runId, request.tenantContext!.userId);
         const employee = (await employeesOn(entityId, [employeeId]))[0];
         if (!employee) throw new Refusal(404, refusal('payroll_employee_not_found', 'Employee not found'));
         const problem = employedProblem(employee, run.payroll_date);
@@ -647,7 +654,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     async (request: LineRequest, reply) => {
       const { entityId, runId, employeeId } = request.params;
       return change(reply, entityId, runId, async () => {
-        await lockRun(entityId, runId, ['DRAFT']);
+        await lockToChange(entityId, runId, request.tenantContext!.userId);
         await pg.query('DELETE FROM payroll_line WHERE run_id = $1 AND employee_id = $2', [runId, employeeId]);
         await pg.query('DELETE FROM payroll_advance_recovery WHERE run_id = $1 AND employee_id = $2', [runId, employeeId]);
         await pg.query(`UPDATE payroll_run SET advance_recovery_total = (SELECT COALESCE(SUM(amount), 0) FROM payroll_advance_recovery WHERE run_id = $1) WHERE id = $1`, [runId]);
@@ -663,7 +670,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
     async (request: RunRequest, reply) => {
       const { entityId, runId } = request.params;
       return change(reply, entityId, runId, async () => {
-        await lockRun(entityId, runId, ['DRAFT']);
+        await lockToChange(entityId, runId, request.tenantContext!.userId);
         const lines = (await pg.query('SELECT employee_id, details FROM payroll_line WHERE run_id = $1', [runId])).rows;
         const employees = new Map((await employeesOn(entityId, lines.map((l) => l.employee_id))).map((e) => [e.id, e]));
         const items = await employeeItems(pg, entityId, [...employees.keys()]);

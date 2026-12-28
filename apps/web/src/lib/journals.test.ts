@@ -130,7 +130,7 @@ describe('journalActions', () => {
   });
 
   it('hides approve from whoever created, submitted or edited the journal', () => {
-    for (const over of [{ createdBy: 'me' }, { submittedBy: 'me' }, { lastEditedBy: 'me' }]) {
+    for (const over of [{ createdBy: 'me' }, { submittedBy: 'me' }, { lastEditedBy: 'me' }, { editedByIds: ['me', 'maker'] }]) {
       const a = journalActions(journal({ status: 'SUBMITTED', ...over }), everything, 'me');
       expect(a.approve).toBe(false);
       expect(a.approveBlocked).toMatch(/someone else must approve/);

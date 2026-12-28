@@ -251,6 +251,21 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
       expect((await step(id, 'approve', reviewer.token)).status).toBe(200);
     });
 
+    it('keeps refusing them after someone else edits it last, in the API and the database', async () => {
+      const { id } = await created();
+      await edit(id, draft([[cash, 70, 0], [revenue, 0, 70]]), admin.token);
+      expect((await edit(id, draft([[cash, 71, 0], [revenue, 0, 71]]), preparer.token)).status).toBe(200);
+      const read = await call(app, 'GET', `/journals/${id}`, { token: admin.token });
+      expect(read.body).toMatchObject({ lastEditedBy: preparer.id, editedByIds: [admin.id, preparer.id] });
+      expect((await step(id, 'submit', preparer.token)).status).toBe(200);
+
+      expect((await step(id, 'approve', admin.token)).body.code).toBe('sod_edited_journal');
+      await expect(data.owner.query(
+        "UPDATE journal_header SET status = 'APPROVED', approved_by = $1 WHERE id = $2", [admin.id, id]
+      )).rejects.toMatchObject({ code: 'SOD01' });
+      expect((await step(id, 'approve', reviewer.token)).status).toBe(200);
+    });
+
     it('enforces it in the database too', async () => {
       const { id } = await created();
       await edit(id, draft([[cash, 70, 0], [revenue, 0, 70]]), admin.token);

@@ -24,7 +24,7 @@ export type Schedule = {
   id: string; code: string; kind: Kind; description: string; balanceAccount: AccountRef; plAccount: AccountRef; projectId: string | null;
   amount: string; months: number; startMonth: string; endMonth: string; status: ScheduleStatus;
   released: string; remaining: string; monthsPosted: number; nextDate: string | null; lastProblem: ScheduleProblem | null;
-  createdBy: Person; createdAt: string; lastEditedBy: Person; approvedBy: Person; approvedAt: string | null;
+  createdBy: Person; createdAt: string; lastEditedBy: Person; editedByIds?: string[]; approvedBy: Person; approvedAt: string | null;
   cancelledBy: Person; cancelledAt: string | null; cancelReason: string | null; version: number;
 };
 export type ScheduleDetail = Schedule & {
@@ -71,7 +71,8 @@ export const scheduleRequest = (form: ScheduleForm): ScheduleRequest => ({
 export function scheduleActions(s: Schedule, may: { manage: boolean; approve: boolean }, userId: string | null): Array<'edit' | 'approve' | 'cancel'> {
   const actions: Array<'edit' | 'approve' | 'cancel'> = [];
   if (s.status === 'DRAFT' && may.manage) actions.push('edit');
-  if (s.status === 'DRAFT' && may.approve && s.createdBy?.id !== userId && s.lastEditedBy?.id !== userId) actions.push('approve');
+  if (s.status === 'DRAFT' && may.approve && s.createdBy?.id !== userId && s.lastEditedBy?.id !== userId
+    && !(userId && s.editedByIds?.includes(userId))) actions.push('approve');
   if ((s.status === 'DRAFT' || s.status === 'ACTIVE') && may.manage) actions.push('cancel');
   return actions;
 }

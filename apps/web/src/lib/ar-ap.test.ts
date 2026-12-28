@@ -348,6 +348,7 @@ describe('editing draft invoices', () => {
     expect(isEditableInvoice(invoice('p'))).toBe(false);
     expect(canPostInvoice({ ...draft, lastEditedBy: 'bob' }, 'bob')).toBe(false);
     expect(canPostInvoice({ ...draft, lastEditedBy: 'bob' }, 'carol')).toBe(true);
+    expect(canPostInvoice({ ...draft, lastEditedBy: 'dina', editedByIds: ['bob', 'dina'] }, 'bob')).toBe(false);
     expect(canPostInvoice(draft, 'alice')).toBe(false);
   });
 

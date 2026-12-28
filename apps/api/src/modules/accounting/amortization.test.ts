@@ -27,6 +27,7 @@ describe.skipIf(!integrationEnabled)('prepayment and deferred income schedules',
   let T: TestTenant;
   let alice: string;
   let bob: string;
+  let carol: string;
   let reader: string;
   const acc: Record<string, string> = {};
   let november: string;
@@ -39,6 +40,7 @@ describe.skipIf(!integrationEnabled)('prepayment and deferred income schedules',
     T = await data.tenant('amort');
     alice = (await login(app, (await data.user('am-alice', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
     bob = (await login(app, (await data.user('am-bob', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
+    carol = (await login(app, (await data.user('am-carol', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
     reader = (await login(app, (await data.user('am-reader', { tenant: T, role: 'auditor' })).email)).accessToken;
     november = (await data.owner.query(
       `INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state)
@@ -79,6 +81,21 @@ describe.skipIf(!integrationEnabled)('prepayment and deferred income schedules',
     const tiny = await call(app, 'POST', base(), { token: alice, body: insurance({ amount: '0.01', months: 3 }) });
     expect(tiny.body.code).toBe('amortization_amount_too_small');
     expect((await call(app, 'POST', base(), { token: reader, body: insurance() })).status).toBe(403);
+  });
+
+  it('is not approved by anyone who changed it, even when someone else saved it last', async () => {
+    const draft = insurance({ code: 'INS-ALL', startMonth: '2027-01-01' });
+    const { id } = (await call(app, 'POST', base(), { token: alice, body: draft })).body as { id: string };
+    expect((await call(app, 'PUT', `${base()}/${id}`, { token: bob, body: { ...draft, amount: '900', expectedVersion: 1 } })).status).toBe(200);
+    expect((await call(app, 'PUT', `${base()}/${id}`, { token: alice, body: { ...draft, amount: '950', expectedVersion: 2 } })).status).toBe(200);
+    const waiting = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items as Array<{ id: string }>).some((i) => i.id === id);
+    expect([await waiting(bob), await waiting(carol)]).toEqual([false, true]);
+    const approve = (token: string) => call(app, 'POST', `${base()}/${id}/approve`, { token, body: { expectedVersion: 3 } });
+    expect((await approve(bob)).body.code).toBe('sod_own_amortization');
+    await expect(data.owner.query(`UPDATE amortization_schedule SET status = 'ACTIVE', approved_by = edited_by_all[1] WHERE id = $1`, [id]))
+      .rejects.toThrow(/amortization_approver_not_editor/);
+    expect((await approve(carol)).body.status).toBe('ACTIVE');
+    expect((await call(app, 'POST', `${base()}/${id}/cancel`, { token: alice, body: { expectedVersion: 4, reason: 'Test' } })).body.status).toBe('CANCELLED');
   });
 
   it('is approved by someone else, then posts each month due as the system, the last one taking the rounding', async () => {

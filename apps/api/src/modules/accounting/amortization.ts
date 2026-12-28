@@ -220,7 +220,7 @@ const ScheduleSchema = z.object({
   status: z.enum(['DRAFT', 'ACTIVE', 'ENDED', 'CANCELLED']),
   released: z.string(), remaining: z.string(), monthsPosted: z.number().int(), nextDate: z.string().nullable(),
   lastProblem: RefusalSchema.nullable(),
-  createdBy: Person, createdAt: z.string(), lastEditedBy: Person, approvedBy: Person, approvedAt: z.string().nullable(),
+  createdBy: Person, createdAt: z.string(), lastEditedBy: Person, editedByIds: z.array(z.guid()), approvedBy: Person, approvedAt: z.string().nullable(),
   cancelledBy: Person, cancelledAt: z.string().nullable(), cancelReason: z.string().nullable(), version: z.number().int(),
 });
 const DetailSchema = ScheduleSchema.extend({
@@ -250,7 +250,7 @@ const SELECT = `
 /** A row of SELECT above. */
 type ListRow = ScheduleRow & {
   balance_code: string; balance_name: string; pl_code: string; pl_name: string; released: string; months_posted: number; minor_units: number | null;
-  last_problem: Refusal | null; created_by: string; created_name: string | null; created_at: string; last_edited_by: string | null; edited_name: string | null;
+  last_problem: Refusal | null; created_by: string; created_name: string | null; created_at: string; last_edited_by: string | null; edited_by_all: string[]; edited_name: string | null;
   approved_by: string | null; approved_name: string | null; approved_at: string | null; cancelled_by: string | null; cancelled_name: string | null;
   cancelled_at: string | null; cancel_reason: string | null; version: number;
 };
@@ -267,7 +267,7 @@ function toSchedule(r: ListRow) {
     endMonth: monthOf(plan[plan.length - 1]!.date), status: r.status,
     released: decimalText(r.released), remaining: Money.toString(Money.sub(r.amount, r.released)),
     monthsPosted: r.months_posted, nextDate: next, lastProblem: r.last_problem ?? null,
-    createdBy: person(r.created_by, r.created_name), createdAt: r.created_at, lastEditedBy: person(r.last_edited_by, r.edited_name),
+    createdBy: person(r.created_by, r.created_name), createdAt: r.created_at, lastEditedBy: person(r.last_edited_by, r.edited_name), editedByIds: r.edited_by_all,
     approvedBy: person(r.approved_by, r.approved_name), approvedAt: r.approved_at,
     cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: r.cancelled_at, cancelReason: r.cancel_reason, version: r.version,
   };
@@ -386,7 +386,7 @@ export async function amortizationRoutes(app: FastifyInstance) {
     return detail(await readOne(entityId, id));
   });
 
-  /** Approves a schedule someone else prepared and last changed; the months already due are posted at once. */
+  /** Approves a schedule only others prepared and changed; the months already due are posted at once. */
   fastify.post('/entities/:entityId/amortization-schedules/:id/approve', {
     schema: { params: ItemParams, body: VersionSchema, response: { 200: DetailSchema, 403: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema }, ...meta },
     preHandler: [requireEntityContext, requirePermission(APPROVE)],
@@ -396,7 +396,7 @@ export async function amortizationRoutes(app: FastifyInstance) {
     const row = await readOne(entityId, id);
     if (!row) return reply.code(404).send(notFound);
     if (row.status !== 'DRAFT') return reply.code(409).send(refusal('amortization_not_draft', 'Only a schedule waiting for approval can be approved', { status: row.status }));
-    if (row.created_by === userId || row.last_edited_by === userId) {
+    if (row.created_by === userId || row.last_edited_by === userId || row.edited_by_all.includes(userId)) {
       return reply.code(403).send(refusal('sod_own_amortization', 'You prepared or changed this schedule, so someone else must approve it'));
     }
     const saved = await pg().query(

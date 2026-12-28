@@ -87,6 +87,11 @@ describe.skipIf(!integrationEnabled)('project hours', () => {
     expect((await call(app, 'POST', path('/approve'), { token: admin, body: { ids: [ranas[0]!.id, samis.id] } })).body)
       .toMatchObject({ code: 'sod_own_project_time', details: { employee: 'E-2', date: '2026-06-02' } });
     expect((await list()).every((e) => e.status === 'DRAFT')).toBe(true);
+    // The officer saves Sami's again last: the admin still changed it, so neither approves nor refuses it.
+    const again = await call(app, 'PUT', path(`/${samis.id}`), { token: officer, body: { projectId: project, employeeId: sami, workDate: '2026-06-02', hours: '6' } });
+    expect(again.body.editedByIds).toHaveLength(2);
+    expect((await call(app, 'POST', path('/approve'), { token: admin, body: { ids: [samis.id] } })).body.code).toBe('sod_own_project_time');
+    expect((await call(app, 'POST', path(`/${samis.id}/reject`), { token: admin, body: { note: 'No' } })).body.code).toBe('sod_own_project_time');
     // The approvals inbox: one item for the project, with the hours each reader may approve.
     const inbox = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
       .filter((i: { kind: string }) => i.kind === 'project_time') as Array<{ id: string; reference: string; detail: string; date: string; amount: string }>;

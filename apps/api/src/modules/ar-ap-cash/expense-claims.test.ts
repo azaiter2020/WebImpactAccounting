@@ -257,4 +257,18 @@ describe.skipIf(!integrationEnabled)('employee expense claims', () => {
     // Paying it still moves it on.
     expect((await data.owner.query('UPDATE expense_claim SET version = version WHERE id = $1', [claim.id])).rowCount).toBe(1);
   });
+
+  it('is not approved by anyone who changed it, even when someone else saved it last', async () => {
+    const token = async (label: string, role: string) => (await login(app, (await data.user(label, { tenant: T, role })).email)).accessToken;
+    const [dina, chief] = [await token('ec-dina', 'tenant_admin'), await token('ec-chief', 'chief_accountant')];
+    const { id } = (await call(app, 'POST', base(), { token: alice, body: claim() })).body as { id: string };
+    const { idempotencyKey: _key, ...draft } = claim();
+    expect((await call(app, 'PUT', `${base()}/${id}`, { token: dina, body: { ...draft, expectedVersion: 1 } })).status).toBe(200);
+    expect((await call(app, 'PUT', `${base()}/${id}`, { token: alice, body: { ...draft, expectedVersion: 2 } })).body.editedByIds).toHaveLength(2);
+    expect((await call(app, 'POST', `${base()}/${id}/submit`, { token: alice, body: { expectedVersion: 3 } })).body.status).toBe('SUBMITTED');
+    const waiting = async (who: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token: who })).body.items as Array<{ id: string }>).some((i) => i.id === id);
+    expect([await waiting(dina), await waiting(chief)]).toEqual([false, true]);
+    expect((await call(app, 'POST', `${base()}/${id}/approve`, { token: dina, body: { expectedVersion: 4 } })).body.code).toBe('sod_own_expense_claim');
+    expect((await call(app, 'POST', `${base()}/${id}/approve`, { token: chief, body: { expectedVersion: 4 } })).body.status).toBe('APPROVED');
+  });
 });

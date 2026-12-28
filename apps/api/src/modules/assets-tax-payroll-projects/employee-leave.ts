@@ -1,7 +1,7 @@
 /**
  * Employee leave (migration 20261224190000): days off recorded for an employee, ANNUAL, SICK,
  * UNPAID or OTHER, within one calendar year and inside their contract. Someone who neither
- * recorded nor last changed a request approves or refuses it. A year's annual leave balance is the
+ * recorded nor changed a request approves or refuses it. A year's annual leave balance is the
  * entitlement the company set for the employee (days a year, none assumed) less the annual leave
  * approved in that year. Nothing is posted and payroll is not changed.
  */
@@ -22,7 +22,7 @@ const LIVE = `('DRAFT', 'APPROVED')`;
 
 type Row = Partial<Record<
   'id' | 'employee_id' | 'employee_number' | 'first_name' | 'last_name' | 'name_ar' | 'employment_status' | 'leave_type' | 'start_date' | 'end_date'
-  | 'days' | 'note' | 'status' | 'created_by' | 'last_edited_by' | 'created_by_name' | 'created_at' | 'last_edited_by_name' | 'last_edited_at'
+  | 'days' | 'note' | 'status' | 'created_by' | 'last_edited_by' | 'edited_by_all' | 'created_by_name' | 'created_at' | 'last_edited_by_name' | 'last_edited_at'
   | 'decided_by_name' | 'decided_at' | 'decision_note' | 'annual_leave_days' | 'contract_start_date' | 'contract_end_date'
   | 'annual_approved' | 'annual_waiting' | 'sick' | 'unpaid' | 'maternity' | 'other', unknown>>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
@@ -149,7 +149,7 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
   }
 
   const lockLeave = async (q: Queryable, entityId: string, id: string, allowed: string[]) => {
-    const row = (await q.query('SELECT id, employee_id, status, created_by, last_edited_by FROM employee_leave WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [id, entityId])).rows[0];
+    const row = (await q.query('SELECT id, employee_id, status, created_by, last_edited_by, edited_by_all FROM employee_leave WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [id, entityId])).rows[0];
     if (!row) throw new Refusal(404, refusal('employee_leave_not_found', 'Leave request not found'));
     if (!allowed.includes(String(row.status))) {
       throw new Refusal(409, refusal('employee_leave_status', `This leave request is ${String(row.status).toLowerCase()}: it cannot change`, { status: String(row.status) }));
@@ -274,8 +274,8 @@ export async function employeeLeaveRoutes(fastify: FastifyInstance): Promise<voi
           await fastify.pg.transaction(async (client) => {
             const q = client as unknown as Queryable;
             const row = await lockLeave(q, entityId, leaveId, ['DRAFT']);
-            if (row.created_by === userId || row.last_edited_by === userId) {
-              throw new Refusal(403, refusal('sod_own_employee_leave', 'You recorded or last changed this leave request, so someone else must decide it'));
+            if (row.created_by === userId || row.last_edited_by === userId || (row.edited_by_all as string[]).includes(userId)) {
+              throw new Refusal(403, refusal('sod_own_employee_leave', 'You recorded or changed this leave request, so someone else must decide it'));
             }
             await q.query(`UPDATE employee_leave SET status = $2, decided_by = $3, decided_at = now(), decision_note = $4 WHERE id = $1`,
               [leaveId, step === 'approve' ? 'APPROVED' : 'REJECTED', userId, body.note || null]);

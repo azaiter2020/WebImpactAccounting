@@ -83,6 +83,7 @@ describe('budget form', () => {
     expect(mayApproveBudget(budget(), 'other')).toBe(true);
     expect(mayApproveBudget(budget(), 'prep')).toBe(false);
     expect(mayApproveBudget(budget({ lastEditedBy: 'other' }), 'other')).toBe(false);
+    expect(mayApproveBudget(budget({ lastEditedBy: 'prep', editedByIds: ['other', 'prep'] }), 'other')).toBe(false);
     expect(mayApproveBudget(budget({ status: 'APPROVED' }), 'other')).toBe(false);
     expect(mayApproveBudget(budget({ lineCount: 0 }), 'other')).toBe(false);
     expect(mayApproveBudget(budget(), null)).toBe(false);

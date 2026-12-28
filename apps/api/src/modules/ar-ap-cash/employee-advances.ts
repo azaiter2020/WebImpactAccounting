@@ -3,7 +3,7 @@
  * the company, settled later against their expense claims (expense-claims.ts, pay).
  *
  * An advance is prepared (employee, date, purpose, amount, the advances account: an asset), approved by
- * someone who neither prepared nor last changed it, then paid out of a cash or bank account in the
+ * someone who neither prepared nor changed it, then paid out of a cash or bank account in the
  * company's currency: a cash_transaction of type ADVANCE, DR the advances account (tagged with the
  * employee), CR cash. What claims have used of it is `settled`; what the employee handed back in cash
  * (migration 20261224140000: an ADVANCE_RETURN cash movement, DR cash, CR the advances account) is
@@ -134,7 +134,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
               d.advance_account_id, ac.code AS account_code, ac.name_en AS account_name, d.amount::text AS amount, d.settled_amount::text AS settled,
               d.returned_amount::text AS returned, d.instalment::text AS instalment, d.status, d.payment_transaction_id, t.transaction_number AS payment_number, t.transaction_date::text AS payment_date, t.journal_id AS payment_journal_id,
               ca.code AS cash_code, ca.name AS cash_name,
-              d.created_by, ${userName('cu')} AS created_name, d.created_at, d.last_edited_by, ${userName('lu')} AS edited_name,
+              d.created_by, ${userName('cu')} AS created_name, d.created_at, d.last_edited_by, d.edited_by_all, ${userName('lu')} AS edited_name,
               d.approved_by, ${userName('au')} AS approved_name, d.approved_at, d.cancelled_by, ${userName('xu')} AS cancelled_name, d.cancelled_at, d.version,
               (SELECT COALESCE(json_agg(json_build_object('id', c.id, 'number', c.claim_number, 'amount', x.amount::text) ORDER BY c.claim_number), '[]')
                FROM expense_claim_advance x JOIN expense_claim c ON c.id = x.claim_id WHERE x.advance_id = d.id) AS claims,
@@ -169,7 +169,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
       claims: r.claims as Array<{ id: string; number: string; amount: string }>,
       /** Cash handed back (cashAccount) or taken from pay (payrollRunId). */
       returns: r.returns as Array<{ id: string; number: string; date: string; amount: string; journalId: string | null; cashAccount: string | null; payrollRunId: string | null }>,
-      createdBy: person(r.created_by, r.created_name), createdAt: iso(r.created_at), lastEditedBy: person(r.last_edited_by, r.edited_name),
+      createdBy: person(r.created_by, r.created_name), createdAt: iso(r.created_at), lastEditedBy: person(r.last_edited_by, r.edited_name), editedByIds: r.edited_by_all,
       approvedBy: person(r.approved_by, r.approved_name), approvedAt: iso(r.approved_at),
       cancelledBy: person(r.cancelled_by, r.cancelled_name), cancelledAt: iso(r.cancelled_at), version: r.version,
     };
@@ -190,7 +190,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     if (query.open === 'true') where.push(`d.status = 'PAID'`);
     const rows = (await db.query(
       `SELECT d.id, d.advance_number, d.employee_id, e.first_name, e.last_name, d.advance_date::text AS advance_date, d.description,
-              d.amount::text AS amount, d.settled_amount::text AS settled, d.returned_amount::text AS returned, d.instalment::text AS instalment, d.status, d.created_by, d.last_edited_by
+              d.amount::text AS amount, d.settled_amount::text AS settled, d.returned_amount::text AS returned, d.instalment::text AS instalment, d.status, d.created_by, d.last_edited_by, d.edited_by_all
        FROM employee_advance d JOIN payroll_employee e ON e.id = d.employee_id
        WHERE ${where.join(' AND ')}
        ORDER BY d.advance_date DESC, d.advance_number DESC LIMIT 500`,
@@ -200,7 +200,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
       advances: rows.map((r) => ({
         id: r.id, number: r.advance_number, employeeId: r.employee_id, employeeName: `${r.first_name} ${r.last_name}`, advanceDate: r.advance_date,
         description: r.description, amount: r.amount, settled: r.settled, returned: r.returned, open: openOf(r), instalment: r.instalment ?? null, status: r.status,
-        createdBy: r.created_by, lastEditedBy: r.last_edited_by ?? null,
+        createdBy: r.created_by, lastEditedBy: r.last_edited_by ?? null, editedByIds: r.edited_by_all,
       })),
     };
   });
@@ -264,7 +264,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
     const found = await readOne(entityId, id);
     if (!found) return reply.code(404).send(notFound);
     if (found.status !== 'DRAFT') return reply.code(409).send(refusal('employee_advance_not_draft', 'Only an advance waiting for approval can be approved', { status: found.status }));
-    if (found.created_by === userId || found.last_edited_by === userId) {
+    if (found.created_by === userId || found.last_edited_by === userId || found.edited_by_all.includes(userId)) {
       return reply.code(403).send(refusal('sod_own_employee_advance', 'You prepared or changed this advance, so someone else must approve it'));
     }
     const saved = await db.query(

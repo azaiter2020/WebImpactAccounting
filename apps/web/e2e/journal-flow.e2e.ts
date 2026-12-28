@@ -60,7 +60,7 @@ function fakeApi() {
     totalDebitFunc: amount(String(j.lines.reduce((s, l) => s + Number(l.debitFunc), 0))),
     totalCreditFunc: amount(String(j.lines.reduce((s, l) => s + Number(l.creditFunc), 0))),
     createdAt: NOW.toISOString(), createdBy: j.createdBy, createdByEmail: people.preparer.email, submittedBy: j.submittedBy,
-    submittedAt: j.submittedBy ? NOW.toISOString() : null, lastEditedBy: null, version: j.version, fileCount: 0,
+    submittedAt: j.submittedBy ? NOW.toISOString() : null, lastEditedBy: null, editedByIds: [], version: j.version, fileCount: 0,
   });
   const detail = (j: Stored) => ({
     ...summary(j), periodId: '00000000-0000-4000-8000-000000000017', functionalCurrency: 'LBP',

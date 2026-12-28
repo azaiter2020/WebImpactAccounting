@@ -21,7 +21,7 @@ import { can, canOpen } from '../../../lib/access';
 import { advancePrintHref } from '../../../lib/advance-print';
 import { formatAmount, parseAmount } from '../../../lib/amounts';
 import {
-  ADVANCE_STATUSES, advanceActions, advanceForm, advanceFormProblem, advanceRequest, advanceStep, createAdvance, getAdvance, listAdvances,
+  ADVANCE_STATUSES, isOwnAdvance, advanceActions, advanceForm, advanceFormProblem, advanceRequest, advanceStep, createAdvance, getAdvance, listAdvances,
   newAdvanceForm, payAdvance, returnAdvance, updateAdvance,
   type Advance, type AdvanceForm, type AdvanceStatus, type AdvanceSummary,
 } from '../../../lib/employee-advances';
@@ -226,7 +226,7 @@ export default function EmployeeAdvancesPage() {
   }
 
   const actions = selected ? advanceActions(selected, may, userId) : [];
-  const involved = selected ? [selected.createdBy?.id, selected.lastEditedBy?.id].includes(userId ?? undefined) : false;
+  const involved = selected ? isOwnAdvance(selected, userId) : false;
 
   return (
     <div className="shell">

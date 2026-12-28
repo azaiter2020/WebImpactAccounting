@@ -7,7 +7,7 @@ import { amountString, formatAmount, isZeroAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import {
   BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, budgetByPeriodCsv, budgetComparisonCsv, loadBudgetByPeriod, yearOf, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, changePercentOk, createBudget, formLinesOf, loadBudgetProposal, switchLineToPeriods,
-  dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, mayApproveBudget, replaceBudgetLines,
+  dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, isOwnBudget, mayApproveBudget, replaceBudgetLines,
   type Budget, type BudgetByPeriod, type BudgetDetail, type BudgetForm, type BudgetStart, type BudgetVsActual, type PeriodCell, type PeriodMeasure,
 } from '../lib/budgets';
 import { budgetReportHref } from '../lib/budget-print';
@@ -160,7 +160,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
               <button className="button" type="button" disabled={busy} onClick={() => void approve(selected)}>{t('bud.approve')}</button>
             )}
           </div>
-          {canApprove && selected.status === 'DRAFT' && userId !== null && (selected.createdBy === userId || selected.lastEditedBy === userId) && (
+          {canApprove && selected.status === 'DRAFT' && isOwnBudget(selected, userId) && (
             <p className="muted">{t('bud.ownWork')}</p>
           )}
 

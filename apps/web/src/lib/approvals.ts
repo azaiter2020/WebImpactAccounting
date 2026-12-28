@@ -19,9 +19,9 @@ export type ReviewQueue = {
   mine: JournalSummary[];
 };
 
-/** Whether the user prepared, submitted or last edited the journal (then they can't approve it). */
+/** Whether the user prepared, submitted or edited the journal (then they can't approve it). */
 export function isOwnWork(journal: JournalSummary, userId: string | null): boolean {
-  return userId !== null && [journal.createdBy, journal.submittedBy, journal.lastEditedBy].includes(userId);
+  return userId !== null && [journal.createdBy, journal.submittedBy, journal.lastEditedBy, ...(journal.editedByIds ?? [])].includes(userId);
 }
 
 /**

@@ -376,8 +376,8 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
     if (invoice.created_by === request.user!.userId) {
       return reply.code(403).send(refusal('sod_own_invoice', 'Segregation of duties: you cannot approve an invoice you created'));
     }
-    if (invoice.last_edited_by === request.user!.userId) {
-      return reply.code(403).send(refusal('sod_edited_invoice', 'Segregation of duties: you cannot approve an invoice you last edited'));
+    if (invoice.last_edited_by === request.user!.userId || invoice.edited_by_all.includes(request.user!.userId)) {
+      return reply.code(403).send(refusal('sod_edited_invoice', 'Segregation of duties: you cannot approve an invoice you edited'));
     }
 
     return refusing(reply, async () => {

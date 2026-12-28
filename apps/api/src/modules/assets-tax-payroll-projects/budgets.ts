@@ -225,7 +225,7 @@ async function insertLines(db: Queryable, budgetId: string, lines: BudgetLineInp
 
 const HEADER = `SELECT b.id, b.name, b.version, b.status, b.fiscal_year, b.fiscal_calendar_id, fc.name AS fiscal_year_name,
                        fc.start_date::text AS start_date, fc.end_date::text AS end_date,
-                       b.created_by, b.created_at, b.last_edited_by, b.last_edited_at, b.approved_by, b.approved_at,
+                       b.created_by, b.created_at, b.last_edited_by, b.edited_by_all, b.last_edited_at, b.approved_by, b.approved_at,
                        (SELECT count(*)::int FROM budget_line l WHERE l.budget_id = b.id) AS line_count,
                        (SELECT COALESCE(SUM(l.amount), 0)::text FROM budget_line l JOIN account a ON a.id = l.account_id
                          WHERE l.budget_id = b.id AND a.account_type = 'REVENUE') AS revenue,
@@ -241,7 +241,7 @@ function header(row: any) {
     fiscalYearId: row.fiscal_calendar_id, fiscalYear: row.fiscal_year, fiscalYearName: row.fiscal_year_name,
     startDate: row.start_date, endDate: row.end_date, lineCount: row.line_count,
     revenue: money(row.revenue), expenses: money(row.expenses),
-    createdBy: row.created_by, createdAt: row.created_at, lastEditedBy: row.last_edited_by, lastEditedAt: row.last_edited_at,
+    createdBy: row.created_by, createdAt: row.created_at, lastEditedBy: row.last_edited_by, editedByIds: row.edited_by_all, lastEditedAt: row.last_edited_at,
     approvedBy: row.approved_by, approvedAt: row.approved_at,
   };
 }
@@ -512,14 +512,14 @@ export async function budgetRoutes(fastify: FastifyInstance) {
       return refusing(reply, async () => {
         await fastify.pg.transaction(async (client: Queryable) => {
           const budget = (await client.query(
-            'SELECT status, created_by, last_edited_by, (SELECT count(*)::int FROM budget_line WHERE budget_id = $1) AS lines FROM budget WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
+            'SELECT status, created_by, last_edited_by, edited_by_all, (SELECT count(*)::int FROM budget_line WHERE budget_id = $1) AS lines FROM budget WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
             [budgetId, entityId]
           )).rows[0];
           if (!budget) throw new Refusal(404, refusal('budget_not_found', 'Budget not found'));
           if (budget.status !== 'DRAFT') throw new Refusal(409, refusal('budget_already_approved', 'The budget is already approved'));
           if (budget.lines === 0) throw new Refusal(422, refusal('budget_empty', 'A budget with no lines is not approved'));
-          if (budget.created_by === userId || budget.last_edited_by === userId) {
-            throw new Refusal(403, refusal('sod_own_budget', 'You prepared or last edited this budget, so someone else must approve it'));
+          if (budget.created_by === userId || budget.last_edited_by === userId || budget.edited_by_all.includes(userId)) {
+            throw new Refusal(403, refusal('sod_own_budget', 'You prepared or edited this budget, so someone else must approve it'));
           }
           await client.query(
             `UPDATE budget SET status = 'APPROVED', approved_by = $2, approved_at = NOW(), updated_at = NOW() WHERE id = $1`, [budgetId, userId]

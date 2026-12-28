@@ -86,6 +86,8 @@ export type Invoice = {
   createdAt: string;
   /** Who last edited the draft (they can't post it either), and when. */
   lastEditedBy?: string | null;
+  /** Everyone who edited the draft: none of them can post it. */
+  editedByIds?: string[];
   lastEditedAt?: string | null;
   /** A customer invoice posted over the customer's credit limit: who allowed it and the figures then (company currency). */
   creditOverride?: { by: string; at: string; currency: string; limit: string; owed: string; invoice: string; after: string; over: string };
@@ -693,9 +695,10 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
   };
 }
 
-/** Whether this user may post the invoice: a draft they neither entered nor last edited (segregation of duties). */
+/** Whether this user may post the invoice: a draft they neither entered nor edited (segregation of duties). */
 export function canPostInvoice(invoice: Invoice, userId: string | null): boolean {
-  return invoice.status === 'DRAFT' && (userId === null || (invoice.createdBy !== userId && invoice.lastEditedBy !== userId));
+  return invoice.status === 'DRAFT' && (userId === null || (invoice.createdBy !== userId && invoice.lastEditedBy !== userId
+    && !invoice.editedByIds?.includes(userId)));
 }
 
 // ---------- Receipt / payment form ----------

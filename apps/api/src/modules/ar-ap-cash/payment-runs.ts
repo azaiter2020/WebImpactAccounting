@@ -67,7 +67,7 @@ const RunSchema = z.object({
   currency: z.string(), paymentMethod: z.string(), note: z.string().nullable(),
   status: z.enum(['DRAFT', 'RELEASED', 'CANCELLED']),
   total: z.string(), invoiceCount: z.number().int(), supplierCount: z.number().int(),
-  preparedBy: Person, updatedBy: Person.nullable(), releasedBy: Person.nullable(), cancelledBy: Person.nullable(),
+  preparedBy: Person, updatedBy: Person.nullable(), editedByIds: z.array(z.guid()), releasedBy: Person.nullable(), cancelledBy: Person.nullable(),
   createdAt: z.string(), releasedAt: z.string().nullable(), cancelledAt: z.string().nullable(),
   exchangeRate: z.string().nullable(), version: z.number().int(),
 });
@@ -150,7 +150,7 @@ interface RunRow {
   id: string; run_number: string; payment_day: string; due_day: string | null; cash_account_id: string; cash_code: string; cash_name: string;
   currency: string; payment_method: string; note: string | null; status: 'DRAFT' | 'RELEASED' | 'CANCELLED';
   total: string; invoice_count: number; supplier_count: number; rate: string | null; version: number;
-  created_by: string; prepared_name: string; updated_by: string | null; updated_name: string | null;
+  created_by: string; prepared_name: string; updated_by: string | null; edited_by_all: string[]; updated_name: string | null;
   released_by: string | null; released_name: string | null; cancelled_by: string | null; cancelled_name: string | null;
   created_at: Stamp; released_at: Stamp; cancelled_at: Stamp;
 }
@@ -194,7 +194,7 @@ function toRun(row: RunRow) {
     cashAccount: { id: row.cash_account_id, code: row.cash_code, name: row.cash_name },
     currency: String(row.currency).trim(), paymentMethod: row.payment_method, note: row.note ?? null,
     status: row.status, total: Money.toString(row.total), invoiceCount: row.invoice_count, supplierCount: row.supplier_count,
-    preparedBy: person(row.created_by, row.prepared_name)!, updatedBy: person(row.updated_by, row.updated_name),
+    preparedBy: person(row.created_by, row.prepared_name)!, updatedBy: person(row.updated_by, row.updated_name), editedByIds: row.edited_by_all,
     releasedBy: person(row.released_by, row.released_name), cancelledBy: person(row.cancelled_by, row.cancelled_name),
     createdAt: stamp(row.created_at)!, releasedAt: stamp(row.released_at), cancelledAt: stamp(row.cancelled_at),
     exchangeRate: row.rate ?? null, version: row.version,
@@ -516,7 +516,7 @@ export async function paymentRunRoutes(app: FastifyInstance) {
         if (run.version !== body.expectedVersion) throw new Refusal(409, CHANGED(body.expectedVersion, run.version));
         if (run.status !== 'DRAFT') throw new Refusal(409, NOT_DRAFT(run.status));
         if (run.created_by === userId) throw new Refusal(403, refusal('sod_own_payment_run', 'Segregation of duties: you cannot release a payment run you prepared'));
-        if (run.updated_by === userId) throw new Refusal(403, refusal('sod_edited_payment_run', 'Segregation of duties: you cannot release a payment run you last changed'));
+        if (run.updated_by === userId || run.edited_by_all.includes(userId)) throw new Refusal(403, refusal('sod_edited_payment_run', 'Segregation of duties: you cannot release a payment run you changed'));
         const currency = String(run.currency).trim();
         const cashAccount = await settlementCashAccount(fastify, entityId, run.cash_account_id, currency);
         const lines = (await fastify.pg.query(

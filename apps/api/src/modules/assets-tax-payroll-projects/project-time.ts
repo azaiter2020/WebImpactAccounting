@@ -1,6 +1,6 @@
 /**
  * Project hours (migration 20261225110000): hours an employee worked on a project, and one of its tasks,
- * on a day. Someone who neither recorded nor last changed an entry approves it (several at once, all or
+ * on a day. Someone who neither recorded nor changed an entry approves it (several at once, all or
  * none) or refuses it with a reason. An employee's entries on a day, waiting or approved, never pass 24
  * hours. Nothing is posted and no labour rate is assumed: hours are counted, not costed.
  */
@@ -20,7 +20,7 @@ const MAX_ROWS = 2000;
 
 type Row = Partial<Record<
   'id' | 'project_id' | 'project_code' | 'project_name' | 'task_id' | 'task_code' | 'task_name' | 'employee_id' | 'employee_number' | 'first_name'
-  | 'last_name' | 'name_ar' | 'work_date' | 'hours' | 'note' | 'status' | 'created_by_name' | 'created_at' | 'last_edited_by' | 'decided_by_name'
+  | 'last_name' | 'name_ar' | 'work_date' | 'hours' | 'note' | 'status' | 'created_by_name' | 'created_at' | 'last_edited_by' | 'edited_by_all' | 'decided_by_name'
   | 'decided_at' | 'decision_note' | 'approved' | 'waiting' | 'code' | 'start' | 'end' | 'h' | 'created_by', unknown>>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
 
@@ -58,7 +58,7 @@ const userName = (alias: string) =>
 
 const SELECT = `SELECT t.id, t.project_id, p.code AS project_code, p.name AS project_name, t.task_id, k.code AS task_code, k.name AS task_name,
     t.employee_id, e.employee_number, e.first_name, e.last_name, e.name_ar, t.work_date::text AS work_date, t.hours::text AS hours, t.note, t.status,
-    ${userName('cu')} AS created_by_name, t.created_by, t.created_at, t.last_edited_by, ${userName('du')} AS decided_by_name, t.decided_at, t.decision_note
+    ${userName('cu')} AS created_by_name, t.created_by, t.created_at, t.last_edited_by, t.edited_by_all, ${userName('du')} AS decided_by_name, t.decided_at, t.decision_note
   FROM project_time t
   JOIN project p ON p.id = t.project_id
   LEFT JOIN project_task k ON k.id = t.task_id
@@ -76,7 +76,7 @@ const shape = (r: Row) => ({
   employee: person(r),
   workDate: r.work_date as string, hours: r.hours as string, note: (r.note as string | null) ?? null, status: r.status as string,
   createdBy: (r.created_by_name as string | null) ?? null, createdById: r.created_by as string,
-  edited: r.last_edited_by !== null && r.last_edited_by !== undefined, lastEditedById: (r.last_edited_by as string | null) ?? null,
+  edited: r.last_edited_by !== null && r.last_edited_by !== undefined, lastEditedById: (r.last_edited_by as string | null) ?? null, editedByIds: r.edited_by_all as string[],
   decidedBy: (r.decided_by_name as string | null) ?? null, decisionNote: (r.decision_note as string | null) ?? null,
 });
 
@@ -259,14 +259,14 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
         await fastify.pg.transaction(async (client) => {
           const q = client as unknown as Queryable;
           const rows = (await q.query(
-            `SELECT t.id, t.status, t.created_by, t.last_edited_by, t.work_date::text AS work_date, e.employee_number
+            `SELECT t.id, t.status, t.created_by, t.last_edited_by, t.edited_by_all, t.work_date::text AS work_date, e.employee_number
              FROM project_time t JOIN payroll_employee e ON e.id = t.employee_id
              WHERE t.id = ANY($1::uuid[]) AND t.legal_entity_id = $2 ORDER BY t.id FOR UPDATE OF t`, [unique, entityId]
           )).rows;
           if (rows.length !== unique.length) throw new Refusal(404, refusal('project_time_not_found', 'Hours not found'));
           const decided = rows.find((r) => r.status !== 'DRAFT');
           if (decided) throw new Refusal(409, refusal('project_time_status', 'These hours have been decided already', { status: String(decided.status) }));
-          const own = rows.find((r) => r.created_by === userId || r.last_edited_by === userId);
+          const own = rows.find((r) => r.created_by === userId || r.last_edited_by === userId || (r.edited_by_all as string[]).includes(userId));
           if (own) {
             throw new Refusal(403, refusal('sod_own_project_time', 'You recorded or changed these hours, so someone else approves them',
               { employee: String(own.employee_number), date: String(own.work_date) }));
@@ -288,8 +288,8 @@ export async function projectTimeRoutes(fastify: FastifyInstance): Promise<void>
         await fastify.pg.transaction(async (client) => {
           const q = client as unknown as Queryable;
           await draft(q, entityId, entryId);
-          const row = (await q.query('SELECT created_by, last_edited_by FROM project_time WHERE id = $1', [entryId])).rows[0]!;
-          if (row.created_by === userId || row.last_edited_by === userId) {
+          const row = (await q.query('SELECT created_by, last_edited_by, edited_by_all FROM project_time WHERE id = $1', [entryId])).rows[0]!;
+          if (row.created_by === userId || row.last_edited_by === userId || (row.edited_by_all as string[]).includes(userId)) {
             throw new Refusal(403, refusal('sod_own_project_time', 'You recorded or changed these hours, so someone else decides them'));
           }
           await q.query(`UPDATE project_time SET status = 'REJECTED', decided_by = $2, decided_at = now(), decision_note = $3 WHERE id = $1`, [entryId, userId, note]);

@@ -21,7 +21,7 @@ const headerShape = {
   id, name: z.string(), version: z.string(), status: z.string(),
   fiscalYearId: id.nullable(), fiscalYear: z.number().int(), fiscalYearName: text, startDate: text, endDate: text,
   lineCount: z.number().int(), revenue: amount, expenses: amount,
-  createdBy: id, createdAt: z.string(), lastEditedBy: id.nullable(), lastEditedAt: text, approvedBy: id.nullable(), approvedAt: text,
+  createdBy: id, createdAt: z.string(), lastEditedBy: id.nullable(), editedByIds: z.array(id), lastEditedAt: text, approvedBy: id.nullable(), approvedAt: text,
 };
 
 export const BudgetListOut = z.object({ budgets: z.array(z.object(headerShape).loose()) });

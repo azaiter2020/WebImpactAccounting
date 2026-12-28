@@ -16,7 +16,7 @@ import { AssetRefused, VerificationListOut, VerificationOut } from './asset-sche
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 /** A row as read: the columns these queries select, each typed where it is used. */
-type Row = Partial<Record<'id' | 'verification_number' | 'verification_date' | 'status' | 'note' | 'branch_id' | 'branch_name' | 'branch_name_ar' | 'created_by' | 'counted_by' | 'created_at' | 'counted_at' | 'completed_at' | 'created_by_name' | 'counted_by_name' | 'completed_by_name' | 'assets' | 'checked' | 'problems' | 'line_number' | 'asset_id' | 'asset_number' | 'name' | 'asset_status' | 'book_value' | 'result' | 'employee_number' | 'custodian_name' | 'is_active' | 'custodian_id' | 'n', unknown>>;
+type Row = Partial<Record<'id' | 'verification_number' | 'verification_date' | 'status' | 'note' | 'branch_id' | 'branch_name' | 'branch_name_ar' | 'created_by' | 'counted_by' | 'edited_by_all' | 'created_at' | 'counted_at' | 'completed_at' | 'created_by_name' | 'counted_by_name' | 'completed_by_name' | 'assets' | 'checked' | 'problems' | 'line_number' | 'asset_id' | 'asset_number' | 'name' | 'asset_status' | 'book_value' | 'result' | 'employee_number' | 'custodian_name' | 'is_active' | 'custodian_id' | 'n', unknown>>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
 
 export const VERIFY_MANAGE = 'assets.verification.manage';
@@ -93,7 +93,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
   };
 
   const draftSheet = async (q: Queryable, entityId: string, id: string) => {
-    const sheet = (await q.query('SELECT id, status, verification_number, created_by, counted_by FROM asset_verification WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [id, entityId])).rows[0];
+    const sheet = (await q.query('SELECT id, status, verification_number, created_by, counted_by, edited_by_all FROM asset_verification WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [id, entityId])).rows[0];
     if (!sheet) throw new Refusal(404, refusal('asset_verification_not_found', 'Asset count not found'));
     if (sheet.status !== 'DRAFT') {
       throw new Refusal(409, refusal('asset_verification_not_draft', `Asset count ${sheet.verification_number} is ${String(sheet.status).toLowerCase()}: it cannot change`,
@@ -226,7 +226,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
         await fastify.pg.transaction(async (client) => {
           const q = client as unknown as Queryable;
           const sheet = await draftSheet(q, entityId, verificationId);
-          if (sheet.created_by === userId || sheet.counted_by === userId) {
+          if (sheet.created_by === userId || sheet.counted_by === userId || (sheet.edited_by_all as string[]).includes(userId)) {
             throw new Refusal(403, refusal('sod_own_asset_verification', 'You made or filled in this asset count, so someone else must complete it'));
           }
           const open = (await q.query(

@@ -14,7 +14,7 @@ type Person = { id: string; name: string | null } | null;
 
 export type ClaimSummary = {
   id: string; number: string; employeeId: string; employeeName: string; claimDate: string; description: string; total: string; status: ClaimStatus;
-  createdBy: string; lastEditedBy: string | null; submittedBy: string | null;
+  createdBy: string; lastEditedBy: string | null; editedByIds?: string[]; submittedBy: string | null;
   /** Receipts attached (older replies leave it out). */
   files?: number;
 };
@@ -28,7 +28,7 @@ export type Claim = {
   payment: { id: string; number: string; date: string; journalId: string | null; cashAccount: string } | null;
   /** How it was settled (older replies leave these out): the date, its journal, and the advances set against it. */
   paidDate?: string | null; settlementJournalId?: string | null; advanceApplied?: string; advances?: Array<{ id: string; number: string; amount: string }>;
-  createdBy: Person; createdAt: string; lastEditedBy: Person; submittedBy: Person; submittedAt: string | null;
+  createdBy: Person; createdAt: string; lastEditedBy: Person; editedByIds?: string[]; submittedBy: Person; submittedAt: string | null;
   approvedBy: Person; approvedAt: string | null; rejectedBy: Person; rejectedAt: string | null; rejectionReason: string | null;
   cancelledBy: Person; cancelledAt: string | null; version: number; lines: ClaimLine[];
   files?: number;
@@ -103,13 +103,17 @@ export const claimRequest = (form: ClaimForm): ClaimRequest => ({
 
 export type ClaimAction = 'edit' | 'submit' | 'approve' | 'reject' | 'cancel' | 'pay';
 
+/** Whether this person prepared, changed or submitted the claim, so someone else decides it. */
+export function isOwnClaim(c: Pick<Claim, 'createdBy' | 'lastEditedBy' | 'submittedBy' | 'editedByIds'>, userId: string | null): boolean {
+  return userId === null || [c.createdBy?.id, c.lastEditedBy?.id, c.submittedBy?.id, ...(c.editedByIds ?? [])].includes(userId);
+}
+
 /** What the person may do with the claim now; approving and sending back are for someone who neither prepared, changed nor submitted it. */
-export function claimActions(c: Pick<Claim, 'status' | 'createdBy' | 'lastEditedBy' | 'submittedBy'>, may: { create: boolean; approve: boolean; pay: boolean }, userId: string | null): ClaimAction[] {
+export function claimActions(c: Pick<Claim, 'status' | 'createdBy' | 'lastEditedBy' | 'submittedBy' | 'editedByIds'>, may: { create: boolean; approve: boolean; pay: boolean }, userId: string | null): ClaimAction[] {
   const actions: ClaimAction[] = [];
   const open = c.status === 'DRAFT' || c.status === 'REJECTED';
   if (open && may.create) actions.push('edit', 'submit');
-  const involved = [c.createdBy?.id, c.lastEditedBy?.id, c.submittedBy?.id].includes(userId ?? undefined);
-  if (c.status === 'SUBMITTED' && may.approve && !involved) actions.push('approve', 'reject');
+  if (c.status === 'SUBMITTED' && may.approve && !isOwnClaim(c, userId)) actions.push('approve', 'reject');
   if (c.status === 'APPROVED' && may.pay) actions.push('pay');
   if (open && may.create) actions.push('cancel');
   return actions;

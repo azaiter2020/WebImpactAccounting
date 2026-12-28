@@ -33,7 +33,7 @@ export const RunOut = z.object({
   gross_total: money, deduction_total: money, net_total: money, employer_cost_total: money, advance_recovery_total: money, net_to_pay: money,
   journal_id: id.nullable(), journal_number: z.string().nullable(), paid_date: z.string().nullable(),
   payment_journal_id: id.nullable(), payment_journal_number: z.string().nullable(),
-  created_by: id, submitted_by: id.nullable(), submitted_at: z.string().nullable(), approved_by: id.nullable(), approved_at: z.string().nullable(),
+  created_by: id, edited_by_all: z.array(id), submitted_by: id.nullable(), submitted_at: z.string().nullable(), approved_by: id.nullable(), approved_at: z.string().nullable(),
   returned_reason: z.string().nullable(),
   created_by_name: z.string().nullable(), submitted_by_name: z.string().nullable(), approved_by_name: z.string().nullable(),
   employee_count: z.number().int(),

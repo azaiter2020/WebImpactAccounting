@@ -40,6 +40,7 @@ describe('what may be done with an advance', () => {
     expect(advanceActions(advance('DRAFT'), all, 'alice')).toEqual(['edit', 'cancel']);
     expect(advanceActions(advance('DRAFT'), all, 'bob')).toEqual(['edit', 'approve', 'cancel']);
     expect(advanceActions({ ...advance('DRAFT'), lastEditedBy: person('bob') }, all, 'bob')).toEqual(['edit', 'cancel']);
+    expect(advanceActions({ ...advance('DRAFT'), editedByIds: ['bob', 'alice'] }, all, 'bob')).toEqual(['edit', 'cancel']);
     expect(advanceActions(advance('APPROVED'), all, 'alice')).toEqual(['pay', 'cancel']);
     expect(advanceActions(advance('PAID'), all, 'bob')).toEqual(['return']);
     expect(advanceActions(advance('PAID'), { ...all, pay: false }, 'bob')).toEqual([]);

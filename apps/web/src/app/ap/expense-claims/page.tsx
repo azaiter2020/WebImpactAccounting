@@ -22,7 +22,7 @@ import { amountString, formatAmount } from '../../../lib/amounts';
 import { claimPrintHref } from '../../../lib/claim-print';
 import { listAdvances } from '../../../lib/employee-advances';
 import {
-  CLAIM_STATUSES, claimActions, claimRangeFromAddress, type ClaimRange, claimChoices, claimForm, claimFormProblem, claimRequest, claimStep, createClaim, formTotal, getClaim, listClaims,
+  CLAIM_STATUSES, isOwnClaim, claimActions, claimRangeFromAddress, type ClaimRange, claimChoices, claimForm, claimFormProblem, claimRequest, claimStep, createClaim, formTotal, getClaim, listClaims,
   cashLeft, newClaimForm, newLine, payClaim, payFormProblem, payRequest, suggestAdvances, updateClaim,
   type Claim, type ClaimChoices, type ClaimForm, type ClaimStatus, type ClaimSummary, type LineForm, type PayForm,
 } from '../../../lib/expense-claims';
@@ -229,7 +229,7 @@ export default function ExpenseClaimsPage() {
   }
 
   const actions = selected ? claimActions(selected, may, userId) : [];
-  const involved = selected ? [selected.createdBy?.id, selected.lastEditedBy?.id, selected.submittedBy?.id].includes(userId ?? undefined) : false;
+  const involved = selected ? isOwnClaim(selected, userId) : false;
 
   return (
     <div className="shell">

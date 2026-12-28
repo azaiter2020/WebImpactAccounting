@@ -1,6 +1,6 @@
 /**
  * Project hours (API: project-time): hours an employee worked on a project, and one of its tasks, on a
- * day. Someone who neither recorded nor last changed an entry approves it (several at once) or refuses it
+ * day. Someone who neither recorded nor changed an entry approves it (several at once) or refuses it
  * with a reason. Hours are counted, not costed: no labour rate is assumed and nothing is posted.
  */
 import { readApiError } from './api-error';
@@ -12,7 +12,7 @@ export type TimePerson = { id: string; number: string; name: string; nameAr: str
 export type TimeStatus = 'DRAFT' | 'APPROVED' | 'REJECTED';
 export type TimeEntry = {
   id: string; project: Ref; task: Ref | null; employee: TimePerson; workDate: string; hours: string; note: string | null; status: TimeStatus;
-  createdBy: string | null; createdById: string; edited: boolean; lastEditedById: string | null; decidedBy: string | null; decisionNote: string | null;
+  createdBy: string | null; createdById: string; edited: boolean; lastEditedById: string | null; editedByIds?: string[]; decidedBy: string | null; decisionNote: string | null;
 };
 export type TimeSummaryRow = { project: Ref; task: Ref | null; employee: TimePerson; approved: string; waiting: string };
 export type Worker = TimePerson & { start: string; end: string | null };
@@ -39,9 +39,10 @@ export const timeRequest = (f: TimeForm) => ({
   projectId: f.projectId, taskId: f.taskId || null, employeeId: f.employeeId, workDate: f.workDate, hours: f.hours.trim(), note: f.note.trim() || null,
 });
 
-/** Entries the user may approve: waiting, and neither recorded nor last changed by them. */
-export const approvable = (e: Pick<TimeEntry, 'status' | 'createdById' | 'lastEditedById'>, userId: string | null) =>
-  e.status === 'DRAFT' && userId !== null && e.createdById !== userId && e.lastEditedById !== userId;
+/** Entries the user may approve: waiting, and neither recorded nor changed by them. */
+export const approvable = (e: Pick<TimeEntry, 'status' | 'createdById' | 'lastEditedById' | 'editedByIds'>, userId: string | null) =>
+  e.status === 'DRAFT' && userId !== null && e.createdById !== userId && e.lastEditedById !== userId
+  && !e.editedByIds?.includes(userId);
 
 /** Hours as written for people: up to two decimals, no trailing zeros. */
 export const hoursText = (v: string | number) => String(Math.round(Number(v) * 100) / 100);

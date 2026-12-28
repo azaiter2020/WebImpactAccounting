@@ -21,6 +21,7 @@ describe('project hours', () => {
     expect(approvable(e, 'u2')).toBe(true);
     expect(approvable(e, 'u1')).toBe(false);
     expect(approvable({ ...e, lastEditedById: 'u2' }, 'u2')).toBe(false);
+    expect(approvable({ ...e, lastEditedById: 'u1', editedByIds: ['u2', 'u1'] }, 'u2')).toBe(false);
     expect(approvable({ ...e, status: 'APPROVED' }, 'u2')).toBe(false);
     expect(approvable(e, null)).toBe(false);
   });

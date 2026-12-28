@@ -19,7 +19,7 @@ export type PaymentRun = {
   cashAccount: { id: string; code: string; name: string };
   currency: string; paymentMethod: string; note: string | null; status: RunStatus;
   total: string; invoiceCount: number; supplierCount: number;
-  preparedBy: Person; updatedBy: Person | null; releasedBy: Person | null; cancelledBy: Person | null;
+  preparedBy: Person; updatedBy: Person | null; editedByIds?: string[]; releasedBy: Person | null; cancelledBy: Person | null;
   createdAt: string; releasedAt: string | null; cancelledAt: string | null;
   exchangeRate: string | null; version: number;
 };
@@ -248,7 +248,7 @@ export type RunAction = 'release' | 'change' | 'cancel';
 
 /**
  * What the signed-in user may do with a run, and why release is held back when it is
- * (the preparer or last editor never releases; the API refuses it too).
+ * (the preparer or an editor never releases; the API refuses it too).
  */
 export function runActions(
   run: PaymentRun & { payees?: Payee[] }, userId: string | null, mayPrepare: boolean, mayRelease: boolean,
@@ -260,7 +260,7 @@ export function runActions(
   const ownBank = userId ? run.payees?.find((p) => p.bankChangedBy?.id === userId) : undefined;
   if (mayRelease) {
     if (userId && run.preparedBy.id === userId) releaseBlocked = 'own';
-    else if (userId && run.updatedBy?.id === userId) releaseBlocked = 'edited';
+    else if (userId && (run.updatedBy?.id === userId || run.editedByIds?.includes(userId))) releaseBlocked = 'edited';
     else if (ownBank) releaseBlocked = 'bank';
     else actions.push('release');
   }

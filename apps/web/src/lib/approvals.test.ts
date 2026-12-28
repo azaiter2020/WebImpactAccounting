@@ -14,7 +14,7 @@ describe('reviewQueue', () => {
   it("puts others' submitted journals to approve, approved ones to post, and the user's own aside, oldest first", () => {
     const q = reviewQueue(
       [journal('J3', 'SUBMITTED', { submittedAt: '2026-12-09T12:00:00Z' }), journal('J1', 'SUBMITTED', { submittedAt: '2026-12-08T09:00:00Z' }),
-        journal('J2', 'SUBMITTED', { createdBy: 'me' }), journal('J4', 'SUBMITTED', { lastEditedBy: 'me' })],
+        journal('J2', 'SUBMITTED', { createdBy: 'me' }), journal('J4', 'SUBMITTED', { lastEditedBy: 'prep', editedByIds: ['me', 'prep'] })],
       [journal('J5', 'APPROVED'), journal('J6', 'POSTED')],
       reviewer, 'me',
     );

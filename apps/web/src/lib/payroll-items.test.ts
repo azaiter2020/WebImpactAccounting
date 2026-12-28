@@ -82,10 +82,11 @@ describe('pay item form', () => {
 
 describe('payroll run', () => {
   const run = { status: 'SUBMITTED', created_by: 'a', submitted_by: 'b', paid_date: null, journal_id: null, net_total: '10.0000' };
-  it('lets no one approve a run they prepared or submitted', () => {
+  it('lets no one approve a run they prepared, changed or submitted', () => {
     expect(runActions(run, 'c', { run: true, approve: true, pay: true })).toMatchObject({ approve: true, approveOwn: false, sendBack: true, edit: false });
     expect(runActions(run, 'a', { run: true, approve: true, pay: true })).toMatchObject({ approve: false, approveOwn: true });
     expect(runActions(run, 'b', { run: true, approve: true, pay: true })).toMatchObject({ approve: false, approveOwn: true });
+    expect(runActions({ ...run, edited_by_all: ['d', 'a'] }, 'd', { run: true, approve: true, pay: true })).toMatchObject({ approve: false, approveOwn: true });
     expect(runActions({ ...run, status: 'DRAFT' }, 'a', { run: true, approve: false, pay: false })).toMatchObject({ edit: true, submit: true, remove: true, approve: false });
     expect(runActions({ ...run, status: 'POSTED', journal_id: 'j' }, 'a', { run: false, approve: false, pay: true }).pay).toBe(true);
     expect(runActions({ ...run, status: 'POSTED', journal_id: 'j', paid_date: '2026-12-28' }, 'a', { run: false, approve: false, pay: true }).pay).toBe(false);

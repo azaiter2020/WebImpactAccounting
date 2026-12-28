@@ -16,7 +16,7 @@ const invoice = {
   id, invoiceNumber: z.string(), partyId: id, partyName: z.string(), supplierReference: text, invoiceDate: z.string(), dueDate: z.string(),
   currency: z.string(), subtotal: money.nullable(), taxAmount: money.nullable(), total: money.nullable(), paid: money.nullable(),
   open: money.nullable(), status: z.string(), exchangeRate: money.nullable(), exchangeRateId: id.nullable(), totalFunc: money.nullable(), journalId: id.nullable(), taxAccountId: id.nullable(),
-  createdBy: id, createdAt: z.string(), lastEditedBy: id.nullable(), lastEditedAt: text, fileCount: z.number().int(),
+  createdBy: id, createdAt: z.string(), lastEditedBy: id.nullable(), editedByIds: z.array(id), lastEditedAt: text, fileCount: z.number().int(),
 };
 export const InvoiceListOut = z.object({ invoices: z.array(z.object(invoice).loose()), nextCursor: id.nullable() });
 export const InvoiceDetailOut = z.object({

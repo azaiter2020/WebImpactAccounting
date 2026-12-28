@@ -15,6 +15,7 @@
  "payment_journal_id": null,
  "payment_journal_number": null,
  "created_by": "00000000-0000-4000-8000-000000000001",
+ "edited_by_all": [],
  "submitted_by": "00000000-0000-4000-8000-000000000001",
  "submitted_at": "2026-11-28T08:00:00.000Z",
  "approved_by": "00000000-0000-4000-8000-000000000003",

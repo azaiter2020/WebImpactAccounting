@@ -283,4 +283,17 @@ describe.skipIf(!integrationEnabled)('employee advances', () => {
     expect(settled.status, JSON.stringify(settled.body)).toBe(201);
     expect(settled.body.payment.number).toBe('EP-003');
   });
+
+  it('is not approved by anyone who changed it, even when someone else saved it last', async () => {
+    const dina = (await login(app, (await data.user('ea-dina', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const { idempotencyKey, ...draft } = advance({ description: 'Shared draft' });
+    const { id } = (await call(app, 'POST', path('employee-advances'), { token: alice, body: { ...draft, idempotencyKey } })).body as { id: string };
+    expect((await call(app, 'PUT', path(`employee-advances/${id}`), { token: dina, body: { ...draft, expectedVersion: 1 } })).status).toBe(200);
+    expect((await call(app, 'PUT', path(`employee-advances/${id}`), { token: alice, body: { ...draft, expectedVersion: 2 } })).body.editedByIds).toHaveLength(2);
+    const waiting = async (token: string) => ((await call(app, 'GET', path('approvals/waiting'), { token })).body.items as Array<{ id: string }>).some((i) => i.id === id);
+    expect([await waiting(dina), await waiting(bob)]).toEqual([false, true]);
+    expect((await call(app, 'POST', path(`employee-advances/${id}/approve`), { token: dina, body: { expectedVersion: 3 } })).body.code).toBe('sod_own_employee_advance');
+    expect((await call(app, 'POST', path(`employee-advances/${id}/approve`), { token: bob, body: { expectedVersion: 3 } })).body.status).toBe('APPROVED');
+    expect((await call(app, 'POST', path(`employee-advances/${id}/cancel`), { token: alice, body: { expectedVersion: 4 } })).body.status).toBe('CANCELLED');
+  });
 });

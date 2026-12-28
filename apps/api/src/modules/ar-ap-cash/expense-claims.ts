@@ -4,7 +4,7 @@
  *
  * A claim lists the expenses (date, expense account, description, amount, optionally a project) in
  * the company's currency, and the claims payable account the company owes them on. It is prepared,
- * submitted, then approved by someone who neither prepared, last changed nor submitted it. Approving
+ * submitted, then approved by someone who neither prepared, changed nor submitted it. Approving
  * posts it, dated the claim's date: DR each expense (with its project), CR claims payable, tagged with
  * the employee. Sent back with a reason, it can be changed and submitted again; a draft or sent-back
  * claim can be cancelled.
@@ -158,7 +158,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
               c.payable_account_id, pa.code AS payable_code, pa.name_en AS payable_name, c.total::text AS total, c.status, c.journal_id, j.journal_number,
               c.payment_transaction_id, t.transaction_number AS payment_number, t.transaction_date::text AS payment_date, t.journal_id AS payment_journal_id,
               ca.code AS cash_code, ca.name AS cash_name, c.paid_date::text AS paid_date, c.settlement_journal_id, c.advance_applied::text AS advance_applied,
-              c.created_by, ${userName('cu')} AS created_name, c.created_at, c.last_edited_by, ${userName('lu')} AS edited_name,
+              c.created_by, ${userName('cu')} AS created_name, c.created_at, c.last_edited_by, c.edited_by_all, ${userName('lu')} AS edited_name,
               c.submitted_by, ${userName('su')} AS submitted_name, c.submitted_at, c.approved_by, ${userName('au')} AS approved_name, c.approved_at,
               c.rejected_by, ${userName('ru')} AS rejected_name, c.rejected_at, c.rejection_reason,
               c.cancelled_by, ${userName('xu')} AS cancelled_name, c.cancelled_at, c.version,
@@ -200,7 +200,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
         : null,
       paidDate: r.paid_date ?? null, settlementJournalId: r.settlement_journal_id ?? null, advanceApplied: r.advance_applied,
       advances: advances.map((a) => ({ id: a.id, number: a.advance_number, amount: a.amount })),
-      createdBy: person(r.created_by, r.created_name), createdAt: iso(r.created_at), lastEditedBy: person(r.last_edited_by, r.edited_name),
+      createdBy: person(r.created_by, r.created_name), createdAt: iso(r.created_at), lastEditedBy: person(r.last_edited_by, r.edited_name), editedByIds: r.edited_by_all,
       submittedBy: person(r.submitted_by, r.submitted_name), submittedAt: iso(r.submitted_at),
       approvedBy: person(r.approved_by, r.approved_name), approvedAt: iso(r.approved_at),
       rejectedBy: person(r.rejected_by, r.rejected_name), rejectedAt: iso(r.rejected_at), rejectionReason: r.rejection_reason ?? null,
@@ -235,7 +235,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     }
     const rows = (await db.query(
       `SELECT c.id, c.claim_number, c.employee_id, e.first_name, e.last_name, c.claim_date::text AS claim_date, c.description,
-              c.total::text AS total, c.status, c.created_by, c.last_edited_by, c.submitted_by,
+              c.total::text AS total, c.status, c.created_by, c.last_edited_by, c.edited_by_all, c.submitted_by,
               (SELECT count(*)::int FROM attachment f WHERE f.owner_type = 'expense_claim' AND f.owner_id = c.id) AS files
        FROM expense_claim c JOIN payroll_employee e ON e.id = c.employee_id
        WHERE ${where.join(' AND ')}
@@ -246,7 +246,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       claims: rows.map((r) => ({
         id: r.id, number: r.claim_number, employeeId: r.employee_id, employeeName: `${r.first_name} ${r.last_name}`,
         claimDate: r.claim_date, description: r.description, total: r.total, status: r.status,
-        createdBy: r.created_by, lastEditedBy: r.last_edited_by ?? null, submittedBy: r.submitted_by ?? null, files: r.files,
+        createdBy: r.created_by, lastEditedBy: r.last_edited_by ?? null, editedByIds: r.edited_by_all, submittedBy: r.submitted_by ?? null, files: r.files,
       })),
     };
   });
@@ -389,7 +389,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
     if (r.status !== 'SUBMITTED') {
       return reply.code(409).send(refusal('expense_claim_not_submitted', 'Only a submitted claim can be approved or sent back', { status: r.status }));
     }
-    if ([r.created_by, r.last_edited_by, r.submitted_by].includes(userId)) {
+    if ([r.created_by, r.last_edited_by, r.submitted_by, ...r.edited_by_all].includes(userId)) {
       return reply.code(403).send(refusal('sod_own_expense_claim', 'You prepared, changed or submitted this claim, so someone else must approve it'));
     }
     try {

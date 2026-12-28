@@ -115,7 +115,7 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
     expect((await call(app, 'PUT', path(`ar-invoices/${id}`), { token: bob, body: arBody({ invoiceNumber: 'INV-BOB' }) })).status).toBe(200);
     const byEditor = await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: bob });
     expect(byEditor.status).toBe(403);
-    expect(byEditor.body.error).toBe('Segregation of duties: you cannot approve an invoice you last edited');
+    expect(byEditor.body.error).toBe('Segregation of duties: you cannot approve an invoice you edited');
     expect((await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: alice })).status).toBe(403);
     const posted = await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: carol });
     expect(posted.status).toBe(200);
@@ -128,6 +128,27 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
     expect((await call(app, 'DELETE', path(`ar-invoices/${id}`), { token: alice })).status).toBe(409);
   });
 
+  it('keeps every editor from posting, not only the last', async () => {
+    const id = await createAr();
+    await call(app, 'PUT', path(`ar-invoices/${id}`), { token: bob, body: arBody() });
+    const bobId = (await detail('ar', id)).lastEditedBy;
+    expect((await call(app, 'PUT', path(`ar-invoices/${id}`), { token: alice, body: arBody() })).status).toBe(200);
+    expect((await detail('ar', id)).editedByIds).toEqual([bobId, expect.not.stringMatching(bobId)]);
+    const waiting = async (token: string) => ((await call(app, 'GET', path('approvals/waiting'), { token })).body.items as Array<{ id: string }>).some((i) => i.id === id);
+    expect([await waiting(bob), await waiting(carol)]).toEqual([false, true]);
+    expect((await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: bob })).body.code).toBe('sod_edited_invoice');
+    const client = await data.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [bobId]);
+      await expect(client.query(`UPDATE ar_invoice SET status = 'POSTED' WHERE id = $1`, [id])).rejects.toMatchObject({ code: 'SOD01' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    expect((await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: carol })).status).toBe(200);
+  });
+
   it('enforces the last-editor rule in the database too', async () => {
     const id = await createAr();
     await call(app, 'PUT', path(`ar-invoices/${id}`), { token: bob, body: arBody() });
@@ -137,7 +158,7 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
       await client.query('BEGIN');
       await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [bobId]);
       await expect(client.query(`UPDATE ar_invoice SET status = 'POSTED' WHERE id = $1`, [id]))
-        .rejects.toThrow('Segregation of duties: an invoice cannot be approved by the user who last edited it');
+        .rejects.toThrow('Segregation of duties: an invoice cannot be approved by a user who edited it');
     } finally {
       await client.query('ROLLBACK');
       client.release();

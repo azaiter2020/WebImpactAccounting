@@ -2,7 +2,7 @@
  * Budgets (GET/POST /entities/:entityId/budgets, PUT …/budgets/:id/lines, POST …/approve)
  * and the budget against actual as of a date (GET …/budget-vs-actual). A budget is for one
  * of the company's fiscal years; its lines are revenue and expense accounts for the year
- * or by period; someone other than who prepared or last edited a
+ * or by period; someone other than who prepared or edited a
  * draft approves it, and an approved budget no longer changes. A line may budget its
  * account for one department and/or cost centre; an account's lines are all
  * company-wide or all by the same kind of dimension.
@@ -45,6 +45,7 @@ export type Budget = {
   expenses: string;
   createdBy: string;
   lastEditedBy: string | null;
+  editedByIds?: string[];
   approvedBy: string | null;
   approvedAt: string | null;
 };
@@ -324,7 +325,12 @@ export function budgetFormTotals(form: BudgetForm, typeOf: (accountId: string) =
   return { revenue, expenses };
 }
 
-/** Whether this user may approve the draft: not who prepared it nor who last edited it. */
+/** Whether this user prepared or edited the budget, so someone else approves it. */
+export function isOwnBudget(budget: Budget, userId: string | null): boolean {
+  return userId !== null && [budget.createdBy, budget.lastEditedBy, ...(budget.editedByIds ?? [])].includes(userId);
+}
+
+/** Whether this user may approve the draft: not who prepared it nor anyone who edited it. */
 export function mayApproveBudget(budget: Budget, userId: string | null): boolean {
-  return budget.status === 'DRAFT' && budget.lineCount > 0 && userId !== null && budget.createdBy !== userId && budget.lastEditedBy !== userId;
+  return budget.status === 'DRAFT' && budget.lineCount > 0 && userId !== null && !isOwnBudget(budget, userId);
 }

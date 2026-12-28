@@ -699,12 +699,13 @@ export async function accountingRoutes(app: FastifyInstance) {
             totalDebitFunc: z.string(),
             totalCreditFunc: z.string(),
             createdAt: z.string(),
-            // Who prepared, submitted and last edited it: a reviewer can't approve those (segregation of duties).
+            // Who prepared, submitted and edited it: a reviewer can't approve those (segregation of duties).
             createdBy: z.guid(),
             createdByEmail: z.string().nullable(),
             submittedBy: z.guid().nullable(),
             submittedAt: z.string().nullable(),
             lastEditedBy: z.guid().nullable(),
+            editedByIds: z.array(z.guid()),
             version: z.number().int(),
             /** How many files are attached to it (its evidence). */
             fileCount: z.number().int(),
@@ -726,7 +727,7 @@ export async function accountingRoutes(app: FastifyInstance) {
              jh.description, jh.transaction_currency, jh.exchange_rate,
              COALESCE(SUM(jl.debit_func), 0) as total_debit_func,
              COALESCE(SUM(jl.credit_func), 0) as total_credit_func,
-             jh.created_at, jh.created_by, cu.email AS created_by_email, jh.submitted_by, jh.submitted_at, jh.last_edited_by, jh.version,
+             jh.created_at, jh.created_by, cu.email AS created_by_email, jh.submitted_by, jh.submitted_at, jh.last_edited_by, jh.edited_by_all, jh.version,
              (SELECT COUNT(*)::int FROM attachment a WHERE a.owner_type = 'journal' AND a.owner_id = jh.id) AS file_count
       FROM journal_header jh
       LEFT JOIN journal_line jl ON jh.id = jl.journal_id
@@ -792,6 +793,7 @@ export async function accountingRoutes(app: FastifyInstance) {
         submittedBy: j.submitted_by ?? null,
         submittedAt: j.submitted_at ?? null,
         lastEditedBy: j.last_edited_by ?? null,
+        editedByIds: j.edited_by_all,
         version: j.version,
         fileCount: j.file_count ?? 0,
       })),
@@ -844,6 +846,7 @@ export async function accountingRoutes(app: FastifyInstance) {
           cancelledAt: z.string().nullable(),
           cancellationReason: z.string().nullable(),
           lastEditedBy: z.guid().nullable(),
+          editedByIds: z.array(z.guid()),
           lastEditedAt: z.string().nullable(),
           version: z.number().int(),
           /** The name of each person named above (prepared, submitted, approved, posted…), by user id: for the printed voucher. */
@@ -965,6 +968,7 @@ export async function accountingRoutes(app: FastifyInstance) {
       cancelledAt: header.cancelled_at,
       cancellationReason: header.cancellation_reason,
       lastEditedBy: header.last_edited_by,
+      editedByIds: header.edited_by_all,
       lastEditedAt: header.last_edited_at,
       version: header.version,
       people,
@@ -1065,7 +1069,7 @@ export async function accountingRoutes(app: FastifyInstance) {
 
     // Segregation of duties (also enforced by a trigger, migration 20261207130000).
     const current = await fastify.pg.query(
-      `SELECT created_by, submitted_by, last_edited_by FROM journal_header WHERE id = $1 AND status = 'SUBMITTED' AND tenant_id = $2`,
+      `SELECT created_by, submitted_by, last_edited_by, edited_by_all FROM journal_header WHERE id = $1 AND status = 'SUBMITTED' AND tenant_id = $2`,
       [id, request.tenantContext!.tenantId]
     );
     const journal = current.rows[0];
@@ -1073,7 +1077,7 @@ export async function accountingRoutes(app: FastifyInstance) {
       reply.code(403).send(refusal('sod_own_journal', 'Segregation of duties: you cannot approve a journal you created or submitted'));
       return;
     }
-    if (journal && journal.last_edited_by === userId) {
+    if (journal && (journal.last_edited_by === userId || journal.edited_by_all.includes(userId))) {
       reply.code(403).send(refusal('sod_edited_journal', 'Segregation of duties: you cannot approve a journal you edited'));
       return;
     }

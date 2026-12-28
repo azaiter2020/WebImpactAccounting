@@ -58,7 +58,7 @@ type InvoiceRow = {
   invoice_date: unknown; due_date: unknown; currency: string; subtotal: unknown; tax_amount: unknown; total_amount: unknown;
   paid_amount: unknown; open_amount: unknown; status: string; exchange_rate: unknown; exchange_rate_id: string | null; total_func: unknown;
   journal_id: string | null; tax_account_id: string | null; created_by: string; created_at: Date | string;
-  last_edited_by?: string | null; last_edited_at?: Date | string | null; credit_override?: Record<string, unknown> | null;
+  last_edited_by?: string | null; edited_by_all?: string[]; last_edited_at?: Date | string | null; credit_override?: Record<string, unknown> | null;
   file_count?: number;
 };
 /** A receipt or payment row as the queries select it. */
@@ -97,6 +97,7 @@ function invoiceOut(row: InvoiceRow) {
     createdBy: row.created_by,
     createdAt: new Date(row.created_at).toISOString(),
     lastEditedBy: row.last_edited_by ?? null,
+    editedByIds: row.edited_by_all ?? [],
     lastEditedAt: row.last_edited_at ? new Date(row.last_edited_at).toISOString() : null,
     /** How many files are attached to it (its evidence). */
     fileCount: row.file_count ?? 0,

@@ -31,7 +31,7 @@ describe('a payment advice by email', () => {
 /**
  * Supplier payment runs: an AP clerk lists the invoices to pay, a cashier
  * releases them as one payment per supplier. Released runs pay every invoice or
- * none; the preparer or last editor never releases; an invoice is in one draft
+ * none; the preparer or an editor never releases; an invoice is in one draft
  * run at a time.
  */
 describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
@@ -214,6 +214,25 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     )).rejects.toThrow(/ap_payment_run_released_by_other/);
     expect((await release(changed.body)).status).toBe(200);
     expect(await invoiceRow(id)).toEqual({ status: 'POSTED', paid: '10.0000' });
+  });
+
+  it('refuses a release by anyone who changed the run, even when someone else saved it last', async () => {
+    const id = await invoice('S3', '2026-12-09', 25);
+    const run = (await createRun([{ invoiceId: id, amount: 25 }])).body;
+    const change = (token: string, expectedVersion: number, amount: number) => call(app, 'PATCH', path(`ap-payment-runs/${run.id}`), {
+      token, body: { expectedVersion, lines: [{ invoiceId: id, amount }] },
+    });
+    const byAdmin = await change(otherAdmin, run.version, 10);
+    const last = await change(clerk, byAdmin.body.version, 12);
+    expect(last.status, JSON.stringify(last.body)).toBe(200);
+    expect(last.body.editedByIds).toHaveLength(2);
+    const waiting = async (token: string) => ((await call(app, 'GET', path('approvals/waiting'), { token })).body.items as Array<{ id: string }>).some((i) => i.id === run.id);
+    expect([await waiting(otherAdmin), await waiting(cashier)]).toEqual([false, true]);
+    expect((await release(last.body, otherAdmin)).body.code).toBe('sod_edited_payment_run');
+    await expect(data.owner.query(
+      `UPDATE ap_payment_run SET status = 'RELEASED', released_by = edited_by_all[1], released_at = now() WHERE id = $1`, [run.id]
+    )).rejects.toThrow(/ap_payment_run_releaser_not_editor/);
+    expect((await release(last.body)).status).toBe(200);
   });
 
   it('lists where each supplier is paid, and whoever last changed that does not release the payment', async () => {

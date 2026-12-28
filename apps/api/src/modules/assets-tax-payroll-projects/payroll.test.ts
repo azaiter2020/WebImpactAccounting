@@ -247,6 +247,34 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     expect(list.body.runs).toEqual([expect.objectContaining({ id: runId, journal_number: expect.stringMatching(/^PAYROLL-/) })]);
   });
 
+  it('is not approved by anyone who changed what it pays, however they changed it', async () => {
+    const pay = { grossPay: 900, employeeDeductions: 0, employerContributions: 0 };
+    const changes: Array<[string, (id: string) => ReturnType<typeof call>]> = [
+      ['a line', (id) => call(app, 'PUT', path(`payroll-runs/${id}/lines/${employees[0]}`), { token, body: pay })],
+      ['a line removed', (id) => call(app, 'DELETE', path(`payroll-runs/${id}/lines/${employees[1]}`), { token })],
+      ['worked out again', (id) => call(app, 'POST', path(`payroll-runs/${id}/recalculate`), { token, body: {} })],
+      ['advances taken back', (id) => call(app, 'PUT', path(`payroll-runs/${id}/advance-recoveries`), { token, body: { recoveries: [] } })],
+    ];
+    for (const [what, change] of changes) {
+      const made = await run({ lines: [{ employeeId: employees[0], ...pay }, { employeeId: employees[1], ...pay }] }, officerToken);
+      const id = made.body.id as string;
+      const changed = await change(id);
+      expect(changed.status, `${what}: ${JSON.stringify(changed.body)}`).toBe(200);
+      expect(changed.body.edited_by_all, what).toEqual([userId]);
+      // The officer changes it last, and submits it.
+      expect((await call(app, 'PUT', path(`payroll-runs/${id}/lines/${employees[0]}`), { token: officerToken, body: pay })).body.edited_by_all).toHaveLength(2);
+      expect((await call(app, 'POST', path(`payroll-runs/${id}/submit`), { token: officerToken, body: {} })).body.status).toBe('SUBMITTED');
+      const waiting = async (as: string) => ((await call(app, 'GET', path('approvals/waiting'), { token: as })).body.items as Array<{ id: string }>).some((i) => i.id === id);
+      expect([await waiting(token), await waiting(chiefToken)], what).toEqual([false, true]);
+      const own = await call(app, 'POST', path(`payroll-runs/${id}/approve`), { token, body: {} });
+      expect([own.status, own.body.code], what).toEqual([403, 'payroll_approve_own']);
+      await expect(data.owner.query('UPDATE payroll_run SET approved_by = $2 WHERE id = $1', [id, userId])).rejects.toThrow(/payroll_run_approver_not_editor/);
+      // Out of the way of the reports below.
+      await call(app, 'POST', path(`payroll-runs/${id}/return`), { token: chiefToken, body: { reason: 'Test' } });
+      expect((await call(app, 'DELETE', path(`payroll-runs/${id}`), { token: officerToken })).status).toBe(204);
+    }
+  });
+
   it('puts unpaid net pay in the cash forecast on the payroll date, and what is owed to the authorities beside it', async () => {
     const forecast = async (query: string) => (await call(app, 'GET', path(`reports/cash-forecast?${query}`), { token })).body;
     const f = await forecast('asOf=2026-12-20&weeks=2');

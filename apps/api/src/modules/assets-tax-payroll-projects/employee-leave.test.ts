@@ -79,7 +79,7 @@ describe.skipIf(!integrationEnabled)('employee leave', () => {
     expect((await decide(once.body.id, 'cancel', officer)).body.status).toBe('CANCELLED');
   });
 
-  it('is decided by someone who neither recorded nor last changed it, and counts against the year', async () => {
+  it('is decided by someone who neither recorded nor changed it, and counts against the year', async () => {
     const leave = (await record({ startDate: '2026-07-06', endDate: '2026-07-10', days: '5', note: 'Summer' })).body;
     expect((await decide(leave.id, 'approve', officer)).status).toBe(403);
     // The admin changes it, so cannot approve it either; the chief can.
@@ -89,6 +89,10 @@ describe.skipIf(!integrationEnabled)('employee leave', () => {
     const inbox = async (token: string) => ((await call(app, 'GET', `/entities/${T.entityId}/approvals/waiting`, { token })).body.items ?? [])
       .filter((i: { kind: string }) => i.kind === 'employee_leave').map((i: { id: string }) => i.id);
     expect(await inbox(chief)).toContain(leave.id);
+    expect(await inbox(admin)).not.toContain(leave.id);
+    // The officer saves it again last: the admin still changed it.
+    expect((await call(app, 'PUT', path(`/${leave.id}`), { token: officer, body: { leaveType: 'ANNUAL', startDate: '2026-07-06', endDate: '2026-07-09', days: '4', note: 'Summer' } })).status).toBe(200);
+    expect((await decide(leave.id, 'approve', admin)).body.code).toBe('sod_own_employee_leave');
     expect(await inbox(admin)).not.toContain(leave.id);
     const approved = await decide(leave.id, 'approve');
     expect(approved.body).toMatchObject({ status: 'APPROVED', decidedBy: expect.any(String) });
