@@ -4,6 +4,7 @@ import { BookOpen, Check, HandCoins, ClipboardPaste, FilePlus2, FileWarning, Lan
 import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
+import { ConfirmButton } from '../../../components/ConfirmButton';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -469,10 +470,10 @@ export default function BankReconciliationPage() {
                 )}
                 <Link className="button secondary" href={`/cash/bank/print?id=${selected.id}`}><Printer size={16} aria-hidden="true" /> {t('bankprint.open')}</Link>
                 {selected.lines.every((l) => l.status !== 'MATCHED') && (
-                  <button className="button secondary" type="button" disabled={busy}
-                    onClick={() => void act(async () => { await deleteStatement(token, entityId, selected.id); setSelected(null); }, t('bank.removed'))}>
+                  <ConfirmButton key={selected.id} disabled={busy} question={t('bank.removeAsk', { count: selected.lines.length })}
+                    onConfirm={() => void act(async () => { await deleteStatement(token, entityId, selected.id); setSelected(null); }, t('bank.removed'))}>
                     <Trash2 size={16} aria-hidden="true" /> {t('bank.remove')}
-                  </button>
+                  </ConfirmButton>
                 )}
                 <button className="icon-button" type="button" title={t('cashact.close')} aria-label={t('cashact.close')} onClick={() => setSelected(null)}><X size={16} aria-hidden="true" /></button>
               </div>

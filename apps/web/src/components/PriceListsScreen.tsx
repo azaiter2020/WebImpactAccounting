@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { CsvImportPanel } from './CsvImportPanel';
 import { EmptyState } from './EmptyState';
+import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { PageHeader } from './PageHeader';
@@ -220,14 +221,15 @@ export function PriceListsScreen() {
                         <td>{p.current ? <span className="state tone-info">{tr('plist.current')}</span> : p.valid_from > selected.date ? <span className="state tone-neutral">{tr('plist.future')}</span> : null}</td>
                         {mayManage && (
                           <td className="row-actions">
-                            <button className="icon-button" type="button" disabled={busy} aria-label={tr('plist.removePrice', { item: p.item_code, date: p.valid_from })}
-                              onClick={() => void run(async () => {
+                            <ConfirmButton className="icon-button" disabled={busy} label={tr('plist.removePrice', { item: p.item_code, date: p.valid_from })}
+                              question={tr('plist.removePriceAsk', { item: p.item_code, date: p.valid_from })}
+                              onConfirm={() => void run(async () => {
                                 await removePrice(token, entityId, selected.id, p.id);
                                 setNotice(tr('plist.priceRemoved', { item: p.item_code, date: p.valid_from }));
                                 await refresh(selected.id);
                               }, tr('fail.savePrices'))}>
                               <Trash2 size={16} aria-hidden="true" />
-                            </button>
+                            </ConfirmButton>
                           </td>
                         )}
                       </tr>
@@ -312,7 +314,7 @@ export function PriceListsScreen() {
                 <div className="actions full-line">
                   <button className="button secondary" type="button" onClick={() => setRows([...rows, emptyRow(rows[rows.length - 1]?.validFrom ?? today)])}>{tr('inv.addLine')}</button>
                 </div>
-                {tried && rowsProblem && <p className="error full-line">{rowsProblem}</p>}
+                {tried && rowsProblem && <p className="error full-line" role="alert">{rowsProblem}</p>}
                 <div className="actions full-line">
                   <button className="button" type="submit" disabled={busy}>{tr('plist.savePrices')}</button>
                   <button className="button secondary" type="button" onClick={() => setRows(null)}>{tr('inv.cancel')}</button>

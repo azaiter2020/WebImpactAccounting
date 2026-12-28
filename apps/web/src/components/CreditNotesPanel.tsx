@@ -7,6 +7,7 @@ import { can } from '../lib/access';
 import { WriteOffForm } from './WriteOffForm';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 import { RefundPanel } from './RefundPanel';
 import { errorText } from '../lib/api-error';
@@ -192,8 +193,8 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                       ? <button className="button small" type="button" disabled={busy} onClick={() => void act(n, 'post')}>{t('cn.post')}</button>
                       : <span className="muted"> {t('cn.ownWork')}</span>)}
                     {canCreate && n.status === 'DRAFT' && (
-                      <button className="button secondary small" type="button" disabled={busy} onClick={() => void act(n, 'delete')}
-                        aria-label={t('cn.deleteIt', { number: n.creditNumber })}><Trash2 size={14} aria-hidden="true" /></button>
+                      <ConfirmButton className="button secondary small" disabled={busy} question={t('cn.deleteAsk', { number: n.creditNumber })} yes={t('cn.deleteYes')}
+                        onConfirm={() => void act(n, 'delete')} label={t('cn.deleteIt', { number: n.creditNumber })}><Trash2 size={14} aria-hidden="true" /></ConfirmButton>
                     )}
                   </td>
                 </tr>

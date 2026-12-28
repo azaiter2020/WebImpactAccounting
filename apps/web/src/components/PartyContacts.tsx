@@ -7,6 +7,7 @@ import type { Kind } from '../lib/ar-ap';
 import {
   blankContact, contactForm, contactProblem, listContacts, removeContact, saveContact, type ContactForm, type PartyContact,
 } from '../lib/party-contacts';
+import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 
 /** The people to deal with at one customer or supplier: listed for anyone who reads them, changed by those who edit the party. */
@@ -129,9 +130,10 @@ export function PartyContactsPanel({ token, entityId, kind, party, canEdit, onCl
                   {canEdit && (
                     <td className="nowrap row-actions">
                       <button className="button secondary small" type="button" disabled={busy} onClick={() => { setForm({ id: c.id, f: contactForm(c) }); setProblem(''); setMessage(''); }}>{t('pcon.change')}</button>
-                      <button className="button secondary small" type="button" disabled={busy} aria-label={t('pcon.remove', { name: c.name })} onClick={() => void remove(c)}>
+                      <ConfirmButton className="button secondary small" disabled={busy} label={t('pcon.remove', { name: c.name })}
+                        question={t('mem.removeAsk', { name: c.name })} onConfirm={() => void remove(c)}>
                         <Trash2 size={14} aria-hidden="true" />
-                      </button>
+                      </ConfirmButton>
                     </td>
                   )}
                 </tr>

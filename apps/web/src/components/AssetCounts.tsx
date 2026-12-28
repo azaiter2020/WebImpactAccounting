@@ -12,6 +12,7 @@ import {
 } from '../lib/asset-verification';
 import { today } from '../lib/reconciliation';
 import { listStructure, type StructureItem } from '../lib/structure';
+import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 
@@ -214,8 +215,8 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
                 onClick={() => void act(() => fillVerification(token, entityId, open.id, changedLines(open, typed)), t('acount.saved'))}>{t('acount.save')}</button>}
               {canComplete && <button className="button secondary" type="button" disabled={busy || unsaved}
                 onClick={() => void act(() => verificationStep(token, entityId, open.id, 'complete'), t('acount.completed', { number: open.number }))}>{t('acount.complete')}</button>}
-              {canManage && <button className="button secondary" type="button" disabled={busy}
-                onClick={() => void act(() => verificationStep(token, entityId, open.id, 'cancel'), t('acount.cancelled', { number: open.number }))}>{t('acount.cancel')}</button>}
+              {canManage && <ConfirmButton key={open.id} disabled={busy} question={t('acount.cancelAsk', { number: open.number })} yes={t('acount.cancel')}
+                onConfirm={() => void act(() => verificationStep(token, entityId, open.id, 'cancel'), t('acount.cancelled', { number: open.number }))}>{t('acount.cancel')}</ConfirmButton>}
             </div>
           )}
         </div>

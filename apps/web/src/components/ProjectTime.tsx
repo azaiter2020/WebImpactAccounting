@@ -12,6 +12,7 @@ import {
 } from '../lib/project-time';
 import { today } from '../lib/reconciliation';
 import { timesheetPrintHref } from '../lib/timesheet-print';
+import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -258,8 +259,8 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
                       <>
                         <button className="button secondary small" type="button" disabled={busy}
                           onClick={() => { setForm({ id: x.id, key: '', f: timeForm(x) }); setProblem(''); }}>{t('pcon.change')}</button>
-                        <button className="button secondary small" type="button" disabled={busy}
-                          onClick={() => void act(() => removeTime(token, entityId, x.id), t('ptime.removed'))}>{t('ptime.remove')}</button>
+                        <ConfirmButton className="button secondary small" disabled={busy} question={t('ptime.removeAsk')}
+                          onConfirm={() => void act(() => removeTime(token, entityId, x.id), t('ptime.removed'))}>{t('ptime.remove')}</ConfirmButton>
                       </>
                     )}
                   </td>

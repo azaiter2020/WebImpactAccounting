@@ -13,6 +13,7 @@ import type { Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { leavePrintHref } from '../lib/leave-print';
 import { LebanonLeavePanel, LebanonMaternityNote, LebanonSickLeaveNote } from './LebanonPackPanel';
+import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -261,8 +262,8 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
                           onClick={() => { setForm({ id: l.id, key: l.id, f: leaveForm(l) }); setProblem(''); }}>{t('leave.change')}</button>{' '}
                       </>}
                       {canManage && (l.status === 'DRAFT' || l.status === 'APPROVED') && (
-                        <button className="button secondary" type="button" disabled={busy}
-                          onClick={() => void act(() => leaveStep(token, entityId, l.id, 'cancel'), t('leave.cancelled', { number: l.employee.number }))}>{t('leave.cancel')}</button>
+                        <ConfirmButton disabled={busy} question={t('leave.cancelAsk', { number: l.employee.number, from: l.startDate })} yes={t('leave.cancelYes')}
+                          onConfirm={() => void act(() => leaveStep(token, entityId, l.id, 'cancel'), t('leave.cancelled', { number: l.employee.number }))}>{t('leave.cancel')}</ConfirmButton>
                       )}
                     </td>
                   </tr>

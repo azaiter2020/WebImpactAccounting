@@ -17,6 +17,7 @@ import { remittancePrintHref } from '../lib/remittance-print';
 import { EmployeeClearancePanel } from './EmployeeClearance';
 import { EmptyState } from './EmptyState';
 import { LebanonPackPanel } from './LebanonPackPanel';
+import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -332,10 +333,10 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
                   <td>{a.excluded ? t('pe.excluded') : a.amount !== null ? formatAmount(a.amount) : a.rate !== null ? `${Number(a.rate)}%` : t('pe.itemDefault')}</td>
                   {canManageItems && (
                     <td className="row-actions">
-                      <button className="button secondary small" type="button" disabled={busy} aria-label={t('pe.removeItem', { code: a.code })}
-                        onClick={() => void act(() => removeEmployeeItem(token, entityId, employeeId, a.elementId), t('pe.itemRemoved', { code: a.code }))}>
+                      <ConfirmButton className="button secondary small" disabled={busy} label={t('pe.removeItem', { code: a.code })} question={t('pe.removeItemAsk', { code: a.code })}
+                        onConfirm={() => void act(() => removeEmployeeItem(token, entityId, employeeId, a.elementId), t('pe.itemRemoved', { code: a.code }))}>
                         <Trash2 size={14} aria-hidden="true" />
-                      </button>
+                      </ConfirmButton>
                     </td>
                   )}
                 </tr>

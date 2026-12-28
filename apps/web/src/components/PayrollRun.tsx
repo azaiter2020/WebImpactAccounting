@@ -14,6 +14,7 @@ import { listAdvances, type AdvanceSummary } from '../lib/employee-advances';
 import { dayCount } from '../lib/employee-leave';
 import { today } from '../lib/reconciliation';
 import { registerPrintHref } from '../lib/register-print';
+import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 
@@ -463,10 +464,11 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
                   </Link>
                   {may.edit && <button className="button secondary small" type="button" onClick={() => setEditing(editing === l.employeeId ? null : l.employeeId)}>{t('pr.change')}</button>}
                   {may.edit && (
-                    <button className="button secondary small" type="button" disabled={busy || run.lines.length === 1} aria-label={t('pr.takeOffOne', { name: name(l) })}
-                      onClick={() => void act(() => removeRunLine(token, entityId, run.id, l.employeeId), t('pr.takenOff', { number: l.employeeNumber }))}>
+                    <ConfirmButton className="button secondary small" disabled={busy || run.lines.length === 1} label={t('pr.takeOffOne', { name: name(l) })}
+                      question={t('pr.takeOffAsk', { name: name(l) })} yes={t('pr.takeOffYes')}
+                      onConfirm={() => void act(() => removeRunLine(token, entityId, run.id, l.employeeId), t('pr.takenOff', { number: l.employeeNumber }))}>
                       <Trash2 size={14} aria-hidden="true" />
-                    </button>
+                    </ConfirmButton>
                   )}
                 </td>
               </tr>
