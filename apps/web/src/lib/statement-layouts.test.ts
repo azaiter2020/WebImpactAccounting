@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  LAYOUT_STATEMENTS, adoptTemplate, exampleLayout, saveTemplate, templateBlockers, formatFormula, kindLabel, localized, statementLabel, formatRanges, layoutForm, layoutFormProblem, layoutRequest, parseFormula, parseRanges, runParameters,
+  LAYOUT_STATEMENTS, adoptTemplate, exampleLayout, saveTemplate, templateBlockers, formatFormula, kindLabel, localized, statementLabel, formatRanges, layoutForm, layoutFormProblem, layoutRequest, parseFormula, parseRanges, runParameters, STATEMENT_NAMES_AR,
   type Layout,
 } from './statement-layouts';
+import { MESSAGES } from './i18n';
 
 describe('ranges', () => {
   it('reads ranges and single codes, separated by commas or spaces, and writes them back', () => {
@@ -109,4 +110,10 @@ describe('company templates', () => {
     const first = form.lines.find((l) => l.kind === 'ACCOUNTS')!;
     expect(templateBlockers({ ...form, keptIds: { [first.code]: ['a-1'] } })).toEqual([first.code]);
   });
+});
+
+it('starts a new layout with the Arabic names of the Arabic text', () => {
+  for (const [statement, name] of Object.entries(STATEMENT_NAMES_AR)) {
+    expect(MESSAGES.ar[`sl.statement.${statement as keyof typeof STATEMENT_NAMES_AR}`]).toBe(name);
+  }
 });

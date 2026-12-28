@@ -15,6 +15,11 @@ export type LayoutStatement = (typeof LAYOUT_STATEMENTS)[number];
 export const STATEMENT_LABELS: Record<LayoutStatement, string> = {
   BALANCE_SHEET: 'Balance sheet', PROFIT_AND_LOSS: 'Profit and loss', CASH_FLOW: 'Cash flow', CHANGES_IN_EQUITY: 'Changes in equity',
 };
+
+/** The Arabic names a new layout starts with, whatever language the screen is in (the Arabic text of sl.statement.*). */
+export const STATEMENT_NAMES_AR: Record<LayoutStatement, string> = {
+  BALANCE_SHEET: 'الميزانية العمومية', PROFIT_AND_LOSS: 'الأرباح والخسائر', CASH_FLOW: 'التدفقات النقدية', CHANGES_IN_EQUITY: 'التغيرات في حقوق الملكية',
+};
 export type LineKind = 'HEADING' | 'ACCOUNTS' | 'TOTAL' | 'CASH_BALANCE';
 export const KIND_LABELS: Record<LineKind, string> = { HEADING: 'Heading', ACCOUNTS: 'Accounts', TOTAL: 'Total', CASH_BALANCE: 'Cash balance' };
 
@@ -324,7 +329,7 @@ export function exampleLayout(statement: LayoutStatement): LayoutForm {
   };
   const codes: Record<LayoutStatement, string> = { BALANCE_SHEET: 'BS', PROFIT_AND_LOSS: 'PL', CASH_FLOW: 'CF', CHANGES_IN_EQUITY: 'SOCE' };
   return {
-    code: codes[statement], name: STATEMENT_LABELS[statement], nameAr: translate('ar', `sl.statement.${statement}`), statement, framework: 'IFRS', effectiveFrom: '',
+    code: codes[statement], name: STATEMENT_LABELS[statement], nameAr: STATEMENT_NAMES_AR[statement], statement, framework: 'IFRS', effectiveFrom: '',
     lines: lines[statement].map(lineForm), keptIds: {},
   };
 }

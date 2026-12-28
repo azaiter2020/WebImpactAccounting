@@ -6,7 +6,7 @@ import { integrationEnabled } from '../../test/fixtures.js';
 
 /**
  * Every permission a tenant member can hold is described in English and Arabic on the
- * web (lib/i18n.ts, perm.<module>.<action>): the Duty separation screen lists them.
+ * web (lib/i18n.ts and i18n-ar.ts, perm.<module>.<action>): the Duty separation screen lists them.
  * A permission added by a migration without its words fails here.
  */
 describe.skipIf(!integrationEnabled)('permission labels', () => {
@@ -14,7 +14,8 @@ describe.skipIf(!integrationEnabled)('permission labels', () => {
   afterAll(() => owner.end());
 
   it('has English and Arabic words for every tenant permission', async () => {
-    const catalogue = readFileSync(fileURLToPath(new URL('../../../../web/src/lib/i18n.ts', import.meta.url)), 'utf8');
+    const catalogue = ['i18n.ts', 'i18n-ar.ts']
+      .map((file) => readFileSync(fileURLToPath(new URL(`../../../../web/src/lib/${file}`, import.meta.url)), 'utf8')).join('\n');
     const { rows } = await owner.query(`SELECT module || '.' || action AS name FROM permission WHERE module <> 'platform' ORDER BY 1`);
     expect(rows.length).toBeGreaterThan(100);
     const missing = rows
