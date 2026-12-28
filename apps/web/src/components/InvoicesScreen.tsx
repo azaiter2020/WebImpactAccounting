@@ -9,6 +9,7 @@ import { CreditNotesPanel } from './CreditNotesPanel';
 import { ApplyCreditsPanel } from './ApplyCreditsPanel';
 import { RecordHistory } from './RecordHistory';
 import { EmptyState } from './EmptyState';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { PartyHoldNote } from './PartyHold';
@@ -40,6 +41,7 @@ import { seriesFor, type Series } from '../lib/document-series';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
+import { useLoads } from '../lib/use-loads';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const LINE_TYPES: Record<Kind, string[]> = { ar: ['REVENUE'], ap: ['EXPENSE', 'ASSET'] };
@@ -174,16 +176,19 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     getInvoice(token, entityId, kind, id).then(setSelected, (e: unknown) => setError(errorText(e, tr, tr('fail.loadTheInvoice'))));
   }, [token, entityId, kind, tr]);
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
     const keep = <T,>(set: (v: T) => void) => (v: T) => { if (current) set(v); };
-    listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
-    listParties(token, entityId, kind).then(keep(setParties), () => {});
-    listAccounts(token, entityId).then(keep(setAccounts), () => {});
-    listCurrencies(token).then(keep(setCurrencies), () => {});
+    watch('listEntities', listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
+    watch('listParties', listParties(token, entityId, kind).then(keep(setParties)));
+    watch('listAccounts', listAccounts(token, entityId).then(keep(setAccounts)));
+    watch('listCurrencies', listCurrencies(token).then(keep(setCurrencies)));
     return () => { current = false; };
-  }, [token, entityId, kind]);
+  }, [token, entityId, kind, watch]);
 
   useEffect(() => {
     if (!token || !entityId || !addressRead) return;
@@ -390,6 +395,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
           </>} />
 
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 

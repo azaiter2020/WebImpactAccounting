@@ -15,6 +15,7 @@ import { leavePrintHref } from '../lib/leave-print';
 import { LebanonLeavePanel, LebanonMaternityNote, LebanonSickLeaveNote } from './LebanonPackPanel';
 import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
+import { useLatest } from '../lib/use-loads';
 
 type Notify = (text: string, ok: boolean) => void;
 const TONE: Record<LeaveStatus, string> = { DRAFT: 'tone-warning', APPROVED: 'tone-success', REJECTED: 'tone-neutral', CANCELLED: 'tone-neutral' };
@@ -40,17 +41,21 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
   const [entitlements, setEntitlements] = useState<Record<string, string>>({});
   const [marked, setMarked] = useState<string | null>(null);
 
+  const begin = useLatest();
   const load = useCallback(async () => {
+    const latest = begin();
     try {
       const [b, l] = await Promise.all([leaveBalances(token, entityId, year), listLeave(token, entityId, year)]);
+      if (!latest()) return;
       setBalances(b);
       setLeave(l);
       setEntitlements(Object.fromEntries(b.map((x) => [x.employee.id, x.entitlement === null ? '' : dayCount(x.entitlement)])));
       setError('');
     } catch (e) {
+      if (!latest()) return;
       setError(errorText(e, t, t('leave.loadFailed')));
     }
-  }, [token, entityId, year, t]);
+  }, [token, entityId, year, t, begin]);
   useEffect(() => { void load(); }, [load]);
 
   // A request named in the address opens its year, marked.

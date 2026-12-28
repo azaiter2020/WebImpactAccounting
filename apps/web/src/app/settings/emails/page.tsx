@@ -16,6 +16,7 @@ import {
   EMAIL_STATUSES, KIND_LABEL, STATUS_CLASS, STATUS_LABEL, listEmails, replaceEmail, retryEmail,
   type EmailList, type EmailMessage, type EmailStatus,
 } from '../../../lib/email-outbox';
+import { useLatest } from '../../../lib/use-loads';
 
 const PAGE = 100;
 
@@ -38,22 +39,28 @@ export default function EmailsSentPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const begin = useLatest();
   const load = useCallback(async () => {
     if (!token) return;
+    const latest = begin();
     setError('');
     try {
-      setList(await listEmails(token, { status, kind, q, limit: PAGE }));
+      const found = await listEmails(token, { status, kind, q, limit: PAGE });
+      if (latest()) setList(found);
     } catch (e) {
+      if (!latest()) return;
       setError(errorText(e, t, t('outbox.err.load')));
     }
-  }, [token, status, kind, q, t]);
+  }, [token, status, kind, q, t, begin]);
   useEffect(() => { void load(); }, [load]);
 
   async function more() {
     if (!list || list.emails.length === 0) return;
+    const latest = begin();
     setBusy(true);
     try {
       const next = await listEmails(token, { status, kind, q, limit: PAGE, before: list.emails[list.emails.length - 1]!.id });
+      if (!latest()) return;
       setList({ ...next, emails: [...list.emails, ...next.emails] });
     } catch (e) {
       setError(errorText(e, t, t('outbox.err.load')));

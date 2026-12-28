@@ -12,6 +12,7 @@ import { useRecordInAddress } from './useRecordInAddress';
 import { useShownRecord } from './useShownRecord';
 import { useLastPrices } from './useLastPrices';
 import { lastPriceMap } from '../lib/item-prices';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { PartyHoldNote } from './PartyHold';
 import { PageHeader } from './PageHeader';
@@ -35,6 +36,7 @@ import { fillEmptyPrices, priceMap, priceNote } from '../lib/price-lists';
 import { deliveryNoteHref } from '../lib/delivery-note';
 import { orderPrintHref } from '../lib/order-print';
 import { listEntities } from '../lib/session';
+import { useLoads } from '../lib/use-loads';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `ord-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -65,18 +67,21 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
     const keep = <T,>(set: (v: T) => void) => (v: T) => { if (current) set(v); };
-    listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
-    listParties(token, entityId, kind).then(keep(setParties), () => {});
-    listOrderItems(token, entityId).then(keep(setItems), () => {});
-    listWarehouses(token, entityId).then(keep(setWarehouses), () => {});
-    listCurrencies(token).then(keep(setCurrencies), () => {});
+    watch('listEntities', listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
+    watch('listParties', listParties(token, entityId, kind).then(keep(setParties)));
+    watch('listOrderItems', listOrderItems(token, entityId).then(keep(setItems)));
+    watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
+    watch('listCurrencies', listCurrencies(token).then(keep(setCurrencies)));
     listOrders(token, entityId, kind).then(keep(setOrders), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheOrders'))); });
     return () => { current = false; };
-  }, [token, entityId, kind, tr]);
+  }, [token, entityId, kind, tr, watch]);
 
   // An order named in the address (from its printout or a requisition) opens on load.
   useRecordInAddress(Boolean(token && entityId), (id) => {
@@ -231,6 +236,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
           </>} />
 
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 

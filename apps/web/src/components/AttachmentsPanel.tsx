@@ -9,6 +9,7 @@ import {
 } from '../lib/attachments';
 import { saveFile } from '../lib/save-file';
 import { useLocale } from './LocaleProvider';
+import { useLatest } from '../lib/use-loads';
 
 
 /**
@@ -29,16 +30,20 @@ export function AttachmentsPanel({ token, entityId, ownerType, ownerId, status, 
   const picker = useRef<globalThis.HTMLInputElement>(null);
   const removable = canRemove && attachmentsRemovable(ownerType, status);
 
+  const begin = useLatest();
   const reload = useCallback(async () => {
+    const latest = begin();
     try {
       const list = await listAttachments(token, entityId, ownerType, ownerId);
+      if (!latest()) return;
       setFiles(list);
       onCount?.(list.length);
     } catch (e) {
+      if (!latest()) return;
       setFiles([]);
       setError(errorText(e, t, t('att.loadFailed')));
     }
-  }, [token, entityId, ownerType, ownerId, t, onCount]);
+  }, [token, entityId, ownerType, ownerId, t, onCount, begin]);
 
   useEffect(() => {
     setFiles(null);

@@ -18,6 +18,7 @@ import { priceSides } from '../../lib/item-prices';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
+import { LoadProblem } from '../../components/LoadProblem';
 import { useLocale } from '../../components/LocaleProvider';
 import { useSession } from '../../components/SessionProvider';
 import { useSeries } from '../../components/useSeries';
@@ -38,6 +39,7 @@ import { localToday } from '../../lib/periods';
 import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
 import { listEntities } from '../../lib/session';
+import { useLatest, useLoads } from '../../lib/use-loads';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 
@@ -114,24 +116,29 @@ export default function InventoryPage() {
     }
   }
 
+  const loads = useLoads();
+  const { settle, watch } = loads;
+
   const loadInventory = useCallback(async () => {
     if (!entityId) return;
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const itemsResponse = await fetch(`/api/v1/entities/${entityId}/items`, { headers, cache: 'no-store' });
-    setItems(itemsResponse.ok ? (await itemsResponse.json()).items || [] : []);
-    setCategories(await listCategories(token, entityId).catch(() => []));
-  }, [entityId, token]);
+    setItems(await settle('items', fetch(`/api/v1/entities/${entityId}/items`, { headers, cache: 'no-store' }).then(async (response): Promise<Item[]> => {
+      if (!response.ok) throw await readApiError(response, 'Unable to load the items');
+      return (await response.json()).items || [];
+    }), []));
+    setCategories(await settle('listCategories', listCategories(token, entityId), []));
+  }, [entityId, token, settle]);
 
   const loadStock = useCallback(async () => {
     if (!entityId) return;
     const [w, m, st, lines, deliveries, returnable, receipts] = await Promise.all([
-      listWarehouses(token, entityId).catch(() => []),
-      listMovements(token, entityId).catch(() => []),
-      listStock(token, entityId).catch(() => []),
-      mayReadOrders ? listLinesToReceive(token, entityId).catch(() => []) : Promise.resolve([]),
-      mayReadSalesOrders ? listLinesToDeliver(token, entityId).catch(() => []) : Promise.resolve([]),
-      mayReadSalesOrders ? listLinesToReturn(token, entityId).catch(() => []) : Promise.resolve([]),
-      listReturnableReceipts(token, entityId).catch(() => []),
+      settle('listWarehouses', listWarehouses(token, entityId), []),
+      settle('listMovements', listMovements(token, entityId), []),
+      settle('listStock', listStock(token, entityId), []),
+      mayReadOrders ? settle('listLinesToReceive', listLinesToReceive(token, entityId), []) : Promise.resolve([]),
+      mayReadSalesOrders ? settle('listLinesToDeliver', listLinesToDeliver(token, entityId), []) : Promise.resolve([]),
+      mayReadSalesOrders ? settle('listLinesToReturn', listLinesToReturn(token, entityId), []) : Promise.resolve([]),
+      settle('listReturnableReceipts', listReturnableReceipts(token, entityId), []),
     ]);
     setWarehouses(w);
     setMovements(m);
@@ -140,25 +147,29 @@ export default function InventoryPage() {
     setDeliveryLines(deliveries);
     setReturnLines(returnable);
     setReturnableReceipts(receipts);
-  }, [entityId, token, mayReadOrders, mayReadSalesOrders]);
+  }, [entityId, token, mayReadOrders, mayReadSalesOrders, settle]);
 
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
-    listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
+    watch('listEntities', listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
     return () => { current = false; };
-  }, [token, entityId]);
+  }, [token, entityId, watch]);
 
+  const begin = useLatest();
   const loadReconciliation = useCallback(async (): Promise<InventoryReconciliation | null> => {
     if (!entityId || !asOf) return null;
+    const latest = begin();
     const [data, goods] = await Promise.all([
-      loadInventoryReconciliation(token, entityId, asOf).catch(() => null),
-      loadGrniReconciliation(token, entityId, asOf).catch(() => null),
+      settle('loadInventoryReconciliation', loadInventoryReconciliation(token, entityId, asOf), null),
+      settle('loadGrniReconciliation', loadGrniReconciliation(token, entityId, asOf), null),
     ]);
-    setReconciliation(data);
-    setGrni(goods);
+    if (latest()) {
+      setReconciliation(data);
+      setGrni(goods);
+    }
     return data;
-  }, [entityId, token, asOf]);
+  }, [entityId, token, asOf, settle, begin]);
 
   useEffect(() => { void loadInventory(); }, [loadInventory]);
   useEffect(() => { void loadReconciliation(); }, [loadReconciliation]);
@@ -170,9 +181,9 @@ export default function InventoryPage() {
   useEffect(() => {
     if (!entityId || !token) return;
     let current = true;
-    listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, () => { if (current) setAccounts([]); });
+    watch('listAccounts', listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, (e: unknown) => { if (current) setAccounts([]); throw e; }));
     return () => { current = false; };
-  }, [entityId, token]);
+  }, [entityId, token, watch]);
 
   async function refresh() {
     setBusy(true);
@@ -261,6 +272,7 @@ export default function InventoryPage() {
             {newButton}
           </div>} />
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
         <section className="kpi-row kpi-3" aria-label={t('stk.figures')}>
           <StatTile label={t('stk.items')} icon={<Package size={16} />} value={items ? String(items.length) : '—'}

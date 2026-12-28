@@ -8,7 +8,9 @@ import { listDepreciationRuns, periodsToDepreciate, runDepreciation, type Deprec
 import { listPeriods, periodLabel, type Period } from '../lib/periods';
 import { today } from '../lib/reconciliation';
 import { EmptyState } from './EmptyState';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
+import { useLoads } from '../lib/use-loads';
 
 type Notify = (text: string, ok: boolean) => void;
 
@@ -28,11 +30,14 @@ export function DepreciationRunsPanel({ token, entityId, canRun, notify, onRun }
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const loads = useLoads();
+  const { settle } = loads;
+
   const load = useCallback(async () => {
     try {
       const [loadedRuns, loadedPeriods] = await Promise.all([
         listDepreciationRuns(token, entityId),
-        canRun ? listPeriods(token ?? '', entityId).catch(() => []) : Promise.resolve([]),
+        canRun ? settle('listPeriods', listPeriods(token ?? '', entityId), []) : Promise.resolve([]),
       ]);
       setRuns(loadedRuns);
       setPeriods(loadedPeriods);
@@ -40,7 +45,7 @@ export function DepreciationRunsPanel({ token, entityId, canRun, notify, onRun }
     } catch (e) {
       setError(errorText(e, t, t('dep.loadFailed')));
     }
-  }, [token, entityId, canRun, t]);
+  }, [token, entityId, canRun, t, settle]);
   useEffect(() => { void load(); }, [load]);
 
   const next = runs ? periodsToDepreciate(periods, runs, today())[0] : undefined;
@@ -79,6 +84,7 @@ export function DepreciationRunsPanel({ token, entityId, canRun, notify, onRun }
         ) : <span className="muted">{t('dep.noneWaiting')}</span>)}
       </div>
       <p className="muted">{t('dep.intro')}</p>
+      <LoadProblem loads={loads} />
       {error && <p className="error" role="alert">{error}</p>}
       {runs && runs.length === 0 && <EmptyState icon={CalendarClock} title={t('dep.empty')}>{t('dep.emptyBody')}</EmptyState>}
       {runs && runs.length > 0 && (

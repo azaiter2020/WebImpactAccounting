@@ -35,7 +35,7 @@ export type TransitionAction = Exclude<PeriodAction, 'reopen'>;
 export class PeriodError extends ApiError {
   constructor(
     message: string,
-    readonly status: number,
+    override readonly status: number,
     readonly pendingJournals?: PendingJournals,
     readonly remainingSteps?: string[],
     readonly unlockedEarlierPeriods?: string[],

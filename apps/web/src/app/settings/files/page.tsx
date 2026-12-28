@@ -16,6 +16,7 @@ import {
 import { saveText } from '../../../lib/audit';
 import { localTime as when } from '../../../lib/devices';
 import { localToday } from '../../../lib/periods';
+import { useLatest } from '../../../lib/use-loads';
 
 const PAGE = 100;
 
@@ -36,22 +37,28 @@ export default function FileRegisterPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const begin = useLatest();
   const load = useCallback(async () => {
     if (!token || !entityId) return;
+    const latest = begin();
     setError('');
     try {
-      setList(await listFileRegister(token, entityId, { ownerType, q, limit: PAGE }));
+      const found = await listFileRegister(token, entityId, { ownerType, q, limit: PAGE });
+      if (latest()) setList(found);
     } catch (e) {
+      if (!latest()) return;
       setError(errorText(e, t, t('files.err.load')));
     }
-  }, [token, entityId, ownerType, q, t]);
+  }, [token, entityId, ownerType, q, t, begin]);
   useEffect(() => { void load(); }, [load]);
 
   async function more() {
     if (!list || list.attachments.length === 0 || !entityId) return;
+    const latest = begin();
     setBusy(true);
     try {
       const next = await listFileRegister(token, entityId, { ownerType, q, limit: PAGE, before: list.attachments[list.attachments.length - 1]!.id });
+      if (!latest()) return;
       setList({ ...next, attachments: [...list.attachments, ...next.attachments] });
     } catch (e) {
       setError(errorText(e, t, t('files.err.load')));

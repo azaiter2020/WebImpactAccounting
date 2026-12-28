@@ -10,6 +10,7 @@ import { loadPayrollSummary, payrollSummaryCsv, type PayrollSummary } from '../l
 import { statementPrintHref } from '../lib/pay-statement';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
+import { useLatest } from '../lib/use-loads';
 
 /**
  * What each employee was paid over a window of dates, item by item, from the posted payroll runs dated in it:
@@ -23,15 +24,20 @@ export function PayrollSummaryPanel({ token, entityId, version }: { token: strin
   const [summary, setSummary] = useState<PayrollSummary | null>(null);
   const [problem, setProblem] = useState('');
 
+  const begin = useLatest();
   const load = useCallback(async () => {
+    const latest = begin();
     try {
-      setSummary(await loadPayrollSummary(token, entityId, dates.from, dates.to));
+      const found = await loadPayrollSummary(token, entityId, dates.from, dates.to);
+      if (!latest()) return;
+      setSummary(found);
       setProblem('');
     } catch (e) {
+      if (!latest()) return;
       setSummary(null);
       setProblem(errorText(e, t, t('ps.err.load')));
     }
-  }, [token, entityId, dates, t]);
+  }, [token, entityId, dates, t, begin]);
   useEffect(() => { void load(); }, [load, version]);
 
   function show(event: FormEvent<HTMLFormElement>) {

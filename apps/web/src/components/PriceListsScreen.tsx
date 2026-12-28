@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { CsvImportPanel } from './CsvImportPanel';
 import { EmptyState } from './EmptyState';
 import { ConfirmButton } from './ConfirmButton';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { PageHeader } from './PageHeader';
@@ -27,6 +28,7 @@ import {
   samplePriceCsv, setPrices, type ImportedPrice, type PriceList, type PriceListDetail, type PriceRow,
 } from '../lib/price-lists';
 import { listEntities } from '../lib/session';
+import { useLoads } from '../lib/use-loads';
 
 const emptyRow = (date: string): PriceRow => ({ itemId: '', validFrom: date, unitPrice: '' });
 
@@ -53,17 +55,20 @@ export function PriceListsScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
     const keep = <T,>(set: (v: T) => void) => (v: T) => { if (current) set(v); };
-    listEntities(token).then((all) => { if (current) setBaseCurrency(all.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
-    listOrderItems(token, entityId).then(keep(setItems), () => {});
-    listParties(token, entityId, 'ar').then(keep(setCustomers), () => {});
-    listCurrencies(token).then(keep(setCurrencies), () => {});
+    watch('listEntities', listEntities(token).then((all) => { if (current) setBaseCurrency(all.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
+    watch('listOrderItems', listOrderItems(token, entityId).then(keep(setItems)));
+    watch('listParties', listParties(token, entityId, 'ar').then(keep(setCustomers)));
+    watch('listCurrencies', listCurrencies(token).then(keep(setCurrencies)));
     listPriceLists(token, entityId).then(keep(setLists), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadThePriceLists'))); });
     return () => { current = false; };
-  }, [token, entityId, tr]);
+  }, [token, entityId, tr, watch]);
 
   async function open(id: string, date = day) {
     setError('');
@@ -141,6 +146,7 @@ export function PriceListsScreen() {
       <main className="main">
         <PageHeader screen="ar-price-lists" title={tr('plist.title')} actions={newButton || undefined} />
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 

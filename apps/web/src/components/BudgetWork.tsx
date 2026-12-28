@@ -17,8 +17,10 @@ import { accountName, type Account } from '../lib/fx-revaluation';
 import { today } from '../lib/reconciliation';
 import { activeChoices, itemLabel, listStructure, type StructureItem } from '../lib/structure';
 import { EmptyState } from './EmptyState';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
+import { useLoads } from '../lib/use-loads';
 
 type Notify = (text: string, ok: boolean) => void;
 const STATUS_TONE = { DRAFT: 'tone-neutral', APPROVED: 'tone-success' } as const;
@@ -47,14 +49,17 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
 
+  const loads = useLoads();
+  const { settle, watch } = loads;
+
   const reload = useCallback(async () => {
-    setBudgets(await listBudgets(token, entityId).catch(() => []));
-  }, [token, entityId]);
+    setBudgets(await settle('listBudgets', listBudgets(token, entityId), []));
+  }, [token, entityId, settle]);
 
   useEffect(() => {
     void reload();
-    if (token) listFiscalYears(token, entityId).then(setYears, () => setYears([]));
-  }, [reload, token, entityId]);
+    if (token) watch('listFiscalYears', listFiscalYears(token, entityId).then(setYears, (e: unknown) => { setYears([]); throw e; }));
+  }, [reload, token, entityId, watch]);
 
   useEffect(() => {
     if (!selected || !asOf) { setComparison(null); return; }
@@ -201,6 +206,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
             </div>
           )}
         </div>
+        <LoadProblem loads={loads} />
         {!budgets && <p className="empty">{t('bud.loading')}</p>}
         {budgets && budgets.length === 0 && (
           <EmptyState icon={CircleDollarSign} title={t('bud.none')}>{t('bud.noneBody')}</EmptyState>

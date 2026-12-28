@@ -16,6 +16,7 @@ import {
   filtersFromQuery, verifyAuditChain, type ActionKind, type AuditDetail, type AuditEvent, type AuditFilters, type AuditResult,
 } from '../../lib/audit';
 import { localTime as when } from '../../lib/devices';
+import { useLatest } from '../../lib/use-loads';
 
 const KINDS: ActionKind[] = ['insert', 'update', 'delete', 'auth'];
 const RESULTS: AuditResult[] = ['SUCCESS', 'FAILURE', 'DENIED'];
@@ -41,20 +42,24 @@ export default function AuditPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const begin = useLatest();
   const load = useCallback(async (cursor: string | null) => {
     if (!token || !filters) return;
+    const latest = begin();
     setBusy(true);
     setError('');
     try {
       const page = await listAuditEvents(token, filters, cursor);
+      if (!latest()) return;
       setEvents((shown) => (cursor && shown ? [...shown, ...page.events] : page.events));
       setNext(page.nextCursor);
     } catch (e) {
+      if (!latest()) return;
       setError(errorText(e, t, t('aud.err.load')));
     } finally {
-      setBusy(false);
+      if (latest()) setBusy(false);
     }
-  }, [token, filters, t]);
+  }, [token, filters, t, begin]);
   useEffect(() => { void load(null); }, [load]);
 
   async function toggle(event: AuditEvent) {

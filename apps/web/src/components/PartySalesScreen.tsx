@@ -15,6 +15,7 @@ import { saveText } from '../lib/audit';
 import { byCategory, categorySalesCsv, changeText, getItemParties, getItemSales, type ItemParties, hasCost, hasCategory, categoryText, marginOf, marginText, getPartySales, itemSalesCsv, monthStart, partySalesCsv, shareText, type ItemSales, type PartySales } from '../lib/party-sales';
 import { localToday } from '../lib/periods';
 import { statementHref } from '../lib/statements';
+import { useLatest } from '../lib/use-loads';
 
 /**
  * Sales by customer ('ar') or purchases by supplier ('ap') over a period, in the company's currency:
@@ -51,22 +52,35 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const begin = useLatest();
   const load = useCallback(async (start: string, end: string, by: View) => {
     if (!token || !entityId) return;
+    const latest = begin();
     setBusy(true);
     setError('');
     try {
       setOpened(null);
-      if (by !== 'party') { setByItem(await getItemSales(token, entityId, kind, start, end)); setReport(null); }
-      else { setReport(await getPartySales(token, entityId, kind, start, end)); setByItem(null); }
+      if (by !== 'party') {
+        const found = await getItemSales(token, entityId, kind, start, end);
+        if (!latest()) return;
+        setByItem(found);
+        setReport(null);
+      }
+      else {
+        const found = await getPartySales(token, entityId, kind, start, end);
+        if (!latest()) return;
+        setReport(found);
+        setByItem(null);
+      }
     } catch (e) {
+      if (!latest()) return;
       setReport(null);
       setByItem(null);
       setError(errorText(e, t, t(kind === 'ar' ? 'psales.ar.failed' : 'psales.ap.failed')));
     } finally {
       setBusy(false);
     }
-  }, [token, entityId, kind, t]);
+  }, [token, entityId, kind, t, begin]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(from, to, view); }, [load]);

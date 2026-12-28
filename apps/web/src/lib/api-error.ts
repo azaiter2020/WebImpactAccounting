@@ -14,6 +14,8 @@ import { MESSAGES, type MessageKey, type Translate } from './i18n';
 export class ApiError extends Error {
   /** True when the reply carried no words of its own and `message` is only the client's English fallback. */
   wordless = false;
+  /** The reply's HTTP status, when the error came from one. */
+  status?: number;
 
   constructor(message: string, readonly code?: string, readonly details: Record<string, string | number> = {}) {
     super(message);
@@ -33,6 +35,12 @@ export function apiErrorOf(body: { code?: unknown; details?: unknown } | null | 
 
 /** The ApiError in a failed response; `fallback` when the body says nothing usable. */
 export async function readApiError(response: Response, fallback: string): Promise<ApiError> {
+  const error = await describedError(response, fallback);
+  error.status = response.status;
+  return error;
+}
+
+async function describedError(response: Response, fallback: string): Promise<ApiError> {
   try {
     const body = await response.json();
     const message = body?.issues?.[0]?.message ?? body?.error;

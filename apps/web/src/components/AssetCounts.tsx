@@ -15,6 +15,7 @@ import { listStructure, type StructureItem } from '../lib/structure';
 import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
+import { isRefusal } from '../lib/use-loads';
 
 type Notify = (text: string, ok: boolean) => void;
 type Typed = Record<string, { result: CountResult | ''; note: string }>;
@@ -78,7 +79,13 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
     setMaking({ number: '', date: today(), branchId: '', note: '', key: globalThis.crypto.randomUUID() });
     setOpen(null);
     setProblem('');
-    if (branches.length === 0) setBranches(await listStructure(token, entityId, 'branches').catch(() => []));
+    if (branches.length === 0) {
+      try {
+        setBranches(await listStructure(token, entityId, 'branches'));
+      } catch (e) {
+        if (!isRefusal(e)) setProblem(t('fault.partial'));
+      }
+    }
   }
 
   async function make(event: FormEvent<HTMLFormElement>) {

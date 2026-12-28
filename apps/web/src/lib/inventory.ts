@@ -78,7 +78,8 @@ export async function loadGrniReconciliation(
     `${base(entityId)}/grni-reconciliation?asOfDate=${encodeURIComponent(asOfDate)}`,
     { headers: headers(token), cache: 'no-store' }
   );
-  if (!response.ok) return null;
+  if (response.status === 403) return null;
+  if (!response.ok) throw await readApiError(response, 'Unable to load the goods received');
   return (await response.json()) as GrniReconciliation;
 }
 

@@ -26,6 +26,7 @@ import {
 } from '../../../lib/expense-claims';
 import type { MessageKey } from '../../../lib/i18n';
 import { localToday } from '../../../lib/periods';
+import { useLatest } from '../../../lib/use-loads';
 
 const STATUS_TONE: Record<ClaimStatus, string> = {
   DRAFT: 'tone-neutral', SUBMITTED: 'tone-warning', REJECTED: 'tone-danger', APPROVED: 'tone-info', PAID: 'tone-success', CANCELLED: 'tone-neutral',
@@ -64,10 +65,13 @@ export default function ExpenseClaimsPage() {
   useEffect(() => { setRange(claimRangeFromAddress(globalThis.location.search)); }, []);
   const ranged = !!range && Object.keys(range).length > 0;
 
+  const begin = useLatest();
   const reload = useCallback(async () => {
     if (!entityId || !range) return;
-    setList(await listClaims(token, entityId, filter, range));
-  }, [token, entityId, filter, range]);
+    const latest = begin();
+    const found = await listClaims(token, entityId, filter, range);
+    if (latest()) setList(found);
+  }, [token, entityId, filter, range, begin]);
 
   useEffect(() => {
     if (!entityId || !canOpen('/ap/expense-claims', access)) return;

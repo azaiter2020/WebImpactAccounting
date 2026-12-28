@@ -9,6 +9,7 @@ import { RecordHistory } from './RecordHistory';
 import { RefundPanel } from './RefundPanel';
 import { ChequeBouncePanel } from './ChequeBouncePanel';
 import { EmptyState } from './EmptyState';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { PartyHoldNote } from './PartyHold';
@@ -33,6 +34,7 @@ import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { useSeries } from './useSeries';
+import { useLoads } from '../lib/use-loads';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `set-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -70,14 +72,17 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   const openId = selected?.id ?? null;
   const countFiles = useCallback((count: number) => setSettlements((rows) => withFileCount(rows, openId, count)), [openId]);
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
-    listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
-    listParties(token, entityId, kind).then((list) => { if (current) setParties(list); }, () => {});
-    if (allowCreate) listCashAccounts(token, entityId).then((list) => { if (current) setCashAccounts(list.filter((c) => c.isActive)); }, () => {});
+    watch('listEntities', listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
+    watch('listParties', listParties(token, entityId, kind).then((list) => { if (current) setParties(list); }));
+    if (allowCreate) watch('listCashAccounts', listCashAccounts(token, entityId).then((list) => { if (current) setCashAccounts(list.filter((c) => c.isActive)); }));
     return () => { current = false; };
-  }, [token, entityId, kind, allowCreate, t.settlement, tr]);
+  }, [token, entityId, kind, allowCreate, t.settlement, tr, watch]);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -228,6 +233,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
           </>} />
 
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {error && (
           <div className="error" role="alert">
             <p>{error}</p>

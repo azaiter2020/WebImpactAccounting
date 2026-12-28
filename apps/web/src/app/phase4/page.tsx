@@ -18,6 +18,7 @@ import { PayItemsPanel, RemittancesPanel } from '../../components/PayrollSetup';
 import { EmptyState } from '../../components/EmptyState';
 import { ProjectProfitPanel, ProjectsPanel, TaskChoice } from '../../components/ProjectWork';
 import { ProjectTimePanel } from '../../components/ProjectTime';
+import { LoadProblem } from '../../components/LoadProblem';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -40,6 +41,7 @@ import {
 } from '../../lib/payroll';
 import { projectName, type Project } from '../../lib/projects';
 import { today } from '../../lib/reconciliation';
+import { useLatest, useLoads } from '../../lib/use-loads';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
@@ -56,16 +58,25 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `p4-${Date.now()}-${Ma
 
 export default function PhaseFourPage() {
   const [section, setSection] = useState<Section>('assets');
+  // Each tab's figures load when it is first opened, not all of them with the page.
+  const [seen, setSeen] = useState<ReadonlySet<Section>>(new Set());
+  const openSection = useCallback((next: Section) => {
+    setSection(next);
+    setSeen((now) => (now.has(next) ? now : new Set(now).add(next)));
+  }, []);
+  const needs = { assets: seen.has('assets'), tax: seen.has('tax'), payroll: seen.has('payroll'), projects: seen.has('projects') };
+  /** The lists that have been asked for and answered, so an empty one is not shown before its answer. */
+  const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   // A budget or payroll run named in the address (from the approvals inbox) opens on load.
   const [linked, setLinked] = useState<{ budget: string | null; run: string | null; leave: string | null; project: string | null; time: { projectId: string; from: string } | null }>({ budget: null, run: null, leave: null, project: null, time: null });
   useEffect(() => {
     const params = new URL(globalThis.location.href).searchParams;
     const named = params.get('section');
-    if (named && (SECTIONS as string[]).includes(named)) setSection(named as Section);
+    openSection(named && (SECTIONS as string[]).includes(named) ? named as Section : 'assets');
     const id = (key: string) => { const v = params.get(key); return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null; };
     const from = params.get('from');
     setLinked({ budget: id('budget'), run: id('run'), leave: id('leave'), project: id('project'), time: id('time') ? { projectId: id('time')!, from: from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '' } : null });
-  }, []);
+  }, [openSection]);
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [tax, setTax] = useState<SummaryItem[]>([]);
   const [taxByCode, setTaxByCode] = useState<SummaryItem[]>([]);
@@ -97,57 +108,67 @@ export default function PhaseFourPage() {
   const [payrollRec, setPayrollRec] = useState<PayrollReconciliation | null | undefined>(undefined);
   const { token, entityId, access, session } = useSession();
   const { t, locale } = useLocale();
+  const loads = useLoads();
+  const { settle, watch } = loads;
   const notify = (text: string, ok: boolean) => setMessage({ text, ok });
 
-  const loadData = useCallback(async () => {
-    if (!entityId) return;
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const [assetsResponse, taxResponse, projectsResponse] = await Promise.all([
-      fetch(`/api/v1/entities/${entityId}/assets`, { headers, cache: 'no-store' }),
-      fetch(`/api/v1/entities/${entityId}/tax-summary`, { headers, cache: 'no-store' }),
-      fetch(`/api/v1/entities/${entityId}/project-costs`, { headers, cache: 'no-store' }),
-    ]);
-    if (assetsResponse.ok) setAssets((await assetsResponse.json()).assets || []);
-    if (taxResponse.ok) {
-      const taxBody = await taxResponse.json();
-      setTax(taxBody.summary || []);
-      setTaxByCode(taxBody.byCode || []);
-    }
-    if (projectsResponse.ok) setProjects((await projectsResponse.json()).projects || []);
-  }, [entityId, token]);
-
-  useEffect(() => { void loadData(); }, [loadData]);
+  /** One of the page's own lists: kept as it was when it cannot be loaded, and the page says so. */
+  const loadPart = useCallback(async (path: string, wanted: boolean, use: (body: Record<string, never[]>) => void) => {
+    if (!entityId || !wanted) return;
+    const body = await settle(path, fetch(`/api/v1/entities/${entityId}/${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: 'no-store',
+    }).then(async (response) => {
+      if (!response.ok) throw await readApiError(response, 'Unable to load the page');
+      return response.json();
+    }), null);
+    if (body) use(body);
+    setLoaded((now) => new Set(now).add(path));
+  }, [entityId, token, settle]);
+  const loadAssets = useCallback(() => loadPart('assets', needs.assets, (body) => setAssets(body['assets'] ?? [])), [loadPart, needs.assets]);
+  const loadTax = useCallback(() => loadPart('tax-summary', needs.tax, (body) => { setTax(body['summary'] ?? []); setTaxByCode(body['byCode'] ?? []); }), [loadPart, needs.tax]);
+  const loadProjects = useCallback(() => loadPart('project-costs', needs.projects, (body) => setProjects(body['projects'] ?? [])), [loadPart, needs.projects]);
+  useEffect(() => { void loadAssets(); }, [loadAssets]);
+  useEffect(() => { void loadTax(); }, [loadTax]);
+  useEffect(() => { void loadProjects(); }, [loadProjects]);
+  const loadData = async () => { await Promise.all([loadAssets(), loadTax(), loadProjects()]); };
 
   const loadCategories = useCallback(async () => {
-    if (!entityId) return;
-    setCategories(await listCategories(token, entityId).catch(() => []));
-  }, [entityId, token]);
+    if (!entityId || !needs.assets) return;
+    setCategories(await settle('listCategories', listCategories(token, entityId), []));
+  }, [entityId, token, needs.assets, settle]);
   useEffect(() => { void loadCategories(); }, [loadCategories]);
 
+  const begin = useLatest();
   const loadAssetRec = useCallback(async () => {
-    if (!entityId || !asOf) return;
-    setAssetRec(await loadAssetReconciliation(token, entityId, asOf).catch(() => null));
-  }, [entityId, token, asOf]);
+    if (!entityId || !asOf || !needs.assets) return;
+    const latest = begin();
+    const found = await settle('loadAssetReconciliation', loadAssetReconciliation(token, entityId, asOf), null);
+    if (latest()) setAssetRec(found);
+  }, [entityId, token, asOf, needs.assets, settle, begin]);
   useEffect(() => { void loadAssetRec(); }, [loadAssetRec]);
 
   const mayReadPayroll = can(access, 'readPayroll');
+  const needsPayroll = mayReadPayroll && needs.payroll;
   const loadPayroll = useCallback(async () => {
-    if (!entityId || !mayReadPayroll) return;
+    if (!entityId || !needsPayroll) return;
     const [loadedEmployees, loadedRuns, loadedAccounts] = await Promise.all([
-      listEmployees(token, entityId).catch(() => []),
-      listRuns(token, entityId).catch(() => []),
-      loadPayrollAccounts(token, entityId).catch(() => null),
+      settle('listEmployees', listEmployees(token, entityId), []),
+      settle('listRuns', listRuns(token, entityId), []),
+      settle('loadPayrollAccounts', loadPayrollAccounts(token, entityId), null),
     ]);
     setEmployees(loadedEmployees);
     setRuns(loadedRuns);
     setPayrollAccounts(loadedAccounts);
-  }, [entityId, token, mayReadPayroll]);
+  }, [entityId, token, needsPayroll, settle]);
   useEffect(() => { void loadPayroll(); }, [loadPayroll]);
 
+  const beginPayroll = useLatest();
   const loadPayrollRec = useCallback(async () => {
-    if (!entityId || !payrollAsOf || !mayReadPayroll) return;
-    setPayrollRec(await loadPayrollReconciliation(token, entityId, payrollAsOf).catch(() => null));
-  }, [entityId, token, payrollAsOf, mayReadPayroll]);
+    if (!entityId || !payrollAsOf || !needsPayroll) return;
+    const latest = beginPayroll();
+    const found = await settle('loadPayrollReconciliation', loadPayrollReconciliation(token, entityId, payrollAsOf), null);
+    if (latest()) setPayrollRec(found);
+  }, [beginPayroll, entityId, token, payrollAsOf, needsPayroll, settle]);
   useEffect(() => { void loadPayrollRec(); }, [loadPayrollRec]);
   const [payrollVersion, setPayrollVersion] = useState(0);
   const payrollChanged = useCallback(async () => { setPayrollVersion((v) => v + 1); await Promise.all([loadPayroll(), loadPayrollRec()]); }, [loadPayroll, loadPayrollRec]);
@@ -155,9 +176,9 @@ export default function PhaseFourPage() {
   useEffect(() => {
     if (!entityId || !token) return;
     let current = true;
-    listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, () => { if (current) setAccounts([]); });
+    watch('listAccounts', listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, (e: unknown) => { if (current) setAccounts([]); throw e; }));
     return () => { current = false; };
-  }, [entityId, token]);
+  }, [entityId, token, watch]);
 
   /** Posts a form to the API; on success clears it (the element is kept: React clears the event after an await). */
   async function send(event: FormEvent<HTMLFormElement>, path: string, body: Record<string, unknown>, done: (made: Record<string, unknown>) => string, failed: string) {
@@ -249,12 +270,13 @@ export default function PhaseFourPage() {
         <PageHeader screen="phase4" title="Assets, tax, payroll and projects"
           actions={(section === 'assets' && mayAddAsset && addButton(t('p4.registerAsset'))) || (section === 'projects' && mayManageProjects && addButton(t('p4.newProject'))) || undefined} />
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
 
         <div className="tabs section-tabs" role="tablist" aria-label={t('p4.area')}>
           {SECTIONS.map((key) => (
             <button key={key} type="button" role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'}
-              onClick={() => { setSection(key); setAdding(false); }}>{t(`p4.tab.${key}`)}</button>
+              onClick={() => { openSection(key); setAdding(false); }}>{t(`p4.tab.${key}`)}</button>
           ))}
         </div>
 
@@ -477,7 +499,8 @@ export default function PhaseFourPage() {
           </>
         )}
 
-        {section === 'tax' && (
+        {section === 'tax' && !loaded.has('tax-summary') && entityId && <p className="muted" role="status">{t('rep.loading')}</p>}
+        {section === 'tax' && (loaded.has('tax-summary') || !entityId) && (
           <section className="panel">
             <h2>{t('p4.taxSummary')}</h2>
             {tax.length === 0 ? (
@@ -556,7 +579,8 @@ export default function PhaseFourPage() {
           </>
         )}
 
-        {section === 'projects' && (
+        {section === 'projects' && !loaded.has('project-costs') && entityId && <p className="muted" role="status">{t('rep.loading')}</p>}
+        {section === 'projects' && (loaded.has('project-costs') || !entityId) && (
           <>
             {mayManageProjects && adding && (
               <section className="panel">

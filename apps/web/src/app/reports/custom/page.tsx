@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
 import { LayoutEditor } from '../../../components/LayoutEditor';
+import { LoadProblem } from '../../../components/LoadProblem';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -21,6 +22,7 @@ import {
   LAYOUT_STATEMENTS, adoptTemplate, exampleLayout, localized, statementLabel, getLayout, layoutForm, layoutRequest, listLayouts, listRuns, reproduceRun, runLayout, saveLayout, saveRun, saveTemplate, templateBlockers,
   type LayoutForm, type LayoutReport, type LayoutStatement, type LayoutSummary, type Reproduction, type RunOptions, type RunSummary,
 } from '../../../lib/statement-layouts';
+import { useLoads } from '../../../lib/use-loads';
 
 const ROW_CLASS: Record<string, string> = { HEADING: 'row-section', ACCOUNTS: 'row-heading', TOTAL: 'row-total', CASH_BALANCE: 'row-subtotal' };
 
@@ -109,16 +111,19 @@ export default function CustomStatementsPage() {
     return () => { current = false; };
   }, [locale, token, entityId, arabicNames]);
 
+  const loads = useLoads();
+  const { settle } = loads;
+
   const load = useCallback(async () => {
     if (!token || !entityId) return;
     try {
-      const [list, saved] = await Promise.all([listLayouts(token, entityId), listRuns(token, entityId).catch(() => [])]);
+      const [list, saved] = await Promise.all([listLayouts(token, entityId), settle('listRuns', listRuns(token, entityId), [])]);
       setLayouts(list);
       setRuns(saved);
     } catch (e) {
       setError(errorText(e, t, t('cs.err.loadAll')));
     }
-  }, [token, entityId, t]);
+  }, [token, entityId, t, settle]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -250,6 +255,7 @@ export default function CustomStatementsPage() {
               </select>
             </span>
           ) : undefined} />
+        <LoadProblem loads={loads} />
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}

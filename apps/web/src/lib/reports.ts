@@ -518,7 +518,7 @@ type Fetch = typeof fetch;
 
 /** The API refused the options (e.g. no fiscal period covers the date). */
 export class ReportError extends ApiError {
-  constructor(message: string, readonly status: number, code?: string, details?: Record<string, string | number>) {
+  constructor(message: string, override readonly status: number, code?: string, details?: Record<string, string | number>) {
     super(message, code, details);
   }
 }

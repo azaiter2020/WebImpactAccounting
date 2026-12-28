@@ -12,8 +12,10 @@ import { listCurrencies, type Currency } from '../lib/currencies';
 import { listEntities, type Entity } from '../lib/session';
 import { CurrencySelect } from './CurrencySelect';
 import { GroupMembers } from './GroupMembers';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
+import { useLoads } from '../lib/use-loads';
 
 
 /** Consolidation groups: create, list, edit, deactivate and reactivate. */
@@ -39,15 +41,18 @@ export function ConsolidationGroups() {
     }
   }
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!token) return;
     let current = true;
     void load();
-    listEntities(token).then((list) => { if (current) setEntities(list); }, () => {});
-    listCurrencies(token).then((list) => { if (current) setCurrencies(list); }, () => {});
+    watch('listEntities', listEntities(token).then((list) => { if (current) setEntities(list); }));
+    watch('listCurrencies', listCurrencies(token).then((list) => { if (current) setCurrencies(list); }));
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, watch]);
 
   const entityName = (id: string) => entities.find((e) => e.id === id)?.name ?? id;
 
@@ -131,6 +136,7 @@ export function ConsolidationGroups() {
         <div className="card"><h2>{t('grp.activeGroups')}</h2><strong>{groups.filter((g) => g.status === 'ACTIVE').length}</strong></div>
         <div className="card"><h2>{t('grp.runs')}</h2><strong>{groups.reduce((sum, g) => sum + (g.runs ?? 0), 0)}</strong></div>
       </section>
+      <LoadProblem loads={loads} />
       {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
 
       {canManage && !editing && (

@@ -4,6 +4,7 @@ import { ClipboardPen, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { PageHeader } from './PageHeader';
@@ -29,6 +30,7 @@ import {
   type OrderPlan, type Requisition, type RequisitionDetail, type RequisitionForm, type RequisitionLineForm, type RequisitionMove, type RequisitionStatus,
 } from '../lib/requisitions';
 import { listEntities } from '../lib/session';
+import { useLoads } from '../lib/use-loads';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `preq-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const TONE: Record<RequisitionStatus, string> = {
@@ -61,18 +63,21 @@ export function RequisitionsScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
     const keep = <T,>(set: (v: T) => void) => (v: T) => { if (current) set(v); };
-    listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
-    listParties(token, entityId, 'ap').then(keep(setSuppliers), () => {});
-    listOrderItems(token, entityId).then(keep(setItems), () => {});
-    listWarehouses(token, entityId).then(keep(setWarehouses), () => {});
-    listCurrencies(token).then(keep(setCurrencies), () => {});
+    watch('listEntities', listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
+    watch('listParties', listParties(token, entityId, 'ap').then(keep(setSuppliers)));
+    watch('listOrderItems', listOrderItems(token, entityId).then(keep(setItems)));
+    watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
+    watch('listCurrencies', listCurrencies(token).then(keep(setCurrencies)));
     listRequisitions(token, entityId).then(keep(setList), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheRequisitions'))); });
     return () => { current = false; };
-  }, [token, entityId, tr]);
+  }, [token, entityId, tr, watch]);
 
   // A requisition named in the address (from the approvals inbox) opens on load.
   useRecordInAddress(Boolean(token && entityId), (id) => {
@@ -208,6 +213,7 @@ export function RequisitionsScreen() {
           </>} />
 
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 

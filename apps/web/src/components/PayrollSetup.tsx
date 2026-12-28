@@ -18,7 +18,9 @@ import { EmployeeClearancePanel } from './EmployeeClearance';
 import { EmptyState } from './EmptyState';
 import { LebanonPackPanel } from './LebanonPackPanel';
 import { ConfirmButton } from './ConfirmButton';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
+import { useLoads } from '../lib/use-loads';
 
 type Notify = (text: string, ok: boolean) => void;
 type Common = { token: string | null; entityId: string; notify: Notify; onChanged: () => Promise<void> };
@@ -38,7 +40,10 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const summary = useElementSummary();
-  const load = useCallback(async () => { setItems(await listElements(token, entityId).catch(() => [])); }, [token, entityId]);
+  const loads = useLoads();
+  const { settle } = loads;
+
+  const load = useCallback(async () => { setItems(await settle('listElements', listElements(token, entityId), [])); }, [token, entityId, settle]);
   useEffect(() => { void load(); }, [load]);
   const set = (change: Partial<ElementForm>) => setForm((f) => (f ? { ...f, ...change } : f));
 
@@ -89,6 +94,7 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
         <h2>{t('pi.title')} {items && <span className="tab-count">{items.length}</span>}</h2>
         {items && items.length > 0 && addButton}
       </div>
+      <LoadProblem loads={loads} />
       <p className="muted">{t('pi.intro')}</p>
       {form && (
         <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={editingId ? t('pi.editTitle', { code: form.code }) : t('pi.add')}>
@@ -218,11 +224,13 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
 
+  const loads = useLoads();
+  const { settle } = loads;
   const load = useCallback(async () => {
-    const [e, list] = await Promise.all([getEmployee(token, entityId, employeeId), listElements(token, entityId).catch(() => [])]);
+    const [e, list] = await Promise.all([getEmployee(token, entityId, employeeId), settle('listElements', listElements(token, entityId), [])]);
     setEmployee(e);
     setElements(list);
-  }, [token, entityId, employeeId]);
+  }, [token, entityId, employeeId, settle]);
   useEffect(() => { void load().catch((e: unknown) => setProblem(errorText(e, t, t('pe.loadFailed')))); }, [load, t]);
 
   async function act(work: () => Promise<unknown>, done: string) {
@@ -257,6 +265,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
         <h2>{t('pe.title', { number: employee.employee_number })} <span className={`state ${active ? 'tone-success' : 'tone-neutral'}`}>{active ? t('pay.emp.active') : t('pe.ended')}</span></h2>
         <button className="button secondary" type="button" onClick={onClose}>{t('pr.close')}</button>
       </div>
+      <LoadProblem loads={loads} />
       <dl className="facts">
         <dt>{t('pay.emp.name')}</dt><dd>{employee.first_name} {employee.last_name}{employee.name_ar ? <> · <bdi>{employee.name_ar}</bdi></> : null}</dd>
         {employee.job_title && (<><dt>{t('pe.jobTitle')}</dt><dd>{employee.job_title}</dd></>)}
@@ -389,7 +398,9 @@ export function RemittancesPanel({ token, entityId, notify, onChanged, chart, ca
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
-  const load = useCallback(async () => { setData(await listRemittances(token, entityId).catch(() => null)); }, [token, entityId]);
+  const loads = useLoads();
+  const { settle } = loads;
+  const load = useCallback(async () => { setData(await settle('listRemittances', listRemittances(token, entityId), null)); }, [token, entityId, settle]);
   useEffect(() => { void load(); }, [load, version]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -427,6 +438,7 @@ export function RemittancesPanel({ token, entityId, notify, onChanged, chart, ca
           </button>
         )}
       </div>
+      <LoadProblem loads={loads} />
       <p className="muted">{t('rm.intro')}</p>
       {data && (
         <dl className="facts">

@@ -17,6 +17,7 @@ import { registerPrintHref } from '../lib/register-print';
 import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
+import { useLatest } from '../lib/use-loads';
 
 type Notify = (text: string, ok: boolean) => void;
 type Common = { token: string | null; entityId: string; notify: Notify; onChanged: () => Promise<void> };
@@ -284,14 +285,18 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
 
+  const begin = useLatest();
   const load = useCallback(async () => {
+    const latest = begin();
     try {
-      setRun(await getRun(token, entityId, runId));
+      const found = await getRun(token, entityId, runId);
+      if (!latest()) return;
+      setRun(found);
       setError('');
     } catch (e) {
-      setError(errorText(e, t, t('pr.loadFailed')));
+      if (latest()) setError(errorText(e, t, t('pr.loadFailed')));
     }
-  }, [token, entityId, runId, t]);
+  }, [token, entityId, runId, t, begin]);
   useEffect(() => { void load(); }, [load]);
 
   async function act(work: () => Promise<RunDetail | null>, done: string) {

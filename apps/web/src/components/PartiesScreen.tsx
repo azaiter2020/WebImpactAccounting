@@ -5,6 +5,7 @@ import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
 import { PartyContactsPanel } from './PartyContacts';
@@ -30,6 +31,7 @@ import {
   PARTY_TEXT, accountLockReason, holdOf, assignControlAccount, bankDetailsChanged, createParty, partiesWithoutAccount, createPartyRequest, listPartyRecords, newPartyForm, partyForm, partyFormProblem,
   updateParty, updatePartyRequest, type PartyForm, type PartyRecord,
 } from '../lib/parties';
+import { useLoads } from '../lib/use-loads';
 
 /** Customers (kind 'ar') or suppliers (kind 'ap'): the list, a new one, and editing one. */
 export function PartiesScreen({ kind }: { kind: Kind }) {
@@ -87,6 +89,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
     }
   }
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
@@ -95,14 +100,14 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
       (list) => { if (current) setAccounts(list.filter((a) => a.accountType === p.accountType)); },
       () => { /* Then none to choose; the screen says so. */ },
     );
-    listCurrencies(token).then((list) => { if (current) setCurrencies(list); }, () => {});
+    watch('listCurrencies', listCurrencies(token).then((list) => { if (current) setCurrencies(list); }));
     listEntities(token).then(
       (entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); },
       () => {},
     );
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, entityId, kind]);
+  }, [token, entityId, kind, watch]);
 
   async function download() {
     if (!token || !entityId) return;
@@ -214,6 +219,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
             {newButton}
           </>} />
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
 
         {importing && token && entityId && (

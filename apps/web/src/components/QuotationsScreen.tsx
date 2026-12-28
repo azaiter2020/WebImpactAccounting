@@ -4,6 +4,7 @@ import { FileSignature, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { PartyHoldNote } from './PartyHold';
@@ -31,6 +32,7 @@ import {
   saveQuotation, suggestedOrderNumber, type Quotation, type QuotationAction, type QuotationDetail, type QuotationForm, type QuotationStatus,
 } from '../lib/quotations';
 import { listEntities } from '../lib/session';
+import { useLoads } from '../lib/use-loads';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `quo-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const TONE: Record<QuotationStatus, string> = { DRAFT: 'tone-neutral', SENT: 'tone-info', ACCEPTED: 'tone-success', DECLINED: 'tone-warning', CANCELLED: 'tone-neutral' };
@@ -60,18 +62,21 @@ export function QuotationsScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
     const keep = <T,>(set: (v: T) => void) => (v: T) => { if (current) set(v); };
-    listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
-    listParties(token, entityId, 'ar').then(keep(setParties), () => {});
-    listOrderItems(token, entityId).then(keep(setItems), () => {});
-    listWarehouses(token, entityId).then(keep(setWarehouses), () => {});
-    listCurrencies(token).then(keep(setCurrencies), () => {});
+    watch('listEntities', listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
+    watch('listParties', listParties(token, entityId, 'ar').then(keep(setParties)));
+    watch('listOrderItems', listOrderItems(token, entityId).then(keep(setItems)));
+    watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
+    watch('listCurrencies', listCurrencies(token).then(keep(setCurrencies)));
     listQuotations(token, entityId).then(keep(setQuotations), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheQuotations'))); });
     return () => { current = false; };
-  }, [token, entityId, tr]);
+  }, [token, entityId, tr, watch]);
 
   async function open(id: string) {
     setError('');
@@ -217,6 +222,7 @@ export function QuotationsScreen() {
           </>} />
 
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 

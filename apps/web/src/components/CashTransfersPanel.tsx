@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ArrowRightLeft, Paperclip } from 'lucide-react';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { RateField } from './RateField';
@@ -19,6 +20,7 @@ import { today } from '../lib/reconciliation';
 import { transferPrintHref } from '../lib/transfer-print';
 import { listEntities } from '../lib/session';
 import { useSeries } from './useSeries';
+import { useLoads } from '../lib/use-loads';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `xfer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -43,20 +45,23 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
   const series = useSeries(token, entityId, 'CASH_TRANSFER', canTransfer, key);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
+  const loads = useLoads();
+  const { settle } = loads;
+
   const load = useCallback(async () => {
     if (!token || !entityId) return;
-    setTransfers(await listTransfers(token, entityId).catch(() => []));
-  }, [token, entityId]);
+    setTransfers(await settle('listTransfers', listTransfers(token, entityId), []));
+  }, [token, entityId, settle]);
 
   useEffect(() => { void load(); }, [load]);
   // The accounts as they are when the form opens (one may have been added or retired since).
   const open = useCallback(async () => {
     setMessage(null);
-    const [list, entities] = await Promise.all([listCashAccounts(token, entityId).catch(() => []), listEntities(token).catch(() => [])]);
+    const [list, entities] = await Promise.all([settle('listCashAccounts', listCashAccounts(token, entityId), []), settle('listEntities', listEntities(token), [])]);
     setAccounts(list);
     setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? '');
     setForm(newTransferForm(today()));
-  }, [token, entityId]);
+  }, [token, entityId, settle]);
 
   const active = accounts.filter((a) => a.isActive);
   const edit = (change: Partial<TransferForm>) => setForm((f) => (f ? { ...f, ...change } : f));
@@ -95,6 +100,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
         )}
       </div>
       <p className="muted">{t('xfer.intro')}</p>
+      <LoadProblem loads={loads} />
       {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
 
       {form && (

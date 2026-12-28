@@ -3,6 +3,7 @@
 import { Factory, Layers, PackageCheck, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '../../components/EmptyState';
+import { LoadProblem } from '../../components/LoadProblem';
 import { useLocale } from '../../components/LocaleProvider';
 import {
   BomsPanel, ManufacturingAccountsPanel, NewOrderForm, OrderView, OrdersTable, WipPanel,
@@ -13,7 +14,7 @@ import { useSession } from '../../components/SessionProvider';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can, canOpen } from '../../lib/access';
-import { errorText } from '../../lib/api-error';
+import { errorText, readApiError } from '../../lib/api-error';
 import { formatAmount, sumAmounts } from '../../lib/amounts';
 import { listAccounts, type Account } from '../../lib/fx-revaluation';
 import { listWarehouses, type Item, type Warehouse } from '../../lib/inventory';
@@ -22,6 +23,7 @@ import {
   type Bom, type ManufacturingAccounts, type OrderDetail, type ProductionOrder, type WipReconciliation,
 } from '../../lib/manufacturing';
 import { today } from '../../lib/reconciliation';
+import { useLatest, useLoads } from '../../lib/use-loads';
 
 const SECTIONS = ['orders', 'boms', 'wip'] as const;
 type Section = (typeof SECTIONS)[number];
@@ -47,25 +49,31 @@ export default function ManufacturingPage() {
   const mayManageAccounts = can(access, 'manageManufacturingAccounts');
   const notify = (text: string, ok: boolean) => setMessage(text ? { text, ok } : null);
 
+  const loads = useLoads();
+  const { settle, watch } = loads;
+
   const loadOrders = useCallback(async () => {
     if (!entityId) return;
-    setOrders(await listOrders(token, entityId).catch(() => []));
-  }, [token, entityId]);
+    setOrders(await settle('listOrders', listOrders(token, entityId), []));
+  }, [token, entityId, settle]);
 
   const loadBoms = useCallback(async () => {
     if (!entityId) return;
-    setBoms(await listBoms(token, entityId).catch(() => []));
-  }, [token, entityId]);
+    setBoms(await settle('listBoms', listBoms(token, entityId), []));
+  }, [token, entityId, settle]);
 
   const loadSettings = useCallback(async () => {
     if (!entityId) return;
-    setSettings(await getManufacturingAccounts(token, entityId).catch(() => null));
-  }, [token, entityId]);
+    setSettings(await settle('getManufacturingAccounts', getManufacturingAccounts(token, entityId), null));
+  }, [token, entityId, settle]);
 
+  const begin = useLatest();
   const loadWipNow = useCallback(async () => {
     if (!entityId || !asOf) return;
-    setWip(await loadWip(token, entityId, asOf).catch(() => null));
-  }, [token, entityId, asOf]);
+    const latest = begin();
+    const found = await settle('loadWip', loadWip(token, entityId, asOf), null);
+    if (latest()) setWip(found);
+  }, [token, entityId, asOf, settle, begin]);
 
   useEffect(() => { void loadOrders(); }, [loadOrders]);
   useEffect(() => { void loadBoms(); }, [loadBoms]);
@@ -76,13 +84,13 @@ export default function ManufacturingPage() {
     if (!token || !entityId) return;
     let current = true;
     const headers = { Authorization: `Bearer ${token}` };
-    fetch(`/api/v1/entities/${entityId}/items`, { headers, cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : { items: [] }))
-      .then((body: { items?: Item[] }) => { if (current) setItems(body.items ?? []); }, () => {});
-    listWarehouses(token, entityId).then((w) => { if (current) setWarehouses(w); }, () => {});
-    listAccounts(token, entityId).then((a) => { if (current) setAccounts(a); }, () => { if (current) setAccounts([]); });
+    watch('items', fetch(`/api/v1/entities/${entityId}/items`, { headers, cache: 'no-store' })
+      .then(async (r) => { if (!r.ok) throw await readApiError(r, 'Unable to load the items'); return r.json(); })
+      .then((body: { items?: Item[] }) => { if (current) setItems(body.items ?? []); }));
+    watch('listWarehouses', listWarehouses(token, entityId).then((w) => { if (current) setWarehouses(w); }));
+    watch('listAccounts', listAccounts(token, entityId).then((a) => { if (current) setAccounts(a); }, (e: unknown) => { if (current) setAccounts([]); throw e; }));
     return () => { current = false; };
-  }, [token, entityId]);
+  }, [token, entityId, watch]);
 
   async function openOrder(id: string) {
     if (!entityId) return;
@@ -134,6 +142,7 @@ export default function ManufacturingPage() {
       <main className="main">
         <PageHeader screen="manufacturing" title="Manufacturing" actions={newButton} />
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
         {settings === null && section !== 'wip' && (
           <p className="warning-text">{t('mf.acc.missing')} {mayManageAccounts && <button className="link-button" type="button" onClick={() => setSection('wip')}>{t('mf.acc.setUp')}</button>}</p>

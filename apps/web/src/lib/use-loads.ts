@@ -7,7 +7,7 @@ export const isRefusal = (error: unknown) => error instanceof ApiError && error.
 /**
  * For a screen that fills itself from several calls: a part that fails is shown empty, and the
  * screen says so (LoadProblem) instead of letting an empty list pass for "there is nothing".
- * Put `attempt` in the dependencies of what loads: "Try again" changes it, which loads again.
+ * "Try again" changes `settle` and `watch`, so an effect that depends on them loads again.
  */
 export function useLoads() {
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
@@ -30,9 +30,12 @@ export function useLoads() {
       note(name, !isRefusal(error));
       return empty;
     }
-  }, [note]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt`: a new function is what makes the screen load again
+  }, [note, attempt]);
+  /** For a call whose answer its own `then` puts away: only notes whether it failed. */
+  const watch = useCallback((name: string, handled: Promise<unknown>) => { void settle(name, handled, undefined); }, [settle]);
   const retry = useCallback(() => { setFailed(new Set()); setAttempt((n) => n + 1); }, []);
-  return useMemo(() => ({ failed: failed.size > 0, attempt, settle, retry }), [failed, attempt, settle, retry]);
+  return useMemo(() => ({ failed: failed.size > 0, settle, watch, retry }), [failed, settle, watch, retry]);
 }
 
 /**

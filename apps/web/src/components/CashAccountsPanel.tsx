@@ -2,6 +2,7 @@
 
 import { Archive, ArchiveRestore, List, Pencil, Plus } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { CashAccountActivity } from './CashAccountActivity';
@@ -11,6 +12,7 @@ import { cashAccountProblem, createCashAccount, listCashAccounts, updateCashAcco
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { accountLabel, listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { listEntities } from '../lib/session';
+import { useLoads } from '../lib/use-loads';
 
 const blank = (currency: string): CashAccountForm => ({ code: '', name: '', accountType: 'BANK', currency, glAccountId: '', bankName: '', iban: '' });
 
@@ -32,20 +34,23 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
+  const loads = useLoads();
+  const { settle, watch } = loads;
+
   const load = useCallback(async () => {
     if (!token || !entityId) return;
-    setAccounts(await listCashAccounts(token, entityId).catch(() => []));
-  }, [token, entityId]);
+    setAccounts(await settle('listCashAccounts', listCashAccounts(token, entityId), []));
+  }, [token, entityId, settle]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!token || !entityId || !canManage) return;
     let current = true;
-    listAccounts(token, entityId).then((list) => { if (current) setLedger(list); }, () => {});
-    listCurrencies(token).then((list) => { if (current) setCurrencies(list); }, () => {});
-    listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
+    watch('listAccounts', listAccounts(token, entityId).then((list) => { if (current) setLedger(list); }));
+    watch('listCurrencies', listCurrencies(token).then((list) => { if (current) setCurrencies(list); }));
+    watch('listEntities', listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
     return () => { current = false; };
-  }, [token, entityId, canManage]);
+  }, [token, entityId, canManage, watch]);
 
   const assets = postableAccounts(ledger.filter((a) => a.accountType === 'ASSET'));
   const edit = (change: Partial<CashAccountForm>) => setForm((f) => (f ? { ...f, ...change } : f));
@@ -93,6 +98,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
         )}
       </div>
       <p className="muted">{t('cashacc.intro')}</p>
+      <LoadProblem loads={loads} />
       {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
 
       {form && (

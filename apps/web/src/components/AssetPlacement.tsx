@@ -11,6 +11,7 @@ import { listEmployees, type Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { listStructure, type StructureItem } from '../lib/structure';
 import { useLocale } from './LocaleProvider';
+import { isRefusal } from '../lib/use-loads';
 
 type Choices = { branches: StructureItem[]; departments: StructureItem[]; costCenters: StructureItem[]; employees: Employee[] };
 
@@ -45,13 +46,17 @@ export function AssetPlacementPanel({ token, entityId, assetId, disposed, canMov
     setForm(placementForm(now, today()));
     setProblem('');
     if (choices) return;
+    let missing = false;
+    const orNone = <T,>(list: Promise<T[]>): Promise<T[]> => list.catch((e: unknown) => { if (!isRefusal(e)) missing = true; return []; });
     const [branches, departments, costCenters, employees] = await Promise.all([
-      listStructure(token, entityId, 'branches').catch(() => []),
-      listStructure(token, entityId, 'departments').catch(() => []),
-      listStructure(token, entityId, 'cost_centers').catch(() => []),
-      canReadEmployees ? listEmployees(token, entityId).catch(() => []) : Promise.resolve([]),
+      orNone(listStructure(token, entityId, 'branches')),
+      orNone(listStructure(token, entityId, 'departments')),
+      orNone(listStructure(token, entityId, 'cost_centers')),
+      canReadEmployees ? orNone(listEmployees(token, entityId)) : Promise.resolve([]),
     ]);
-    setChoices({ branches, departments, costCenters, employees });
+    // Opened again, the form asks once more for what it did not get.
+    if (missing) setProblem(t('fault.partial'));
+    setChoices(missing ? null : { branches, departments, costCenters, employees });
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {

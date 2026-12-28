@@ -2,6 +2,7 @@
 
 import { CalendarClock, Pause, Pencil, Play, Plus, Printer, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { LoadProblem } from '../../../components/LoadProblem';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -15,6 +16,7 @@ import {
   listSchedules, parseRecipients, timingOf, updateSchedule, weekdayName,
   type ReportDefinition, type ReportRun, type Schedule, type Statement, type Timing,
 } from '../../../lib/report-schedules';
+import { useLoads } from '../../../lib/use-loads';
 
 const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : '—');
 
@@ -56,17 +58,20 @@ export default function ScheduledReportsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const loads = useLoads();
+  const { settle } = loads;
+
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const [s, d, r] = await Promise.all([listSchedules(token), listDefinitions(token), listRuns(token).catch(() => [] as ReportRun[])]);
+      const [s, d, r] = await Promise.all([listSchedules(token), listDefinitions(token), settle('listRuns', listRuns(token), [] as ReportRun[])]);
       setSchedules(s);
       setDefinitions(d);
       setRuns(r);
     } catch (e) {
       setError(errorText(e, t, t('sched.err.load')));
     }
-  }, [token, t]);
+  }, [token, t, settle]);
   useEffect(() => { void load(); }, [load]);
 
   const definitionById = useMemo(() => new Map(definitions.map((d) => [d.id, d])), [definitions]);
@@ -165,6 +170,7 @@ export default function ScheduledReportsPage() {
           {entityId && !editor && <button type="button" className="button" onClick={() => open(null)}><Plus size={16} aria-hidden="true" /> {t('sched.new')}</button>}
         </>} />
 
+        <LoadProblem loads={loads} />
         <SessionNotice />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}

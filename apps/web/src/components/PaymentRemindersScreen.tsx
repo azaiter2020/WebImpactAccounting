@@ -18,6 +18,7 @@ import {
   emailStatusKey, getDueReminders, levelKey, listReminders, parseMinDays, recordReminder, reminderPrintHref,
   type CurrencyTotal, type DueList, type Reminder,
 } from '../lib/payment-reminders';
+import { useLatest } from '../lib/use-loads';
 
 const LEVEL_TONE = ['tone-neutral', 'tone-info', 'tone-warning', 'tone-danger'];
 
@@ -35,12 +36,15 @@ export function PaymentRemindersScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const minDays = parseMinDays(minDaysText);
 
+  const begin = useLatest();
   const load = useCallback(async () => {
     if (!entityId || minDays === null || !asOf) return;
+    const latest = begin();
     const [list, recorded] = await Promise.all([getDueReminders(token, entityId, asOf, minDays), listReminders(token, entityId)]);
+    if (!latest()) return;
     setDue(list);
     setHistory(recorded);
-  }, [token, entityId, asOf, minDays]);
+  }, [token, entityId, asOf, minDays, begin]);
 
   useEffect(() => {
     if (!entityId || !canOpen('/ar/reminders', access)) return;

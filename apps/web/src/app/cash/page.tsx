@@ -16,6 +16,7 @@ import { formatAmount } from '../../lib/amounts';
 import { describeSource } from '../../lib/journals';
 import { loadReconciliation, reconciliationState, today, type Reconciliation, type ReconciliationSide } from '../../lib/reconciliation';
 import { subledgerReconciliationHref } from '../../lib/subledger-reconciliation-print';
+import { useLatest } from '../../lib/use-loads';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 
@@ -29,12 +30,14 @@ export default function CashPage() {
   const { token, entityId } = useSession();
   const { t } = useLocale();
 
+  const begin = useLatest();
   const load = useCallback(async (): Promise<Reconciliation | null> => {
     if (!entityId || !asOf) return null;
+    const latest = begin();
     const data = await loadReconciliation(token, entityId, asOf).catch(() => null);
-    setReconciliation(data);
+    if (latest()) setReconciliation(data);
     return data;
-  }, [entityId, token, asOf]);
+  }, [entityId, token, asOf, begin]);
 
   useEffect(() => { void load(); }, [load]);
 

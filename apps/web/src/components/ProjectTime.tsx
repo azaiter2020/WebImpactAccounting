@@ -14,6 +14,7 @@ import { today } from '../lib/reconciliation';
 import { timesheetPrintHref } from '../lib/timesheet-print';
 import { ConfirmButton } from './ConfirmButton';
 import { useLocale } from './LocaleProvider';
+import { useLatest } from '../lib/use-loads';
 
 type Notify = (text: string, ok: boolean) => void;
 const TONE: Record<TimeStatus, string> = { DRAFT: 'tone-warning', APPROVED: 'tone-success', REJECTED: 'tone-neutral' };
@@ -44,17 +45,20 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
   const name = (p: TimePerson) => (locale === 'ar' && p.nameAr) || p.name;
   const open = projects.filter((p) => p.status === 'ACTIVE');
 
+  const begin = useLatest();
   const load = useCallback(async () => {
     if (range.to < range.from) return;
+    const latest = begin();
     try {
       const [list, rows] = await Promise.all([
         listTime(token, entityId, range.from, range.to, projectId), timeSummary(token, entityId, range.from, range.to, projectId),
       ]);
+      if (!latest()) return;
       setEntries(list.entries); setMore(list.more); setSummary(rows); setError(''); setChosen(new Set());
     } catch (e) {
-      setError(errorText(e, t, t('ptime.loadFailed')));
+      if (latest()) setError(errorText(e, t, t('ptime.loadFailed')));
     }
-  }, [token, entityId, range, projectId, t]);
+  }, [token, entityId, range, projectId, t, begin]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!linked) return;

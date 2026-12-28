@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Printer } from 'lucide-react';
 import { fxRunPrintHref } from '../../lib/fx-run-print';
 import { FormEvent, useEffect, useState } from 'react';
+import { LoadProblem } from '../../components/LoadProblem';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -18,6 +19,7 @@ import {
   type Account, type Policy, type PolicyForm, type RateType, type RealizedAccounts, type RealizedAccountsInput, type Run,
 } from '../../lib/fx-revaluation';
 import { listPeriods, localToday, periodLabel as periodTitle, type Period } from '../../lib/periods';
+import { useLoads } from '../../lib/use-loads';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `fx-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -41,6 +43,9 @@ export default function FxRevaluationPage() {
   // One key per run attempt: retrying after a lost reply returns the same run, not a second journal.
   const [runKey, setRunKey] = useState(newKey);
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!entityId) return;
     let current = true;
@@ -52,10 +57,10 @@ export default function FxRevaluationPage() {
       (loaded) => { if (current) setRuns(loaded); },
       (e: unknown) => { if (current) setError(errorText(e, t, t('fx.loadRunsFailed'))); },
     );
-    listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, () => { if (current) setAccounts([]); });
-    listPeriods(token, entityId).then((loaded) => { if (current) setPeriods(loaded); }, () => { if (current) setPeriods([]); });
+    watch('listAccounts', listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, (e: unknown) => { if (current) setAccounts([]); throw e; }));
+    watch('listPeriods', listPeriods(token, entityId).then((loaded) => { if (current) setPeriods(loaded); }, (e: unknown) => { if (current) setPeriods([]); throw e; }));
     return () => { current = false; };
-  }, [entityId, token, t]);
+  }, [entityId, token, t, watch]);
 
   useEffect(() => {
     if (periods && !periodId) setPeriodId(suggestPeriod(periods, localToday(new Date())));
@@ -117,6 +122,7 @@ export default function FxRevaluationPage() {
         <PageHeader screen="fx-revaluation" title="FX revaluation"
           actions={<a className="button secondary" href="/periods">{t('fx.periods')}</a>} />
 
+        <LoadProblem loads={loads} />
         <SessionNotice />
         {error && (
           <div className="error" role="alert">

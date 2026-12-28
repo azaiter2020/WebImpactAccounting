@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { ConfirmButton } from '../../../components/ConfirmButton';
+import { LoadProblem } from '../../../components/LoadProblem';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -31,6 +32,7 @@ import { looksLikeOfx, parseOfx } from '../../../lib/ofx';
 const FORMAT_NAME = { MT940: 'MT940', CAMT053: 'camt.053', OFX: 'OFX' } as const;
 import { receiptPrintHref } from '../../../lib/receipt-print';
 import { today } from '../../../lib/reconciliation';
+import { useLoads } from '../../../lib/use-loads';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `stmt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -49,6 +51,8 @@ type Booking = { lineId: string; accountId: string; description: string; rate: R
 export default function BankReconciliationPage() {
   const { token, entityId, access } = useSession();
   const { t, locale } = useLocale();
+  const loads = useLoads();
+  const { settle, watch } = loads;
   const mayBook = can(access, 'bookBankEntries');
   const [ledger, setLedger] = useState<Account[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
@@ -80,25 +84,25 @@ export default function BankReconciliationPage() {
   useEffect(() => {
     if (!token || !entityId) return;
     let current = true;
-    listCashAccounts(token, entityId).then((list) => {
+    watch('listCashAccounts', listCashAccounts(token, entityId).then((list) => {
       if (!current) return;
       setAccounts(list);
       const asked = wanted.current?.accountId;
       setAccountId((id) => (asked && list.some((a) => a.id === asked) ? asked : list.some((a) => a.id === id) ? id : list[0]?.id ?? ''));
-    }, () => { if (current) setAccounts([]); });
+    }, (e: unknown) => { if (current) setAccounts([]); throw e; }));
     return () => { current = false; };
-  }, [token, entityId]);
+  }, [token, entityId, watch]);
 
   const account = accounts?.find((a) => a.id === accountId) ?? null;
 
   useEffect(() => {
     if (!token || !entityId || !mayBook) return;
     let current = true;
-    listAccounts(token, entityId).then((list) => { if (current) setLedger(list); }, () => {});
-    listPastBookings(token, entityId).then((list) => { if (current) setPastBookings(list); }, () => {});
-    listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }, () => {});
+    watch('listAccounts', listAccounts(token, entityId).then((list) => { if (current) setLedger(list); }));
+    watch('listPastBookings', listPastBookings(token, entityId).then((list) => { if (current) setPastBookings(list); }));
+    watch('listEntities', listEntities(token).then((list) => { if (current) setBaseCurrency(list.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
     return () => { current = false; };
-  }, [token, entityId, mayBook]);
+  }, [token, entityId, mayBook, watch]);
   const incomeAndExpense = postableAccounts(profitAndLossAccounts(ledger));
   const [pastBookings, setPastBookings] = useState<PastBooking[]>([]);
 
@@ -121,7 +125,7 @@ export default function BankReconciliationPage() {
     await act(async () => {
       const made = await bookLine(token, entityId, booking.lineId, { accountId: booking.accountId, ...(description ? { description } : {}), ...rate });
       setBooking(null);
-      listPastBookings(token, entityId).then(setPastBookings, () => {});
+      watch('listPastBookings', listPastBookings(token, entityId).then(setPastBookings));
       return made;
     }, t('bank.booked', { line: line?.lineNumber ?? '', }));
   }
@@ -129,10 +133,11 @@ export default function BankReconciliationPage() {
   const shownAccount = useRef<string | null | undefined>(null);
   const loadStatements = useCallback(async () => {
     if (!token || !entityId || !accountId) { setStatements(null); return; }
-    const listed = await listStatements(token, entityId, accountId).catch(() => []);
+    // When it cannot be loaded the list stays unknown: a new statement must not start from a zero balance.
+    const listed = await settle('listStatements', listStatements(token, entityId, accountId), null);
     // A slower answer for an account no longer chosen is dropped.
     if (shownAccount.current === accountId) setStatements(listed);
-  }, [token, entityId, accountId]);
+  }, [token, entityId, accountId, settle]);
 
   // A new account starts with no list, so a statement is never begun from another account's balance.
   // Only a new account: the access token is renewed while a statement is being typed in, which must not lose it.
@@ -307,6 +312,7 @@ export default function BankReconciliationPage() {
             </div>
           ) : null} />
         <SessionNotice />
+        <LoadProblem loads={loads} />
         {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
         {accounts && accounts.length === 0 && <p className="empty">{t('bank.noAccounts')} <Link href="/cash">{t('bank.toCash')}</Link></p>}
 
