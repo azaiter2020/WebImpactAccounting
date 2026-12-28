@@ -4,7 +4,7 @@ import { PgBoss } from 'pg-boss';
 import { getEnv } from '../config/index.js';
 import { SYSTEM_ACTOR_ID, runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
 import { runScheduledFxRevaluation } from '../modules/accounting/fx-revaluation.js';
-import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
+import { processManagementReportRun, resumeInterruptedRuns } from '../modules/consolidation-reporting-integrations/management-report-run.js';
 import { emailScheduledRun, runDueSchedules } from '../modules/consolidation-reporting-integrations/report-schedules.js';
 import { deliverDueWebhooks, dispatchOutbox, httpTransport } from '../modules/consolidation-reporting-integrations/webhooks.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
@@ -155,6 +155,8 @@ async function queuePlugin(fastify: FastifyInstance) {
   boss.work('report_schedule_tick', eachJob(async () => {
     const results = await runDueSchedules(fastify);
     if (results.length > 0) fastify.log.info({ results }, 'Report schedules done');
+    const resumed = await resumeInterruptedRuns(fastify);
+    if (resumed.failed || resumed.queued) fastify.log.warn(resumed, 'Report runs were interrupted');
   }));
 
   // Each minute (and when asked): outbox events become webhook deliveries, and due deliveries

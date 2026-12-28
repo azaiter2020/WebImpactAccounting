@@ -83,17 +83,36 @@ export async function reportRunProblem(
   return null;
 }
 
+/** A run started long ago and never ended: the worker stopped while it ran. Runs take seconds. */
+const INTERRUPTED = `(status = 'PROCESSING' AND started_at < NOW() - interval '10 minutes')`;
+
+/**
+ * Queues the runs a stopped worker left unfinished again. One asked for more than a day ago is
+ * ended as FAILED instead: nobody is waiting for it, and its figures would be today's.
+ */
+export async function resumeInterruptedRuns(fastify: FastifyInstance): Promise<{ failed: number; queued: number }> {
+  const failed = await fastify.pg.system.query(
+    `UPDATE report_run SET status = 'FAILED', completed_at = NOW(), error_code = 'report_interrupted',
+            error_message = 'The report was interrupted and did not finish: run it again'
+     WHERE ${INTERRUPTED} AND created_at < NOW() - interval '1 day' RETURNING id`, []
+  );
+  const { rows } = await fastify.pg.system.query(`SELECT id, tenant_id FROM report_run WHERE ${INTERRUPTED}`, []);
+  // One job per run, however often this is asked before a worker takes it.
+  for (const run of rows) await fastify.queue?.send('report_run', { reportRunId: run.id, tenantId: run.tenant_id }, { singletonKey: run.id, singletonSeconds: 300 });
+  return { failed: failed.rows.length, queued: rows.length };
+}
+
 /**
  * Processes a queued management report run (the report_run job): marks it
  * PROCESSING, runs it in its tenant's database context as the user who asked
  * for it, and ends COMPLETED (linking the statement run it saved) or FAILED
  * (with the reason). A run that is no longer QUEUED is left alone, so a
- * repeated job does nothing.
+ * repeated job does nothing, unless it was interrupted (below).
  */
 export async function processManagementReportRun(fastify: FastifyInstance, runId: string, tenantId: string): Promise<void> {
   const claimed = await fastify.pg.system.query(
     `UPDATE report_run SET status = 'PROCESSING', started_at = NOW()
-     WHERE id = $1 AND tenant_id = $2 AND status = 'QUEUED'
+     WHERE id = $1 AND tenant_id = $2 AND (status = 'QUEUED' OR ${INTERRUPTED})
      RETURNING parameters, definition_snapshot, created_by`,
     [runId, tenantId]
   );

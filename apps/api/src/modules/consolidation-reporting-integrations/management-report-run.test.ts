@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { processManagementReportRun, reportRunProblem, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
+import { processManagementReportRun, reportRunProblem, resumeInterruptedRuns, statementTarget, type DefinitionSnapshot } from './management-report-run.js';
 
 describe('statementTarget', () => {
   it('reads the statement a STATEMENT report runs', () => {
@@ -217,5 +217,22 @@ describe.skipIf(!integrationEnabled)('management report runs', () => {
     expect((await runReport(definition.body.id, { legalEntityId: T.entityId, colour: 'red' })).status).toBe(400);
     expect((await runReport(randomUUID(), {})).status).toBe(404);
     expect((await call(app, 'GET', `/reports/runs/${randomUUID()}`, { token })).status).toBe(404);
+  });
+
+  it('finishes a run its worker left behind, and gives up on an old one', async () => {
+    const definition = await define({ code: 'BS-STOPPED', name: 'Interrupted', reportType: 'STATEMENT', legalEntityId: T.entityId, layout: { statement: 'balance-sheet' } });
+    const [recent, old, running] = await Promise.all([1, 2, 3].map(async () => (await runReport(definition.body.id, { accountingDate: '2026-12-31' })).body.id as string));
+    for (const id of [recent, old, running]) await finished(id!);
+    const leave = (id: string, started: string, created: string) => data.owner.query(
+      `UPDATE report_run SET status = 'PROCESSING', completed_at = NULL, started_at = NOW() - $2::interval, created_at = NOW() - $3::interval WHERE id = $1`, [id, started, created]
+    );
+    await leave(recent!, '11 minutes', '12 minutes');
+    await leave(old!, '2 days', '2 days');
+    await leave(running!, '1 minute', '2 minutes');
+    await resumeInterruptedRuns(app);
+    expect(await finished(recent!)).toMatchObject({ status: 'COMPLETED' });
+    expect(await finished(old!)).toMatchObject({ status: 'FAILED', errorMessage: 'The report was interrupted and did not finish: run it again' });
+    // One still being worked on is left alone.
+    expect((await call(app, 'GET', `/reports/runs/${running}`, { token })).body.status).toBe('PROCESSING');
   });
 });
