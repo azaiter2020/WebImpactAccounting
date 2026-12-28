@@ -9,6 +9,8 @@ import './globals.css';
 
 export const metadata: Metadata = {
   description: 'Accounts receivable, accounts payable and cash management',
+  // A private system: search engines have nothing to list.
+  robots: { index: false, follow: false },
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
