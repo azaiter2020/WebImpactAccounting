@@ -206,8 +206,11 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
 
   it('books only what changed since the last revaluation, with the rate used on each line', async () => {
     await rate('LBP', '0.00001111', '2026-12-31T16:00:00Z');
-    const res = await run(T.periodId, director.token, { idempotencyKey: 'december-1' });
-    expect(res.status).toBe(201);
+    // Asked for three times at the same moment: one drafts it, the others find it pending.
+    const all = await Promise.all([1, 2, 3].map((n) => run(T.periodId, director.token, { idempotencyKey: `december-${n}` })));
+    expect(all.map((a) => a.status).sort()).toEqual([201, 409, 409]);
+    const won = all.findIndex((a) => a.status === 201);
+    const [res, key] = [all[won]!, `december-${won + 1}`];
     const { run: december } = res.body;
     expect(december).toMatchObject({ revaluationDate: '2026-12-31', journalStatus: 'DRAFT', totalGain: '30.5700', totalLoss: '0.0000' });
     expect(december.lines.map((l: any) => [l.currency, l.carryingFunc, l.revaluedFunc, l.difference])).toEqual([
@@ -231,7 +234,7 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
     ]);
 
     // The same key gives the same run back.
-    const again = await run(T.periodId, director.token, { idempotencyKey: 'december-1' });
+    const again = await run(T.periodId, director.token, { idempotencyKey: key });
     expect(again.status).toBe(200);
     expect(again.body.run.id).toBe(december.id);
     const single = (await call(app, 'GET', `/entities/${T.entityId}/fx-revaluation-runs/${december.id}`, { token: director.token })).body;

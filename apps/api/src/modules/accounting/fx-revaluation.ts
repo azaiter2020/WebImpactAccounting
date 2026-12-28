@@ -180,9 +180,17 @@ export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | n
  * Revalues the entity's balances as of the period's last day and drafts the journal.
  * Runs in the caller's tenant scope (a route, or fastify.pg.asTenant).
  */
-export async function runFxRevaluation(fastify: FastifyInstance, input: {
-  tenantId: string; entityId: string; periodId: string; actorId: string; idempotencyKey: string;
-}): Promise<RunOutcome> {
+export async function runFxRevaluation(fastify: FastifyInstance, input: RunInput): Promise<RunOutcome> {
+  // One at a time per company: two at once would both see no pending journal and draft the same one.
+  return fastify.pg.transaction(async (client: any) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`fx-revaluation:${input.entityId}`]);
+    return revalueEntity(fastify, input);
+  });
+}
+
+interface RunInput { tenantId: string; entityId: string; periodId: string; actorId: string; idempotencyKey: string }
+
+async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise<RunOutcome> {
   const pg = fastify.pg;
   const existing = await pg.query(
     'SELECT id FROM fx_revaluation_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [input.entityId, input.idempotencyKey]
