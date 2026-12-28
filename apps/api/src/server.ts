@@ -1,9 +1,11 @@
 import { getEnv } from './config/index.js';
 import { buildApp } from './app.js';
+import { closeOnSignal } from './utils/shutdown.js';
 
 async function main() {
   const env = getEnv();
   const fastify = await buildApp();
+  closeOnSignal(fastify);
 
   try {
     await fastify.listen({ port: env.PORT, host: env.HOST });

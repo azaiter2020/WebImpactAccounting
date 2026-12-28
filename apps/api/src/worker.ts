@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { getEnv } from './config/index.js';
 import databasePlugin from './plugins/database.js';
 import queuePlugin from './plugins/queue.js';
+import { closeOnSignal } from './utils/shutdown.js';
 
 async function main() {
   const env = getEnv();
@@ -23,12 +24,7 @@ async function main() {
   await fastify.listen({ port: env.PORT + 1, host: env.HOST });
   fastify.log.info(`Worker listening on ${env.HOST}:${env.PORT + 1}`);
 
-  const shutdown = async () => {
-    await fastify.close();
-    process.exit(0);
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
+  closeOnSignal(fastify);
 }
 
 main().catch((error) => {
