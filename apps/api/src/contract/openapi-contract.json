@@ -14392,10 +14392,18 @@
    "costDate",
    "costType",
    "documentReference?",
+   "idempotencyKey?",
    "projectId",
    "taskId?"
   ],
   "responses": {
+   "200": [
+    "amount",
+    "cost_date",
+    "cost_type",
+    "id",
+    "project_id"
+   ],
    "201": [
     "amount",
     "cost_date",

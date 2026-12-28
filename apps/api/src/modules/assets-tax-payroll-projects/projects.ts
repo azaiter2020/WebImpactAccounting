@@ -49,6 +49,8 @@ const ProjectCostSchema = z.object({
   costType: z.enum(['LABOR', 'MATERIAL', 'EXPENSE', 'OTHER']),
   amount: amount('positive'),
   documentReference: z.string().trim().max(255).optional(),
+  /** Sent again with the same key, the cost already recorded is answered. */
+  idempotencyKey: z.string().min(1).max(255).optional(),
 });
 
 const TaskSchema = z.object({
@@ -248,7 +250,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/entities/:entityId/project-costs', {
-    schema: { body: ProjectCostSchema, response: { 201: ProjectCostSavedOut, ...ProjectRefused } },
+    schema: { body: ProjectCostSchema, response: { 200: ProjectCostSavedOut, 201: ProjectCostSavedOut, ...ProjectRefused } },
     preHandler: [requireEntityContext, requirePermission('projects.project.manage')],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
@@ -258,6 +260,12 @@ export async function projectRoutes(fastify: FastifyInstance) {
       [body.projectId, entityId]
     );
     if (project.rows.length === 0) return reply.code(404).send(refusal('project_not_found', 'Project not found'));
+    const recorded = async () => (body.idempotencyKey ? (await fastify.pg.query(
+      `SELECT id, project_id, cost_type, amount, cost_date::text AS cost_date FROM project_cost WHERE project_id = $1 AND idempotency_key = $2`,
+      [body.projectId, body.idempotencyKey]
+    )).rows[0] : undefined);
+    const already = await recorded();
+    if (already) return reply.code(200).send(already);
     if (project.rows[0].status !== 'ACTIVE') {
       return reply.code(409).send(refusal('project_closed', `Project ${project.rows[0].code} is closed; reopen it to record costs`, { code: project.rows[0].code }));
     }
@@ -269,12 +277,15 @@ export async function projectRoutes(fastify: FastifyInstance) {
       }
     }
     const result = await fastify.pg.query(
-      `INSERT INTO project_cost (tenant_id, project_id, task_id, cost_date, cost_type, amount, document_reference, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      `INSERT INTO project_cost (tenant_id, project_id, task_id, cost_date, cost_type, amount, document_reference, created_by, idempotency_key)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       ON CONFLICT (project_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
        RETURNING id, project_id, cost_type, amount, cost_date::text AS cost_date`,
       [request.tenantContext!.tenantId, body.projectId, body.taskId ?? null, body.costDate, body.costType, body.amount,
-        body.documentReference || null, request.tenantContext!.userId]
+        body.documentReference || null, request.tenantContext!.userId, body.idempotencyKey ?? null]
     );
+    // Nothing inserted: the same cost, sent twice at once, was recorded by the other request.
+    if (!result.rows[0]) return reply.code(200).send(await recorded());
     return reply.code(201).send(result.rows[0]);
   });
 }

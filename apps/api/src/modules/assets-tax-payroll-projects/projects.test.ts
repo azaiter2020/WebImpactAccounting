@@ -30,6 +30,22 @@ describe.skipIf(!integrationEnabled)('projects', () => {
   const create = (body: object, token = admin) => call(app, 'POST', url('/projects'), { token, body });
   const cost = (body: object, token = admin) => call(app, 'POST', url('/project-costs'), { token, body });
 
+  it('records a cost sent again with its key once, one after the other or at the same time', async () => {
+    const project = (await create({ code: 'P-KEY', name: 'Keys' })).body;
+    const body = { projectId: project.id, costDate: '2026-02-01', costType: 'LABOR', amount: '75.5', idempotencyKey: 'cost-1' };
+    const first = await cost(body);
+    expect(first.status).toBe(201);
+    const again = await cost(body);
+    expect([again.status, again.body]).toEqual([200, first.body]);
+    const together = await Promise.all([1, 2, 3, 4].map(() => cost({ ...body, idempotencyKey: 'cost-2' })));
+    expect(together.map((r) => r.status).sort()).toEqual([200, 200, 200, 201]);
+    expect(new Set(together.map((r) => r.body.id)).size).toBe(1);
+    // Without a key each one counts, as before.
+    await cost({ ...body, idempotencyKey: undefined });
+    await cost({ ...body, idempotencyKey: undefined });
+    expect((await call(app, 'GET', url(`/projects/${project.id}/costs`), { token: chief })).body.costs).toHaveLength(4);
+  });
+
   it('creates a project budgeted in the company currency, once per code', async () => {
     const made = await create({ code: 'P-100', name: 'Fit-out', nameAr: 'تجهيز', startDate: '2026-01-01', endDate: '2026-06-30', budgetAmount: 1000 });
     expect(made.status).toBe(201);

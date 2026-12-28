@@ -88,6 +88,7 @@ export default function PhaseFourPage() {
   const [saving, setSaving] = useState(false);
   // One key per asset being registered: trying again after a lost reply finds it instead of registering a second one.
   const assetKey = useRef<string | null>(null);
+  const costKey = useRef<string | null>(null);
   const [disposing, setDisposing] = useState<string | null>(null);
   // A write-off started from an asset count is dated that count's day.
   const [disposeDate, setDisposeDate] = useState<string | undefined>(undefined);
@@ -195,6 +196,7 @@ export default function PhaseFourPage() {
       if (!response.ok) throw await readApiError(response, failed);
       const made = (await response.json().catch(() => ({}))) as Record<string, unknown>;
       assetKey.current = null;
+      costKey.current = null;
       formElement.reset();
       setAdding(false);
       setMessage({ text: done(made), ok: true });
@@ -244,6 +246,7 @@ export default function PhaseFourPage() {
       amount: typedAmount(String(form.get('amount') ?? '')),
       documentReference: form.get('documentReference') || undefined,
       ...(form.get('taskId') ? { taskId: form.get('taskId') } : {}),
+      idempotencyKey: (costKey.current ??= newKey()),
     }, () => t('p4.costRecorded'), t('p4.costFailed'));
   }
 
