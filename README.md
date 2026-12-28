@@ -120,7 +120,7 @@ impact-erp/
 │   ├── testing/      # Test factories, property tests
 │   ├── api-contracts/ # OpenAPI/TypeScript contracts
 │   ├── ui/           # Design system, components
-│   ├── db/           # Database client, migrations, seed
+│   ├── db/           # Migration runner
 │   ├── eslint-config/ # Shared ESLint config
 │   └── tsconfig/     # Shared TypeScript config
 ├── apps/

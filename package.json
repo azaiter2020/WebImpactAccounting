@@ -30,7 +30,6 @@
     "db:migrate": "cd packages/db && npm run migrate",
     "db:migrate:up": "cd packages/db && npm run migrate:up",
     "db:migrate:down": "cd packages/db && npm run migrate:down",
-    "db:seed": "cd packages/db && npm run seed",
     "prepare": "husky install",
     "changeset": "changeset",
     "version": "changeset version",
