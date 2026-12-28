@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  PeriodError, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, lockBlocker, periodAction, periodLabel, unposted,
+  PeriodError, actionLabel, actionsFor, checklistProgress, describePending, fetchChecklist, signOffStep, groupByYear, isOverdue, listPeriods, localToday, lockBlocker, periodAction, periodLabel, periodTitle, stateLabel, stepNote, stepText, unposted,
   type Period,
 } from './periods';
 import { notificationLink } from './notifications';
@@ -133,7 +133,7 @@ describe('notificationLink', () => {
   it('links period close reminders to their period', () => {
     const id = '0b6f3f9e-8f1c-4c55-9d1e-3c2b8f7a6d5e';
     expect(notificationLink({ kind: 'period_close_reminder', data: { periodId: id } }))
-      .toEqual({ href: `/periods#period-${id}`, label: 'View period' });
+      .toEqual({ href: `/periods#period-${id}`, label: 'View period', key: 'notif.link.period' });
     expect(notificationLink({ kind: 'period_close_reminder', data: { periodId: '"><script>' } })).toBeNull();
     expect(notificationLink({ kind: 'other', data: { periodId: id } })).toBeNull();
   });
@@ -163,5 +163,49 @@ describe('close checklist', () => {
   it('describes progress', () => {
     const steps = Array.from({ length: 9 }, () => ({}));
     expect(checklistProgress({ steps: steps as never, remaining: 3 })).toBe('6 of 9 steps complete');
+  });
+});
+
+describe('periods in Arabic', () => {
+  it('names periods, pending journals, blockers and progress in Arabic', () => {
+    expect(periodLabel(period({ periodNumber: 3 }), 'ar')).toBe('الفترة 3');
+    expect(stateLabel('SOFT_CLOSE', 'ar')).toBe('مقفلة مبدئياً');
+    expect(stateLabel('ODD', 'ar')).toBe('ODD');
+    expect(actionLabel('reopen', 'ar')).toBe('طلب إعادة فتح');
+    expect(describePending({ draft: 2, submitted: 1, approved: 0 }, 'ar')).toBe('مسودات: 2، بانتظار الموافقة: 1');
+    expect(lockBlocker(period({ state: 'OPEN' }), [], false, 'ar')).toBe('لا تُغلق نهائياً إلا فترة مقفلة؛ وهذه الفترة مفتوحة.');
+    const steps = Array.from({ length: 9 }, () => ({}));
+    expect(checklistProgress({ steps: steps as never, remaining: 3 }, 'ar')).toBe('الخطوات المكتملة: 6 من 9');
+  });
+
+  it('shows Arabic step text for a known code and the API text otherwise', () => {
+    const step = { code: 'BANK_RECONCILIATION', title: 'Bank reconciliation', description: 'Every bank account is reconciled.' };
+    expect(stepText(step, 'ar').title).toBe('التسوية المصرفية');
+    expect(stepText(step, 'en')).toEqual({ title: step.title, description: step.description });
+    expect(stepText({ ...step, code: 'NEW_STEP' }, 'ar').title).toBe('Bank reconciliation');
+  });
+});
+
+describe('period names', () => {
+  it('shows a month-named period in Arabic and keeps other names', () => {
+    expect(periodLabel(period({ name: 'January 2026', startDate: '2026-01-01' }), 'ar')).toBe('كانون الثاني 2026');
+    expect(periodLabel(period({ name: 'January 2026', startDate: '2026-01-01' }))).toBe('January 2026');
+    expect(periodLabel(period({ name: 'Opening', startDate: '2026-01-01' }), 'ar')).toBe('Opening');
+  });
+
+  it('adds the fiscal year only when the name lacks it', () => {
+    expect(periodTitle(period({ periodNumber: 3 }))).toBe('Period 3 2026');
+    expect(periodTitle(period({ name: 'January 2026' }))).toBe('January 2026');
+  });
+});
+
+describe('the system\'s own checklist notes', () => {
+  it('words the depreciation note from its facts, in the locale; a user\'s note stays as written', () => {
+    const dep = (depreciation: { hasRun: boolean; runAt: string | null; assetsInService: number }) => ({ code: 'DEPRECIATION', note: 'server words', depreciation });
+    expect(stepNote(dep({ hasRun: true, runAt: '2026-12-31T10:00:00Z', assetsInService: 3 }), 'ar')).toBe('احتُسب الاستهلاك لهذه الفترة.');
+    expect(stepNote(dep({ hasRun: false, runAt: null, assetsInService: 0 }), 'en')).toBe('No active asset is in service by the end of the period.');
+    expect(stepNote(dep({ hasRun: false, runAt: null, assetsInService: 2 }), 'ar')).toBe('أصول فعّالة في الخدمة: 2؛ ولم يُحتسب الاستهلاك لهذه الفترة بعد.');
+    expect(stepNote({ code: 'BANK_RECONCILIATION', note: 'All agree' }, 'ar')).toBe('All agree');
+    expect(stepNote({ code: 'DEPRECIATION', note: 'from an older server' }, 'ar')).toBe('from an older server');
   });
 });

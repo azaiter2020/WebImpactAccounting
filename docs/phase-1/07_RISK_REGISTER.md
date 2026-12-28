@@ -3,6 +3,7 @@
 **Status:** Phase 1 living document  
 **Source:** Phase 0 risk register, Phase 1 implementation plan  
 **Date:** 2026-12-06  
+**Code state checked:** 2026-12-26 (section 1.1)  
 **Updated:** Weekly / per sprint
 
 ---
@@ -31,6 +32,26 @@
 | **PR1-018** | Consolidation complexity deferred but design incomplete | Technical | Medium | Medium | **Medium** | 🟡 Active | Design in Phase 0; prototype in Phase 1 | Accounting Lead | Sprint 4 |
 | **PR1-019** | Government portal API instability (VAT, NSSF, Customs) | Integration | Medium | Medium | **Medium** | 🟡 Active | Fallback manual filing; resilient integration layer | Integration Lead | Sprint 3 |
 | **PR1-020** | Team hiring delays impacting Phase 1 velocity | Resource | Medium | Medium | **Medium** | 🟡 Active | Prioritized backlog; contractor options; phased onboarding | Tech Lead | Ongoing |
+
+### 1.1 Where the code stands (checked 2026-12-26)
+
+This section records what the code and the CI pipeline do today for each risk. It does not change any status, score or owner above: closing or rescoring a risk is the owners' call. Checked by Claude Code (an automated reading, not an independent review).
+
+| Risk ID | What the code does today | Evidence |
+|---------|--------------------------|----------|
+| PR1-001 | No Lebanese tax, VAT or NSSF rate is written into the code. Rates are entered as data by the company and wait for the tax reviewer (PD-007) | Tax code and payroll settings screens; pending decision PD-007 |
+| PR1-002 | An optional feed can load European Central Bank reference rates as shared spot and closing rates (off unless a provider is configured). The Lebanese pound is never taken from a feed: its rates are entered by hand until PD-005 and PD-007 choose between the official, Sayrafa and market rates | `modules/platform/rate-feed.ts` (`NEVER_FROM_FEED`), `rate-feed.test.ts`; pending decisions PD-005, PD-007 |
+| PR1-004 | The API is built on Fastify with zod request schemas. Spike TS-001 was not run and ADR-002 is still Proposed, so the risk is now "chosen in code, not ratified" rather than "blocking" | `apps/api/src/app.ts`; 03_ADR_STATUS.md section 1.1 |
+| PR1-005 | Sign-in is local (Argon2id passwords, short JWT access tokens, refresh token in an HttpOnly cookie, TOTP and WebAuthn second factors). No OIDC provider. Spike TS-002 was not run and ADR-004 is still Proposed | `modules/identity`; 06_SECURITY_VERIFICATION.md section 2 |
+| PR1-006 | Documents print from browser print pages. Puppeteer PDF rendering awaits approval to install the package | Print pages in `apps/web`; task register TS-003 |
+| PR1-007 | The Lebanese chart-of-accounts template is marked DRAFT in the code and waits for PD-006 | `modules/accounting/coa-templates.ts` |
+| PR1-009 | No BDL or Sayrafa feed is connected. Feed providers plug in by name (`registerRateProvider`); the only built-in one is the ECB. Lebanese pound rates are entered by hand, which is the fallback the mitigation asks for | `modules/platform/rate-feed.ts`, `providers/ecb.ts` |
+| PR1-011 | CI applies every migration, rolls back to the first one, applies them again, and runs a backup-and-restore rehearsal. Every migration has a DOWN part | `.github/workflows/ci.yml` (integration and backup/restore jobs); 05_MIGRATION_REGISTER.md |
+| PR1-012 | CI runs Playwright visual tests of the Arabic right-to-left screens against Linux baselines | `.github/workflows/ci.yml` (Visual (RTL) Tests job) |
+| PR1-014 | CI runs `npm audit --audit-level=high`, a Trivy file-system scan and a TruffleHog secret scan on each pull request | `.github/workflows/ci.yml` (Security Scans job) |
+| PR1-015 | A load test exists (2026-12-26, `apps/api/src/load/load.test.ts`, run with `LOAD_TEST=1`, not in CI): over HTTP, its own test tenant with 80 accounts and 300 posted journals, 20 users. First run on a developer laptop: reads (user, chart, journal list, one journal) p95 120 to 188 ms; trial balance, balance sheet and profit and loss p95 189 to 218 ms; submitting, approving and posting a journal p95 71 to 88 ms. Writing a journal p95 1.1 s with 20 people saving at once in one company (52 ms with one): journals of a company are numbered one at a time, gap-free, so concurrent saves wait for each other. The next-number lookup no longer scans the company's journals (migration 20261226370000); the next run gave 0.68 s p95 for writing (everything ran faster on that run, so part of the drop is the machine). The run fails on writing until this is settled; whether to keep gap-free JE numbers at save time is open | `apps/api/src/load/` |
+| PR1-016 | On-premises licence enforcement is not built | — |
+| PR1-018 | Group consolidation (G-28) is not built; it waits for a decision | Task register |
 
 ---
 

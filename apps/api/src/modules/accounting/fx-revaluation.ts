@@ -1,4 +1,7 @@
+import type { PoolClient } from 'pg';
 import type { FastifyInstance } from 'fastify';
+import { refusal, type RefusalDetails } from '../../utils/refusal.js';
+import { personNameSql } from '../../utils/person-name.js';
 /**
  * Period-end FX revaluation (unrealized gains and losses), migration 20261208190000.
  *
@@ -130,21 +133,25 @@ export interface FxRevaluationRun {
   totalGain: string;
   totalLoss: string;
   createdBy: string;
+  /** Who ran it, by name (their profile name, else email). */
+  createdByName: string | null;
   createdAt: string;
+  /** The drafted journal's number. */
+  journalNumber: string | null;
   lines: RevaluationLine[];
 }
 
 export type RunOutcome =
   | { kind: 'created' | 'existing'; run: FxRevaluationRun }
   | { kind: 'nothing-due'; balances: number }
-  | { kind: 'problem'; status: 400 | 404 | 409 | 422; error: string; missingRates?: string[] };
+  | { kind: 'problem'; status: 400 | 404 | 409 | 422; error: string; code?: string; details?: RefusalDetails; missingRates?: string[] };
 
 const iso = (v: unknown) => new Date(v as string).toISOString();
 const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
 export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | null> {
   const run = (await pg.query(
-    `SELECT r.*, j.status AS journal_status FROM fx_revaluation_run r LEFT JOIN journal_header j ON j.id = r.journal_id WHERE r.id = $1`,
+    `SELECT r.*, j.status AS journal_status, j.journal_number, ${personNameSql('r.created_by')} AS created_by_name FROM fx_revaluation_run r LEFT JOIN journal_header j ON j.id = r.journal_id WHERE r.id = $1`,
     [id]
   )).rows[0];
   if (!run) return null;
@@ -159,7 +166,8 @@ export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | n
     rateType: run.rate_type, rateSource: run.rate_source, officialRatesOnly: run.official_rates_only,
     approvalReference: run.approval_reference,
     totalGain: Money.toString(run.total_gain), totalLoss: Money.toString(run.total_loss),
-    createdBy: run.created_by, createdAt: iso(run.created_at),
+    createdBy: run.created_by, createdByName: run.created_by_name ?? null, createdAt: iso(run.created_at),
+    journalNumber: run.journal_number ?? null,
     lines: lines.rows.map((l: any) => ({
       accountId: l.account_id, currency: l.currency,
       balanceTxn: Money.toString(l.balance_txn, 6), carryingFunc: Money.toString(l.carrying_func),
@@ -173,9 +181,17 @@ export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | n
  * Revalues the entity's balances as of the period's last day and drafts the journal.
  * Runs in the caller's tenant scope (a route, or fastify.pg.asTenant).
  */
-export async function runFxRevaluation(fastify: FastifyInstance, input: {
-  tenantId: string; entityId: string; periodId: string; actorId: string; idempotencyKey: string;
-}): Promise<RunOutcome> {
+export async function runFxRevaluation(fastify: FastifyInstance, input: RunInput): Promise<RunOutcome> {
+  // One at a time per company: two at once would both see no pending journal and draft the same one.
+  return fastify.pg.transaction(async (client: PoolClient) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`fx-revaluation:${input.entityId}`]);
+    return revalueEntity(fastify, input);
+  });
+}
+
+interface RunInput { tenantId: string; entityId: string; periodId: string; actorId: string; idempotencyKey: string }
+
+async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise<RunOutcome> {
   const pg = fastify.pg;
   const existing = await pg.query(
     'SELECT id FROM fx_revaluation_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [input.entityId, input.idempotencyKey]
@@ -186,11 +202,11 @@ export async function runFxRevaluation(fastify: FastifyInstance, input: {
     `SELECT e.base_currency, c.minor_units FROM legal_entity e JOIN currency c ON c.code = e.base_currency WHERE e.id = $1 AND e.tenant_id = $2`,
     [input.entityId, input.tenantId]
   )).rows[0];
-  if (!entity) return { kind: 'problem', status: 404, error: 'Legal entity not found' };
+  if (!entity) return { kind: 'problem', status: 404, ...refusal('entity_not_found', 'Legal entity not found') };
 
   const policy = (await pg.query('SELECT * FROM fx_revaluation_policy WHERE legal_entity_id = $1', [input.entityId])).rows[0];
   if (!policy) {
-    return { kind: 'problem', status: 409, error: 'This entity has no FX revaluation policy: record the approved policy first' };
+    return { kind: 'problem', status: 409, ...refusal('fx_policy_missing', 'This entity has no FX revaluation policy: record the approved policy first') };
   }
 
   const period = (await pg.query(
@@ -198,9 +214,12 @@ export async function runFxRevaluation(fastify: FastifyInstance, input: {
      WHERE p.id = $1 AND c.legal_entity_id = $2`,
     [input.periodId, input.entityId]
   )).rows[0];
-  if (!period) return { kind: 'problem', status: 404, error: 'Period not found' };
+  if (!period) return { kind: 'problem', status: 404, ...refusal('period_not_found', 'Period not found') };
   if (!POSTABLE_PERIOD_STATES.includes(period.state)) {
-    return { kind: 'problem', status: 409, error: `Period ${period.name ?? period.id} is ${period.state}: revaluation journals cannot be posted to it` };
+    return {
+      kind: 'problem', status: 409,
+      ...refusal('period_not_open', `Period ${period.name ?? period.id} is ${period.state}: revaluation journals cannot be posted to it`, { state: period.state }),
+    };
   }
   const asOf = day(period.end_date);
 
@@ -212,7 +231,9 @@ export async function runFxRevaluation(fastify: FastifyInstance, input: {
   if (pending.rows.length > 0) {
     return {
       kind: 'problem', status: 409,
-      error: `Revaluation journal ${pending.rows[0].journal_number} is not posted or cancelled yet: finish it before revaluing again`,
+      ...refusal('fx_revaluation_pending',
+        `Revaluation journal ${pending.rows[0].journal_number} is not posted or cancelled yet: finish it before revaluing again`,
+        { journal: pending.rows[0].journal_number }),
     };
   }
 
@@ -250,7 +271,8 @@ export async function runFxRevaluation(fastify: FastifyInstance, input: {
     const which = `${policy.rate_type}${policy.rate_source ? ` (source ${policy.rate_source})` : ''}${policy.official_rates_only ? ', official' : ''}`;
     return {
       kind: 'problem', status: 422, missingRates,
-      error: `No ${which} rate to ${entity.base_currency} on or before ${asOf} for ${missingRates.join(', ')}`,
+      ...refusal('fx_rates_missing', `No ${which} rate to ${entity.base_currency} on or before ${asOf} for ${missingRates.join(', ')}`,
+        { rateType: which, currency: entity.base_currency, day: asOf, currencies: missingRates.join(', ') }),
     };
   }
   const journal = revaluationJournal(lines, policy.unrealized_gain_account_id, policy.unrealized_loss_account_id, entity.base_currency);

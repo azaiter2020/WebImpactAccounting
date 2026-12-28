@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import type { FastifyInstance } from 'fastify';
 /**
  * Email delivery from the email_message outbox (migration 20261208180000).
@@ -11,10 +12,18 @@ import type { FastifyInstance } from 'fastify';
  */
 import { getEnv, type Env } from '../config/index.js';
 
+export interface EmailAttachment {
+  filename: string;
+  contentType: string;
+  contentBase64: string;
+}
+
 export interface OutgoingEmail {
   to: string;
   subject: string;
   text: string;
+  /** Files sent with it (email_message.attachments), removed from the outbox once sent, or given up on for good (NOT_RETRIABLE_KINDS). */
+  attachments?: EmailAttachment[];
 }
 
 export interface EmailTransport {
@@ -24,6 +33,22 @@ export interface EmailTransport {
 }
 
 export const MAX_ATTEMPTS = 5;
+
+/**
+ * Kinds of email that are not about an in-app notification (so having none is
+ * no reason to cancel them): a scheduled report run (report-schedules.ts), a
+ * password reset link or an invitation (identity/password-reset-link.ts), a
+ * payment reminder to a customer (ar-ap-cash/payment-reminders.ts: user_id is
+ * whoever sent it, so it is cancelled if they leave before it goes), a payment
+ * advice to a supplier (ar-ap-cash/payment-runs.ts, likewise), a sign-in from a
+ * new kind of device (identity/routes.ts).
+ */
+export const STANDALONE_EMAIL_KINDS = ['report_schedule_run', 'password_reset', 'user_invitation', 'payment_reminder', 'payment_advice', 'customer_invoice', 'customer_statement', 'customer_receipt', 'customer_quotation', 'supplier_purchase_order', 'customer_sales_order', 'email_confirmation', 'new_sign_in'];
+/** Kinds whose text holds a secret (a link to set a password or confirm an address): it is blanked once the email is sent or given up on. */
+export const SECRET_EMAIL_KINDS = ['password_reset', 'user_invitation', 'email_confirmation'];
+/** Kinds that cannot be sent again once failed: the link is blanked, or the report is run again instead, so its file is dropped. */
+export const NOT_RETRIABLE_KINDS = [...SECRET_EMAIL_KINDS, 'report_schedule_run'];
+const BLANKED = '[removed once sent]';
 /** Minutes to wait after the nth failed attempt. */
 const RETRY_MINUTES = [5, 15, 60, 240];
 /** A claimed email not finished by then (the worker stopped) is tried again. */
@@ -49,7 +74,9 @@ export function logTransport(log: { info: (obj: object, msg: string) => void }):
   return {
     name: 'log',
     async send(email) {
-      log.info({ to: email.to, subject: email.subject, text: email.text }, 'Email (MAIL_TRANSPORT=log: not sent)');
+      // Attachments by name and size only: their content stays out of the log.
+      const files = (email.attachments ?? []).map((a) => ({ filename: a.filename, bytes: Buffer.byteLength(a.contentBase64, 'base64') }));
+      log.info({ to: email.to, subject: email.subject, text: email.text, ...(files.length ? { attachments: files } : {}) }, 'Email (MAIL_TRANSPORT=log: not sent)');
     },
   };
 }
@@ -61,8 +88,8 @@ export function logTransport(log: { info: (obj: object, msg: string) => void }):
 export async function smtpTransport(smtpUrl: string): Promise<EmailTransport> {
   let nodemailer: any;
   try {
-    const moduleName = 'nodemailer';
-    nodemailer = await import(moduleName);
+    // Named in the import itself, so the worker's bundle (docker/Dockerfile.worker) carries it.
+    nodemailer = await import('nodemailer');
   } catch {
     throw new Error('MAIL_TRANSPORT=smtp needs the nodemailer package: npm install nodemailer -w apps/api');
   }
@@ -70,7 +97,12 @@ export async function smtpTransport(smtpUrl: string): Promise<EmailTransport> {
   return {
     name: 'smtp',
     async send(email) {
-      await transporter.sendMail({ from: email.from, to: email.to, subject: email.subject, text: email.text });
+      await transporter.sendMail({
+        from: email.from, to: email.to, subject: email.subject, text: email.text,
+        ...(email.attachments?.length
+          ? { attachments: email.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType, content: Buffer.from(a.contentBase64, 'base64') })) }
+          : {}),
+      });
     },
   };
 }
@@ -106,18 +138,24 @@ export async function deliverPendingEmails(
   const from = options.from ?? getEnv().MAIL_FROM;
   const db = fastify.pg.system;
 
-  // No longer worth sending: the notification is gone (period closed) or the person
-  // is no longer an active member.
+  // No longer worth sending: the person is no longer an active member, or the
+  // notification it was about is gone (period closed).
   const cancelled = await db.query(
-    `UPDATE email_message e SET status = 'CANCELLED', updated_at = now(),
-       last_error = CASE WHEN e.notification_id IS NULL THEN 'The notification no longer exists'
-                         ELSE 'The recipient is no longer an active member' END
-     WHERE e.status = 'PENDING' AND ($1::uuid IS NULL OR e.tenant_id = $1::uuid)
-       AND (e.notification_id IS NULL OR NOT EXISTS (
+    `WITH gone AS (
+       SELECT e.id, NOT EXISTS (
          SELECT 1 FROM membership m JOIN "user" u ON u.id = m.user_id
-         WHERE m.user_id = e.user_id AND m.tenant_id = e.tenant_id AND m.status = 'ACTIVE' AND u.status = 'ACTIVE'))
+         WHERE m.user_id = e.user_id AND m.tenant_id = e.tenant_id AND m.status = 'ACTIVE' AND u.status = 'ACTIVE') AS left_company
+       FROM email_message e
+       WHERE e.status = 'PENDING' AND ($1::uuid IS NULL OR e.tenant_id = $1::uuid)
+     )
+     UPDATE email_message e SET status = 'CANCELLED', updated_at = now(),
+       last_error = CASE WHEN gone.left_company THEN 'The recipient is no longer an active member'
+                         ELSE 'The notification no longer exists' END
+     FROM gone
+     WHERE e.id = gone.id
+       AND (gone.left_company OR (e.notification_id IS NULL AND e.kind <> ALL($2::text[])))
      RETURNING e.id`,
-    [options.tenantId ?? null]
+    [options.tenantId ?? null, STANDALONE_EMAIL_KINDS]
   );
   result.cancelled = cancelled.rows.length;
 
@@ -131,26 +169,34 @@ export async function deliverPendingEmails(
      )
      UPDATE email_message e SET attempts = e.attempts + 1, next_attempt_at = now() + make_interval(mins => $3), updated_at = now()
      FROM due WHERE e.id = due.id
-     RETURNING e.id, e.to_address, e.subject, e.body_text, e.attempts`,
+     RETURNING e.id, e.to_address, e.subject, e.body_text, e.attachments, e.attempts`,
     [options.tenantId ?? null, options.limit ?? BATCH, CLAIM_MINUTES]
   );
 
   for (const email of claimed.rows) {
     try {
-      await transport.send({ from, to: email.to_address, subject: email.subject, text: email.body_text });
+      await transport.send({
+        from, to: email.to_address, subject: email.subject, text: email.body_text,
+        ...(Array.isArray(email.attachments) && email.attachments.length ? { attachments: email.attachments } : {}),
+      });
       await db.query(
-        `UPDATE email_message SET status = 'SENT', sent_at = now(), delivered_via = $2, last_error = NULL, updated_at = now() WHERE id = $1`,
-        [email.id, transport.name]
+        `UPDATE email_message SET status = 'SENT', sent_at = now(), delivered_via = $2, last_error = NULL, updated_at = now(),
+           attachments = NULL,
+           body_text = CASE WHEN kind = ANY($3::text[]) THEN $4 ELSE body_text END
+         WHERE id = $1`,
+        [email.id, transport.name, SECRET_EMAIL_KINDS, BLANKED]
       );
       result.sent++;
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 1000);
       const giveUp = email.attempts >= MAX_ATTEMPTS;
       await db.query(
-        `UPDATE email_message SET status = $2, last_error = $3, updated_at = now(),
-           next_attempt_at = now() + make_interval(mins => $4)
+        `UPDATE email_message SET status = $2::text, last_error = $3, updated_at = now(),
+           next_attempt_at = now() + make_interval(mins => $4),
+           body_text = CASE WHEN $2::text = 'FAILED' AND kind = ANY($5::text[]) THEN $6 ELSE body_text END,
+           attachments = CASE WHEN $2::text = 'FAILED' AND kind = ANY($7::text[]) THEN NULL ELSE attachments END
          WHERE id = $1`,
-        [email.id, giveUp ? 'FAILED' : 'PENDING', message, retryDelayMinutes(email.attempts)]
+        [email.id, giveUp ? 'FAILED' : 'PENDING', message, retryDelayMinutes(email.attempts), SECRET_EMAIL_KINDS, BLANKED, NOT_RETRIABLE_KINDS]
       );
       fastify.log.warn({ emailId: email.id, attempts: email.attempts, giveUp, error: message }, 'Email delivery failed');
       if (giveUp) result.failed++; else result.retrying++;

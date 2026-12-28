@@ -1,7 +1,22 @@
-# Database passwords come from the environment (your shell or docker/.env, which
-# git ignores); compose stops if one is missing. DB_PASSWORD must match
-# .secrets/db_password.txt; API_DB_PASSWORD is the impact_api role's password
-# (scripts/create-api-db-role.sql).
+# The whole system in containers: database, Redis, API, web app and queue worker, built from this
+# repository. For everyday development use the docker-compose.yml at the repo root (database and
+# Redis only) with "npm run dev".
+#
+# Passwords and keys come from the environment (your shell or docker/.env, which git ignores);
+# compose stops if one is missing. DB_PASSWORD must match .secrets/db_password.txt; API_DB_PASSWORD
+# is the impact_api role's password; JWT_SECRET and ENCRYPTION_KEK are at least 32 characters.
+# Keep a copy of ENCRYPTION_KEK apart from the database backups: it opens the users' authenticator secrets.
+#
+# People open SITE_ADDRESS (default http://localhost), served by the front proxy (Caddyfile). For real
+# use set SITE_ADDRESS=https://<your domain> and NODE_ENV=production, which also keeps the sign-in
+# cookie to HTTPS. Everything else answers on its own port only from this machine.
+#
+# First start (from the repo root; the README has the same steps):
+#   docker compose -f docker/docker-compose.yml up -d postgres redis
+#   DATABASE_URL=postgresql://impact_erp:<DB_PASSWORD>@localhost:5432/impact_erp npm run db:migrate:up
+#   docker compose -f docker/docker-compose.yml exec -T postgres psql -U impact_erp -d impact_erp \
+#     -v api_password=<API_DB_PASSWORD> < scripts/create-api-db-role.sql
+#   docker compose -f docker/docker-compose.yml up -d --build api app worker proxy
 version: '3.8'
 
 services:
@@ -14,11 +29,11 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./init-scripts:/docker-entrypoint-initdb.d
+      - ../init-scripts:/docker-entrypoint-initdb.d
     secrets:
       - db_password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U impact_erp -d impact_erp"]
       interval: 10s
@@ -37,53 +52,90 @@ services:
     volumes:
       - redisdata:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  app:
+  api:
     build:
       context: ..
-      dockerfile: docker/Dockerfile.app
-    container_name: impact-erp-app
+      dockerfile: docker/Dockerfile.api
+    container_name: impact-erp-api
+    # Lets the browser that prints PDFs keep its sandbox (see Dockerfile.api).
+    security_opt:
+      - seccomp=./seccomp-chromium.json
     environment:
       DATABASE_URL: postgresql://impact_erp:${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}@postgres:5432/impact_erp
       # RLS-restricted role (scripts/create-api-db-role.sql). Must connect directly or via a
       # session-mode pooler: per-request tenant settings are session-level.
       DATABASE_APP_URL: postgresql://impact_api:${API_DB_PASSWORD:?set API_DB_PASSWORD (the impact_api role password)}@postgres:5432/impact_erp
       REDIS_URL: redis://redis:6379
-      NODE_ENV: development
-      JWT_SECRET_FILE: /run/secrets/jwt_secret
-      ENCRYPTION_KEK_FILE: /run/secrets/encryption_kek
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (at least 32 characters)}
+      ENCRYPTION_KEK: ${ENCRYPTION_KEK:?set ENCRYPTION_KEK (at least 32 characters)}
+      CORS_ORIGIN: ${SITE_ADDRESS:-http://localhost}
+      # One proxy in front: the proxy service below. Another one before it (a CDN, a load balancer)
+      # needs more than a higher number here: Caddy must be told to trust it too (trusted_proxies).
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      NODE_ENV: ${NODE_ENV:-development}
     ports:
-      - "3000:3000"
+      # This machine only: whoever reaches it directly could claim any address (TRUST_PROXY).
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - attachments:/app/storage/attachments
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    secrets:
-      - db_password
-      - jwt_secret
-      - encryption_kek
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.app
+      args:
+        # The API's address as this container sees it; read when the image is built, not when it starts.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api:3001}
+    container_name: impact-erp-app
+    ports:
+      # This machine only: it passes on the X-Forwarded-For it is sent.
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/sign-in').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  proxy:
+    image: caddy:2-alpine
+    container_name: impact-erp-proxy
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+    ports:
+      - "80:80"
+      - "443:443"
     volumes:
-      - ../apps/web:/app/apps/web
-      - ../packages/domain:/app/packages/domain
-      - ../packages/testing:/app/packages/testing
-      - ../packages/api-contracts:/app/packages/api-contracts
-      - ../packages/ui:/app/packages/ui
-      - ../packages/db:/app/packages/db
-    develop:
-      watch:
-        - action: sync
-          path: ../apps/web
-          target: /app/apps/web
-        - action: sync
-          path: ../packages
-          target: /app/packages
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates: without it each new container asks for them again.
+      - caddydata:/data
+    depends_on:
+      api:
+        condition: service_healthy
+      app:
+        condition: service_healthy
 
   worker:
     build:
@@ -96,38 +148,34 @@ services:
       # session-mode pooler: per-request tenant settings are session-level.
       DATABASE_APP_URL: postgresql://impact_api:${API_DB_PASSWORD:?set API_DB_PASSWORD (the impact_api role password)}@postgres:5432/impact_erp
       REDIS_URL: redis://redis:6379
-      NODE_ENV: development
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (at least 32 characters)}
+      ENCRYPTION_KEK: ${ENCRYPTION_KEK:?set ENCRYPTION_KEK (at least 32 characters)}
+      CORS_ORIGIN: ${SITE_ADDRESS:-http://localhost}
+      NODE_ENV: ${NODE_ENV:-development}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    secrets:
-      - db_password
-    volumes:
-      - ../apps/api:/app/apps/api
-      - ../packages:/app/packages
-    develop:
-      watch:
-        - action: sync
-          path: ../apps/api
-          target: /app/apps/api
-        - action: sync
-          path: ../packages
-          target: /app/packages
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   pgbouncer:
     image: edoburu/pgbouncer:latest
     container_name: impact-erp-pgbouncer
     environment:
-      DATABASE_URL: postgresql://impact_erp:${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}@postgres:6432/impact_erp
+      DATABASE_URL: postgresql://impact_erp:${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}@postgres:5432/impact_erp
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 10000
       DEFAULT_POOL_SIZE: 100
       MIN_POOL_SIZE: 20
       RESERVE_POOL_SIZE: 10
     ports:
-      - "6432:6432"
+      - "127.0.0.1:6432:6432"
     depends_on:
       postgres:
         condition: service_healthy
@@ -142,7 +190,7 @@ services:
       PGADMIN_DEFAULT_PASSWORD_FILE: /run/secrets/pgadmin_password
       PGADMIN_CONFIG_SERVER_MODE: 'False'
     ports:
-      - "5050:80"
+      - "127.0.0.1:5050:80"
     depends_on:
       - postgres
     secrets:
@@ -153,14 +201,12 @@ services:
 secrets:
   db_password:
     file: ../.secrets/db_password.txt
-  jwt_secret:
-    file: ../.secrets/jwt_secret.txt
-  encryption_kek:
-    file: ../.secrets/encryption_kek.txt
   pgadmin_password:
     file: ../.secrets/pgadmin_password.txt
 
 volumes:
   pgdata:
   redisdata:
+  attachments:
+  caddydata:
   pgadmindata:

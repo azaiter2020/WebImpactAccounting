@@ -3,7 +3,9 @@
  * Nothing is revalued until an approved policy is recorded: there is no default.
  */
 
-import type { Period } from './periods';
+import { translate, type Locale } from './i18n';
+import { ApiError, apiErrorOf, readApiError } from './api-error';
+import { periodLabel as periodName, type Period } from './periods';
 
 export { formatAmount } from './amounts';
 
@@ -52,19 +54,48 @@ export type Run = {
   totalGain: string;
   totalLoss: string;
   createdBy: string;
+  /** Who ran it, by name (older APIs leave these out). */
+  createdByName?: string | null;
   createdAt: string;
+  journalNumber?: string | null;
   lines: RunLine[];
 };
 
-export type Account = { id: string; code: string; nameEn: string; accountType: string; isActive: boolean };
+export type Account = {
+  id: string; code: string; nameEn: string; nameAr?: string; accountType: string; isActive: boolean;
+  /** What decides whether a journal may post to it; absent from older test fixtures. */
+  blockedForPosting?: boolean; activeFrom?: string; activeTo?: string | null;
+};
+
+/**
+ * Whether journals may post to the account on the date (YYYY-MM-DD): active, not blocked, and
+ * the date within its active dates. Without a date, only the date checks are skipped.
+ */
+export function canTakePostings(account: Account, onDate?: string): boolean {
+  if (!account.isActive || account.blockedForPosting) return false;
+  if (!onDate) return true;
+  const day = onDate.slice(0, 10);
+  if (account.activeFrom && day < account.activeFrom.slice(0, 10)) return false;
+  if (account.activeTo && day > account.activeTo.slice(0, 10)) return false;
+  return true;
+}
+
+/**
+ * The accounts a posting form may offer on the date. The account already chosen stays in the
+ * list even if it can no longer take postings, so a saved form never quietly shows another
+ * account; saving then says why it is refused.
+ */
+export function postableAccounts<A extends Account>(accounts: A[], onDate?: string, keepId?: string | null): A[] {
+  return accounts.filter((a) => canTakePostings(a, onDate) || (Boolean(keepId) && a.id === keepId));
+}
 
 /** What a run request did: drafted a journal (or returned the one already drafted for the key), or found nothing to do. */
 export type RunOutcome = { kind: 'run'; run: Run; created: boolean } | { kind: 'nothing'; message: string };
 
 /** The run was refused because rates are missing: lists the currencies (and dates) without one. */
-export class MissingRatesError extends Error {
-  constructor(message: string, readonly missingRates: string[]) {
-    super(message);
+export class MissingRatesError extends ApiError {
+  constructor(message: string, readonly missingRates: string[], code?: string, details?: Record<string, string | number>) {
+    super(message, code, details);
     this.name = 'MissingRatesError';
   }
 }
@@ -75,16 +106,14 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
+async function failure(response: Response, fallback: string): Promise<ApiError> {
+  const body = await response.clone().json().catch(() => null);
+  if (Array.isArray(body?.missingRates)) {
     const message = body?.issues?.[0]?.message ?? body?.error;
-    if (Array.isArray(body?.missingRates)) return new MissingRatesError(typeof message === 'string' ? message : fallback, body.missingRates);
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
+    const known = apiErrorOf(body, typeof message === 'string' ? message : fallback);
+    return new MissingRatesError(known.message, body.missingRates, known.code, known.details);
   }
-  return new Error(fallback);
+  return readApiError(response, fallback);
 }
 
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -110,6 +139,13 @@ export async function listRuns(token: string, entityId: string, fetcher: Fetch =
   const response = await fetcher(`${base(entityId)}/fx-revaluation-runs`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, 'Unable to load the revaluation runs');
   return (await response.json()).runs;
+}
+
+/** One run, for its printable working paper. */
+export async function getRun(token: string, entityId: string, runId: string, fetcher: Fetch = fetch): Promise<Run> {
+  const response = await fetcher(`${base(entityId)}/fx-revaluation-runs/${encodeURIComponent(runId)}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the revaluation run');
+  return response.json();
 }
 
 /**
@@ -165,17 +201,22 @@ export function policyForm(policy: Policy | null): PolicyForm {
 }
 
 /** What stops the form from being saved, or null. */
-export function policyProblem(form: PolicyForm): string | null {
-  if (!form.unrealizedGainAccountId) return 'Choose the unrealized gain account.';
-  if (!form.unrealizedLossAccountId) return 'Choose the unrealized loss account.';
+export function policyProblem(form: PolicyForm, locale: Locale = 'en'): string | null {
+  if (!form.unrealizedGainAccountId) return translate(locale, 'fx.pv.gain');
+  if (!form.unrealizedLossAccountId) return translate(locale, 'fx.pv.loss');
   if (form.accountIds.includes(form.unrealizedGainAccountId) || form.accountIds.includes(form.unrealizedLossAccountId)) {
-    return 'The gain and loss accounts cannot also be revalued.';
+    return translate(locale, 'fx.pv.overlap');
   }
-  if (form.rateSource.trim().length > 50) return 'The rate source is at most 50 characters.';
+  if (form.rateSource.trim().length > 50) return translate(locale, 'fx.pv.source');
   const reference = form.approvalReference.trim();
-  if (reference.length < 3) return 'Give the approval reference: the memo, minutes or ticket where the policy was signed off.';
-  if (reference.length > 500) return 'The approval reference is at most 500 characters.';
+  if (reference.length < 3) return translate(locale, 'fx.pv.refShort');
+  if (reference.length > 500) return translate(locale, 'fx.pv.refLong');
   return null;
+}
+
+/** A rate type's name, such as "Closing rate". */
+export function rateTypeLabel(type: string, locale: Locale = 'en'): string {
+  return (RATE_TYPES as readonly string[]).includes(type) ? translate(locale, `fx.rate.${type as RateType}`) : type;
 }
 
 export function policyInput(form: PolicyForm): PolicyInput {
@@ -194,28 +235,27 @@ export function suggestPeriod(periods: Period[], today: string): string {
   return (ended.at(-1) ?? open[0])?.id ?? '';
 }
 
-export function periodLabel(period: Period): string {
-  return `${period.name ?? `Period ${period.periodNumber}`} (FY${period.fiscalYear}, ends ${period.endDate})`;
+export function periodLabel(period: Period, locale: Locale = 'en'): string {
+  return translate(locale, 'fx.periodOf', { name: periodName(period, locale), year: period.fiscalYear, date: period.endDate });
 }
 
-const JOURNAL_STATUS: Record<string, string> = {
-  DRAFT: 'Draft: submit it for approval',
-  SUBMITTED: 'Submitted: waiting for approval',
-  APPROVED: 'Approved: waiting to be posted',
-  POSTED: 'Posted',
-  REJECTED: 'Rejected',
-  CANCELLED: 'Cancelled',
-  REVERSED: 'Reversed',
-};
+const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
 
-export function describeJournalStatus(status: string | null): string {
-  if (!status) return 'No journal';
-  return Object.hasOwn(JOURNAL_STATUS, status) ? JOURNAL_STATUS[status]! : status;
+export function describeJournalStatus(status: string | null, locale: Locale = 'en'): string {
+  if (!status) return translate(locale, 'fx.js.none');
+  return (JOURNAL_STATUSES as readonly string[]).includes(status)
+    ? translate(locale, `fx.js.${status as (typeof JOURNAL_STATUSES)[number]}`)
+    : status;
 }
 
-export function accountLabel(accounts: Account[], id: string): string {
+/** An account's code and name, the name in Arabic when the chart has one. */
+export function accountName(account: Account, locale: Locale = 'en'): string {
+  return `${account.code} ${locale === 'ar' && account.nameAr ? account.nameAr : account.nameEn}`;
+}
+
+export function accountLabel(accounts: Account[], id: string, locale: Locale = 'en'): string {
   const account = accounts.find((a) => a.id === id);
-  return account ? `${account.code} ${account.nameEn}` : id;
+  return account ? accountName(account, locale) : id;
 }
 
 // ---------- Realized FX ----------
@@ -250,8 +290,8 @@ export function profitAndLossAccounts(accounts: Account[]): Account[] {
   return accounts.filter((a) => a.isActive && (PROFIT_AND_LOSS_TYPES as readonly string[]).includes(a.accountType));
 }
 
-export function realizedProblem(form: RealizedAccountsInput): string | null {
-  if (!form.gainAccountId) return 'Choose the realized gain account.';
-  if (!form.lossAccountId) return 'Choose the realized loss account.';
+export function realizedProblem(form: RealizedAccountsInput, locale: Locale = 'en'): string | null {
+  if (!form.gainAccountId) return translate(locale, 'fx.rv.gain');
+  if (!form.lossAccountId) return translate(locale, 'fx.rv.loss');
   return null;
 }

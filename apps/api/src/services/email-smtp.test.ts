@@ -1,5 +1,6 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEmailTransport } from './email.js';
 
@@ -44,6 +45,15 @@ function fakeSmtpServer() {
   });
   return { server, received };
 }
+
+it('is in the worker bundle, which runs without node_modules', async () => {
+  const { build } = await import('esbuild');
+  const { metafile } = await build({
+    entryPoints: [fileURLToPath(new URL('./email.ts', import.meta.url))],
+    bundle: true, platform: 'node', target: 'node22', write: false, metafile: true, logLevel: 'silent',
+  });
+  expect(Object.keys(metafile.inputs).some((path) => path.includes('node_modules/nodemailer/'))).toBe(true);
+});
 
 describe('sending email through SMTP (nodemailer)', () => {
   const { server, received } = fakeSmtpServer();

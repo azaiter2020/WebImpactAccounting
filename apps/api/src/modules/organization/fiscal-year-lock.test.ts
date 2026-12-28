@@ -84,6 +84,8 @@ describe.skipIf(!integrationEnabled)('fiscal year lock', () => {
     expect(res.status).toBe(409);
     expect(res.body).toEqual({
       error: 'Close every period of FY2026 first: November (OPEN), period 12 (OPEN)',
+      code: 'fiscal_year_periods_not_closed',
+      details: { year: 'FY2026', periods: 'November, period 12' },
       notClosedPeriods: [periods['Nov26'], periods['Dec26']],
     });
     await data.owner.query(`UPDATE period SET state = 'CLOSED' WHERE fiscal_calendar_id = $1`, [fy2026]);
@@ -107,8 +109,11 @@ describe.skipIf(!integrationEnabled)('fiscal year lock', () => {
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ unclosedAccounts: 1 });
     expect(res.body.error).toMatch(/^FY2026 has not been closed to retained earnings: 1 revenue or expense account/);
-    // The closing journal takes sales to retained earnings.
+    // The closing journal takes sales to retained earnings. It is posted while
+    // December is open (nothing posts to a closed period), which then closes again.
+    await data.owner.query(`UPDATE period SET state = 'OPEN' WHERE id = $1`, [periods['Dec26']]);
     await journal('2026-12-31', periods['Dec26']!, '4000', '3200', 100);
+    await data.owner.query(`UPDATE period SET state = 'CLOSED' WHERE id = $1`, [periods['Dec26']]);
   });
 
   it('waits for pending reopen requests', async () => {

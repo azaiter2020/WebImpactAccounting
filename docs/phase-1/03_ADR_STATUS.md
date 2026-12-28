@@ -24,6 +24,25 @@
 | ADR-011 | Audit Log Immutability | ✅ Accepted | 🟡 **SPECIFIED** | 2 | — | This doc |
 | ADR-012 | Backup, Restore, RPO, RTO | 🟡 Proposed | 🟡 **SPECIFIED** | 4 | — | This doc |
 
+### 1.1 What the code does today (checked 2026-12-26)
+
+The table above is the Phase 1 plan and is left as it was. The decision states (Proposed or Accepted) are the team's to change; this list only says what the code on `feat/ui-refresh` already does, so the spikes and reviews can start from it.
+
+| ADR | In the code | Where to look | Still open |
+|-----|-------------|---------------|------------|
+| ADR-001 | Modular monolith, one module per domain; the boundary check keeps packages off apps and the web off the database | `apps/api/src/modules/*`, `scripts/check-boundaries.mjs` | — |
+| ADR-002 | Fastify with zod request schemas | `apps/api/src/app.ts`, `utils/request-validation.ts` | Spike TS-001 not run; the ADR is still Proposed |
+| ADR-003 | Row-level security on tenant tables, cross-company checks in services and triggers, tested | `tenant-isolation.test.ts`, `cross-company.test.ts`, migration `20261211120000` | Entity-scoped roles (T-030) |
+| ADR-004 | Local identity: Argon2id passwords, JWT access tokens with a refresh token in an HttpOnly cookie, TOTP and WebAuthn second factors | `modules/identity`, `utils/totp.ts`, `identity/webauthn.ts` | Spike TS-002 not run; no OIDC; break-glass (T-031) |
+| ADR-005 | pg-boss jobs; business events written to `outbox_event` in the same transaction and delivered to webhooks; an email outbox | `plugins/queue.ts`, `consolidation-reporting-integrations/webhooks.ts`, `notifications/email-outbox.ts` | — |
+| ADR-006 | Attached files in a local store or an S3-compatible store behind one interface; printable pages in the browser | `services/file-storage.ts`, `services/s3-storage.ts`, `apps/web/src/app/**/print` | No PDF service (Puppeteer needs package approval); live MinIO check not done |
+| ADR-007 | Three images (API, worker, web) and compose files | `docker/Dockerfile.*`, `docker-compose.yml` | On-premise packaging not written |
+| ADR-008 | Decimal `Money` (half-up, 4 places, NUMERIC(19,4)); amounts may travel as decimal strings | `packages/domain`, `apps/api/src/utils/decimal.ts` | G-14 notes in the task register |
+| ADR-009 | A draft Lebanese chart-of-accounts template | `modules/accounting/coa-templates.ts` | PD-006: the template awaits the professional review |
+| ADR-010 | Trial balance, the four statements with saved reproducible runs, key ratios, scheduled reports; consolidation groups and eliminations | `consolidation-reporting-integrations`, `apps/web/src/app/reports` | Consolidation runs compute nothing yet (G-28); no dashboard engine |
+| ADR-011 | Database triggers write an audit event for every change to business tables, hash-chained | migration `20261207110100`, audit tests | Retention period awaits a decision |
+| ADR-012 | A backup and restore rehearsal (pg_dump and restore, with checks), run in CI | `scripts/backup-restore-rehearsal.sh` | No pgBackRest or point-in-time recovery |
+
 ---
 
 ## 2. ADR-001: Modular Monolith — IMPLEMENTED

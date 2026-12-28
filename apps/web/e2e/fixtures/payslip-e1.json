@@ -1,0 +1,118 @@
+{
+ "company": {
+  "name": "Cedar Trading",
+  "currency": "LBP"
+ },
+ "run": {
+  "id": "00000000-0000-4000-8000-0000000000a1",
+  "runNumber": "PR-2026-11",
+  "payrollDate": "2026-11-30",
+  "status": "POSTED"
+ },
+ "employee": {
+  "id": "00000000-0000-4000-8000-000000000101",
+  "employeeNumber": "E-1",
+  "firstName": "Rania",
+  "lastName": "Khoury",
+  "nameAr": "رانيا خوري",
+  "jobTitle": "Accountant",
+  "socialSecurityNumber": "123456",
+  "bankAccountRef": "LB62 0999 0000 0001 0019 0122 9114"
+ },
+ "line": {
+  "employeeId": "00000000-0000-4000-8000-000000000101",
+  "employeeNumber": "E-1",
+  "firstName": "Rania",
+  "lastName": "Khoury",
+  "nameAr": "رانيا خوري",
+  "jobTitle": "Accountant",
+  "grossPay": "59900000.0000",
+  "employeeDeductions": "2700000.0000",
+  "employerContributions": "10750000.0000",
+  "netPay": "57200000.0000",
+  "calculated": true,
+  "items": [
+   {
+    "elementId": null,
+    "code": "BASIC",
+    "name": "Basic salary",
+    "nameAr": null,
+    "kind": "BASIC",
+    "calculation": "BASIC",
+    "base": null,
+    "rate": null,
+    "amount": "50000000.0000",
+    "overridden": false
+   },
+   {
+    "elementId": "00000000-0000-4000-8000-000000000201",
+    "code": "LB-TRANSPORT",
+    "name": "Transport allowance",
+    "nameAr": "بدل النقل",
+    "kind": "EARNING",
+    "calculation": "FIXED",
+    "base": null,
+    "rate": null,
+    "amount": "9900000.0000",
+    "overridden": false
+   },
+   {
+    "elementId": "00000000-0000-4000-8000-000000000203",
+    "code": "LB-NSSF-EE",
+    "name": "NSSF (employee)",
+    "nameAr": "الضمان الاجتماعي (الأجير)",
+    "kind": "DEDUCTION",
+    "calculation": "PERCENT_OF_GROSS",
+    "base": "50000000.0000",
+    "rate": "3.0000",
+    "amount": "1500000.0000",
+    "overridden": false
+   },
+   {
+    "elementId": "00000000-0000-4000-8000-000000000202",
+    "code": "LB-SALARY-TAX",
+    "name": "Salary tax",
+    "nameAr": "ضريبة الرواتب",
+    "kind": "DEDUCTION",
+    "calculation": "BRACKETS",
+    "base": "12250000.0000",
+    "rate": null,
+    "amount": "1200000.0000",
+    "overridden": false,
+    "allowance": "36250000.0000"
+   },
+   {
+    "elementId": "00000000-0000-4000-8000-000000000204",
+    "code": "LB-NSSF-ER",
+    "name": "NSSF (employer)",
+    "nameAr": "الضمان الاجتماعي (صاحب العمل)",
+    "kind": "CONTRIBUTION",
+    "calculation": "PERCENT_OF_GROSS",
+    "base": "50000000.0000",
+    "rate": "21.5000",
+    "amount": "10750000.0000",
+    "overridden": false
+   }
+  ],
+  "overrides": {},
+  "hours": {},
+  "advanceRecoveries": [],
+  "advanceRecovery": "0.0000",
+  "unpaidLeave": [],
+  "belowMinimumWage": null
+ },
+ "leave": [
+  {
+   "leaveType": "ANNUAL",
+   "startDate": "2026-11-10",
+   "endDate": "2026-11-12",
+   "days": "3.00"
+  }
+ ],
+ "annualLeave": {
+  "year": 2026,
+  "entitlement": "15.00",
+  "taken": "9.00",
+  "left": "6.00"
+ }
+}

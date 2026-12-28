@@ -2,9 +2,14 @@
  * Signing in to the API (POST /api/v1/login) and keeping the session in this
  * browser tab: sessionStorage, so it ends when the tab closes. Access tokens
  * last minutes; the session refreshes them (POST /api/v1/refresh) before they
- * expire. Without a session, the screens fall back to NEXT_PUBLIC_API_TOKEN and
+ * expire. The refresh token never reaches this code: the API keeps it in an
+ * HttpOnly cookie (X-Token-Transport: cookie), out of reach of page scripts. Without a session, the screens fall back to NEXT_PUBLIC_API_TOKEN and
  * NEXT_PUBLIC_ENTITY_ID.
  */
+
+import { ApiError, apiErrorOf } from './api-error';
+import { translate, type Locale } from './i18n';
+import type { KeyRequestOptionsJSON } from './webauthn';
 
 export type SessionUser = {
   id: string;
@@ -19,8 +24,8 @@ export type SessionUser = {
 
 export type Session = {
   accessToken: string;
-  /** null for a token pasted into NEXT_PUBLIC_API_TOKEN: it cannot be refreshed. */
-  refreshToken: string | null;
+  /** Whether the browser holds a refresh cookie for it; false for a token pasted into NEXT_PUBLIC_API_TOKEN. */
+  refreshable: boolean;
   user: SessionUser | null;
   entityId: string | null;
   entityName: string | null;
@@ -33,10 +38,20 @@ export type Company = { id: string; name: string; current: boolean };
 
 export type Entity ={ id: string; name: string; legalName: string; baseCurrency: string; status: string };
 
-/** A refused sign-in. `mfaRequired`: ask for the authenticator code and try again. */
-export class SignInError extends Error {
-  constructor(message: string, readonly mfaRequired = false) {
-    super(message);
+/**
+ * A refused sign-in. `mfaRequired`: the password was right, ask for a second
+ * factor and try again: `methods` says which the user has ('totp', 'webauthn'),
+ * `webauthnOptions` is the challenge for their security keys.
+ */
+export class SignInError extends ApiError {
+  constructor(
+    message: string,
+    readonly mfaRequired = false,
+    readonly methods: string[] = [],
+    readonly webauthnOptions: KeyRequestOptionsJSON | null = null,
+    code?: string,
+  ) {
+    super(message, code);
     this.name = 'SignInError';
   }
 }
@@ -46,6 +61,8 @@ type KeyValueStore = { getItem(key: string): string | null; setItem(key: string,
 
 const STORAGE_KEY = 'impact-erp.session';
 const json = { 'Content-Type': 'application/json' };
+/** Asks the API to keep the refresh token in its HttpOnly cookie rather than send it to this code. */
+const cookieTransport = { 'X-Token-Transport': 'cookie' };
 
 async function message(response: Response, fallback: string): Promise<{ text: string; body: any }> {
   try {
@@ -57,41 +74,87 @@ async function message(response: Response, fallback: string): Promise<{ text: st
   }
 }
 
+/** The ApiError in a failed response (its code shown in the user's language). */
+async function refusedBy(response: Response, fallback: string): Promise<ApiError> {
+  const { text, body } = await message(response, fallback);
+  const error = apiErrorOf(body, text);
+  error.status = response.status;
+  return error;
+}
+
 export async function signIn(
-  input: { email: string; password: string; mfaCode?: string; tenantId?: string }, fetcher: Fetch = fetch
+  input: {
+    email: string; password: string; mfaCode?: string; mfaRecoveryCode?: string; webauthnResponse?: unknown; tenantId?: string;
+  },
+  fetcher: Fetch = fetch
 ): Promise<Session> {
-  const response = await fetcher('/api/v1/login', { method: 'POST', headers: json, body: JSON.stringify(input) });
+  const response = await fetcher('/api/v1/login', { method: 'POST', headers: { ...json, ...cookieTransport }, credentials: 'same-origin', body: JSON.stringify(input) });
   if (!response.ok) {
     const { text, body } = await message(response, 'Unable to sign in');
-    throw new SignInError(text, body?.mfaRequired === true);
+    throw new SignInError(
+      text, body?.mfaRequired === true,
+      Array.isArray(body?.methods) ? body.methods.filter((m: unknown) => typeof m === 'string') : [],
+      body?.webauthnOptions && typeof body.webauthnOptions.challenge === 'string' ? body.webauthnOptions : null,
+      typeof body?.code === 'string' ? body.code : undefined,
+    );
   }
   const body = await response.json();
-  return { accessToken: body.accessToken, refreshToken: body.refreshToken, user: body.user, entityId: null, entityName: null };
+  return { accessToken: body.accessToken, refreshable: true, user: body.user, entityId: null, entityName: null };
 }
 
-/** New tokens for the session; the old refresh token stops working. */
-export async function refreshSession(session: Session, fetcher: Fetch = fetch): Promise<Session> {
-  if (!session.refreshToken) throw new Error('This session cannot be refreshed');
-  const response = await fetcher('/api/v1/refresh', { method: 'POST', headers: json, body: JSON.stringify({ refreshToken: session.refreshToken }) });
-  if (!response.ok) throw new Error((await message(response, 'Your session has ended')).text);
+/** How long to wait before refreshing again after another tab's refresh won the race. */
+export const RACE_RETRY_MS = 1_000;
+
+/** The browser's refresh cookie now belongs to another user or company: another tab signed in differently. */
+export class OtherSessionError extends Error {
+  constructor() {
+    super('This browser is now signed in as another user or company');
+    this.name = 'OtherSessionError';
+  }
+}
+
+/** What a failed refresh means: signed in differently, ended by the API, or a passing problem to try again after. */
+export function refreshFailure(error: unknown): 'other' | 'ended' | 'retry' {
+  if (error instanceof OtherSessionError) return 'other';
+  return error instanceof ApiError && error.status === 401 ? 'ended' : 'retry';
+}
+
+/** How long to wait before trying a failed refresh again: 5 seconds, then twice as long each time, up to a minute. */
+export const refreshRetryDelay = (failures: number): number => Math.min(60_000, 5_000 * 2 ** Math.max(0, failures - 1));
+
+/** A new access token for the session, from the refresh cookie (which the API then replaces). */
+export async function refreshSession(
+  session: Session, fetcher: Fetch = fetch, pause: (ms: number) => Promise<void> = (ms) => new Promise((done) => globalThis.setTimeout(done, ms))
+): Promise<Session> {
+  if (!session.refreshable) throw new Error('This session cannot be refreshed');
+  const ask = () => fetcher('/api/v1/refresh', { method: 'POST', headers: { ...json, ...cookieTransport }, credentials: 'same-origin', body: '{}' });
+  let response = await ask();
+  // Another tab refreshed with the same cookie a moment before: the browser now holds the new one.
+  if (response.status === 409) {
+    await pause(RACE_RETRY_MS);
+    response = await ask();
+  }
+  if (!response.ok) throw await refusedBy(response, 'Your session has ended');
   const body = await response.json();
-  return { ...session, accessToken: body.accessToken, refreshToken: body.refreshToken };
+  // The tabs of a browser share the cookie, so the new token may be someone else's: never carry on as them.
+  if (!sameHolder(session.accessToken, body.accessToken)) throw new OtherSessionError();
+  return { ...session, accessToken: body.accessToken };
 }
 
-/** Ends the session on the server too (its refresh token is revoked). */
+/** Ends the session on the server too: the refresh token is revoked and its cookie removed. */
 export async function signOutOnServer(session: Session, fetcher: Fetch = fetch): Promise<void> {
-  if (!session.refreshToken) return;
-  await fetcher('/api/v1/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.accessToken}` } });
+  if (!session.refreshable) return;
+  await fetcher('/api/v1/logout', { method: 'POST', headers: { Authorization: `Bearer ${session.accessToken}` }, credentials: 'same-origin' });
 }
 
 export const MIN_PASSWORD_LENGTH = 12;
 
 /** Why the new password cannot be used, or null. `current` is null when the form does not ask for it. */
-export function newPasswordProblem(current: string | null, next: string, confirm: string): string | null {
-  if (current !== null && !current) return 'Enter your current password.';
-  if (next.length < MIN_PASSWORD_LENGTH) return `Your new password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
-  if (next !== confirm) return 'The two new passwords do not match.';
-  if (current !== null && next === current) return 'Choose a password different from the current one.';
+export function newPasswordProblem(current: string | null, next: string, confirm: string, locale: Locale = 'en'): string | null {
+  if (current !== null && !current) return translate(locale, 'pw.pv.current');
+  if (next.length < MIN_PASSWORD_LENGTH) return translate(locale, 'pw.pv.short', { n: MIN_PASSWORD_LENGTH });
+  if (next !== confirm) return translate(locale, 'pw.pv.mismatch');
+  if (current !== null && next === current) return translate(locale, 'pw.pv.same');
   return null;
 }
 
@@ -100,7 +163,7 @@ export async function changePassword(token: string, currentPassword: string, new
   const response = await fetcher('/api/v1/me/password', {
     method: 'POST', headers: { ...json, Authorization: `Bearer ${token}` }, body: JSON.stringify({ currentPassword, newPassword }),
   });
-  if (!response.ok) throw new Error((await message(response, 'Unable to change the password')).text);
+  if (!response.ok) throw await refusedBy(response, 'Unable to change the password');
 }
 
 /**
@@ -125,7 +188,7 @@ export async function changePasswordAndSignIn(
 /** The companies the signed-in user belongs to, by name. */
 export async function listCompanies(token: string, fetcher: Fetch = fetch): Promise<Company[]> {
   const response = await fetcher('/api/v1/me/tenants', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-  if (!response.ok) throw new Error((await message(response, 'Unable to load your companies')).text);
+  if (!response.ok) throw await refusedBy(response, 'Unable to load your companies');
   return (await response.json()).tenants;
 }
 
@@ -136,11 +199,12 @@ export async function listCompanies(token: string, fetcher: Fetch = fetch): Prom
  */
 export async function switchCompany(session: Session, company: Pick<Company, 'id' | 'name'>, fetcher: Fetch = fetch): Promise<Session> {
   const response = await fetcher('/api/v1/me/tenant', {
-    method: 'POST', headers: { ...json, Authorization: `Bearer ${session.accessToken}` }, body: JSON.stringify({ tenantId: company.id }),
+    method: 'POST', headers: { ...json, ...cookieTransport, Authorization: `Bearer ${session.accessToken}` }, credentials: 'same-origin',
+    body: JSON.stringify({ tenantId: company.id }),
   });
-  if (!response.ok) throw new Error((await message(response, 'Unable to switch company')).text);
+  if (!response.ok) throw await refusedBy(response, 'Unable to switch company');
   const body = await response.json();
-  return { accessToken: body.accessToken, refreshToken: body.refreshToken, user: body.user, entityId: null, entityName: null, companyName: company.name };
+  return { accessToken: body.accessToken, refreshable: true, user: body.user, entityId: null, entityName: null, companyName: company.name };
 }
 
 /** The session with the company name to show: kept only when there is more than one company to tell apart. */
@@ -156,7 +220,7 @@ export async function listEntities(token: string, fetcher: Fetch = fetch): Promi
   do {
     const query: string = `?status=ACTIVE&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     const response = await fetcher(`/api/v1/entities${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-    if (!response.ok) throw new Error((await message(response, 'Unable to load legal entities')).text);
+    if (!response.ok) throw await refusedBy(response, 'Unable to load legal entities');
     const page: { entities: Entity[]; nextCursor: string | null } = await response.json();
     entities.push(...page.entities);
     cursor = page.nextCursor;
@@ -164,17 +228,28 @@ export async function listEntities(token: string, fetcher: Fetch = fetch): Promi
   return entities.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** When a JWT expires (ms since the epoch), or null if it does not say. */
-export function tokenExpiry(token: string): number | null {
+/** What a JWT says, or null if it can't be read. */
+function tokenClaims(token: string): Record<string, unknown> | null {
   try {
     const payload = token.split('.')[1];
     if (!payload) return null;
     const padded = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
-    const exp = JSON.parse(globalThis.atob(padded)).exp;
-    return typeof exp === 'number' ? exp * 1000 : null;
+    return JSON.parse(globalThis.atob(padded));
   } catch {
     return null;
   }
+}
+
+/** Whether two access tokens are for the same user in the same company (true when either can't be read). */
+function sameHolder(a: string, b: string): boolean {
+  const [one, two] = [tokenClaims(a), tokenClaims(b)];
+  return !one || !two || (one['sub'] === two['sub'] && one['tenant_id'] === two['tenant_id']);
+}
+
+/** When a JWT expires (ms since the epoch), or null if it does not say. */
+export function tokenExpiry(token: string): number | null {
+  const exp = tokenClaims(token)?.['exp'];
+  return typeof exp === 'number' ? exp * 1000 : null;
 }
 
 /** How long to wait before refreshing: a minute before expiry, or halfway for a token with two minutes or less left. */
@@ -187,8 +262,17 @@ export function loadSession(store: KeyValueStore): Session | null {
   try {
     const raw = store.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const session = JSON.parse(raw);
-    return typeof session?.accessToken === 'string' ? session : null;
+    const stored = JSON.parse(raw);
+    if (typeof stored?.accessToken !== 'string') return null;
+    // A session saved before the refresh cookie kept its refresh token here: drop it. With no
+    // cookie behind it, it can't be refreshed and ends when its access token does.
+    if ('refreshToken' in stored) {
+      const { refreshToken: _dropped, ...rest } = stored;
+      const session = { ...rest, refreshable: false };
+      store.setItem(STORAGE_KEY, JSON.stringify(session));
+      return session;
+    }
+    return { ...stored, refreshable: stored.refreshable === true };
   } catch {
     return null;
   }
@@ -202,14 +286,37 @@ export function saveSession(store: KeyValueStore, session: Session | null): void
 /** The session from NEXT_PUBLIC_API_TOKEN / NEXT_PUBLIC_ENTITY_ID, if set (cannot be refreshed). */
 export function sessionFromEnv(token: string | undefined, entityId: string | undefined): Session | null {
   if (!token) return null;
-  return { accessToken: token, refreshToken: null, user: null, entityId: entityId || null, entityName: null };
+  return { accessToken: token, refreshable: false, user: null, entityId: entityId || null, entityName: null };
 }
 
 /** Where to go after signing in: the page that sent the user here, if it is one of ours. */
 export function afterSignIn(next: string | null): string {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/sign-in') ? next : '/periods';
+  if (!next?.startsWith('/')) return '/overview';
+  // Resolved as the browser will: it reads "/\host" as "//host" and drops tabs and line breaks.
+  const here = 'http://this-app.invalid';
+  const url = URL.canParse(next, here) ? new URL(next, here) : null;
+  if (!url || url.origin !== here || url.pathname.startsWith('//') || url.pathname.startsWith('/sign-in')) return '/overview';
+  return `${url.pathname}${url.search}${url.hash}`;
 }
+
+/**
+ * Where a platform operator goes after signing in: they hold only platform permissions, so
+ * there are no companies to choose; the page asked for, else the Tenants screen.
+ */
+export function afterOperatorSignIn(next: string | null): string {
+  const asked = afterSignIn(next);
+  return asked === '/overview' ? '/platform/tenants' : asked;
+}
+
+export const isPlatformOperator = (user: Pick<SessionUser, 'roles'> | null | undefined): boolean =>
+  Boolean(user?.roles.includes('platform_operator'));
 
 export function userName(user: Pick<SessionUser, 'firstName' | 'lastName' | 'email'>): string {
   return `${user.firstName} ${user.lastName}`.trim() || user.email;
+}
+
+/** Up to two letters for the user's avatar: first and last name, else the email's first letter. */
+export function userInitials(user: Pick<SessionUser, 'firstName' | 'lastName' | 'email'>): string {
+  const letters = [user.firstName, user.lastName].map((part) => part.trim().charAt(0)).join('');
+  return (letters || user.email.trim().charAt(0) || '?').toUpperCase();
 }

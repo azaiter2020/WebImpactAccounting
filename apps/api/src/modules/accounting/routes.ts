@@ -1,12 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { decimal, decimalText } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Decimal } from 'decimal.js';
 import { Money } from '@impact-erp/domain';
-import { lineCurrencyProblem } from './journal-currency.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
-import { buildReversalLines, isFullyReversed } from './reversal.js';
+import { buildReversalLines, reversalSourceProblem } from './reversal.js';
+import { alreadyReversed as reversedSoFar, autoReverse, completeReversal, insertReversal } from './auto-reversal.js';
 import {
   plClassificationFits, ociClassificationFits, EXPENSE_CLASSIFICATIONS, INCOME_CLASSIFICATIONS,
   OCI_CLASSIFICATIONS, type OciClassification, type PlClassification,
@@ -14,99 +16,40 @@ import {
 import { cashFlowClassificationFits, CASH_FLOW_CLASSIFICATIONS, type CashFlowClassification } from './cash-flow.js';
 import { FLOW_COMPARISONS, POINT_COMPARISONS } from './statements.js';
 import { buildClosingEntry, YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
+import { DimensionFilterShape, dimensionConditions, dimensionFilter, dimensionFilterProblem } from './dimension-filter.js';
 import { buildTrialBalance } from './trial-balance.js';
 import { resolveReportWindow } from './report-windows.js';
 import { statementLayoutRoutes } from './statement-layout-routes.js';
 import { statementRunRoutes } from './statement-run-routes.js';
 import { fxRevaluationRoutes } from './fx-revaluation-routes.js';
+import { recurringJournalRoutes } from './recurring-journal-routes.js';
+import { amortizationRoutes } from './amortization.js';
+import { journalImportRoutes } from './journal-import-routes.js';
+import { coaTransferRoutes } from './coa-transfer-routes.js';
+import { generalLedgerRoutes } from './general-ledger-routes.js';
+import { approvalsWaitingRoutes } from './approvals-waiting.js';
+import { ACCOUNT_COLUMNS, AccountSchema, PARENT_TYPE_ERROR, accountRoutes, toAccount } from './account-routes.js';
 import { buildStandard, prepareStandard, type StandardStatement } from './standard-statements.js';
+import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
+import { CreateJournalSchema, JournalDraftSchema, checkJournalDraft as checkDraft, createManualJournal, insertJournalLines, type JournalDraft } from './journal-drafts.js';
+import { isoDate } from '../../utils/request-validation.js';
+import { netPayAccountsSql, seesPay } from '../assets-tax-payroll-projects/pay-privacy.js';
+import { businessToday } from '../../utils/business-day.js';
 
-/**
- * After reversal `reversalId` of journal `originalId` posts: if posted
- * reversals now cover every line of the original in full, mark the original
- * REVERSED, naming this reversal and its reason. Otherwise the original stays
- * POSTED, partly reversed.
- */
-async function completeReversal(
-  client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
-  originalId: string,
-  reversalId: string,
-  userId: string
-): Promise<void> {
-  await client.query('SELECT id FROM journal_header WHERE id = $1 FOR UPDATE', [originalId]);
-  const lines = await client.query(
-    'SELECT id, debit_func, credit_func FROM journal_line WHERE journal_id = $1',
-    [originalId]
-  );
-  const posted = await client.query(
-    `SELECT l.source_line_reference AS line_id, SUM(l.debit_func + l.credit_func)::text AS amount
-     FROM journal_line l
-     JOIN journal_header r ON r.id = l.journal_id
-     WHERE r.reverses_journal_id = $1 AND r.status = 'POSTED'
-     GROUP BY l.source_line_reference`,
-    [originalId]
-  );
-  const postedReversed = new Map<string, string>(posted.rows.map((r) => [r.line_id, r.amount]));
-  if (!isFullyReversed(lines.rows, postedReversed)) return;
 
-  await client.query(
-    `UPDATE journal_header o
-     SET status = 'REVERSED', reversed_by = $1, reversed_at = NOW(), reversal_journal_id = $2,
-         reversal_reason = (SELECT reversal_reason FROM journal_header WHERE id = $2)
-     WHERE o.id = $3 AND o.status = 'POSTED'`,
-    [userId, reversalId, originalId]
-  );
-}
+const dateSchema = isoDate;
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
-
-const CreateJournalSchema = z.object({
-  accountingDate: dateSchema,
-  documentDate: dateSchema.optional(),
-  transactionCurrency: z.string().length(3),
-  exchangeRate: z.number().positive(),
-  description: z.string().min(1).max(500),
-  descriptionAr: z.string().max(500).optional(),
-  attachmentIds: z.array(z.string().uuid()).optional(),
-  lines: z.array(z.object({
-    accountId: z.string().uuid(),
-    debitTxn: z.number().nonnegative().optional(),
-    creditTxn: z.number().nonnegative().optional(),
-    debitFunc: z.number().nonnegative().optional(),
-    creditFunc: z.number().nonnegative().optional(),
-    currency: z.string().length(3),
-    exchangeRate: z.number().positive(),
-    customerId: z.string().uuid().optional(),
-    supplierId: z.string().uuid().optional(),
-    employeeId: z.string().uuid().optional(),
-    assetId: z.string().uuid().optional(),
-    projectId: z.string().uuid().optional(),
-    costCenterId: z.string().uuid().optional(),
-    departmentId: z.string().uuid().optional(),
-    profitCenterId: z.string().uuid().optional(),
-    branchId: z.string().uuid().optional(),
-    taxCodeId: z.string().uuid().optional(),
-    taxAmountFunc: z.number().optional(),
-    taxClassification: z.string().optional(),
-    description: z.string().min(1).max(500),
-    descriptionAr: z.string().max(500).optional(),
-    sourceLineReference: z.string().optional(),
-  })).min(2),
-  postingRuleVersion: z.string().optional(),
-  idempotencyKey: z.string().uuid(),
-});
-
-/** Editing a draft replaces its header fields and all its lines. */
-const JournalDraftSchema = CreateJournalSchema.omit({ idempotencyKey: true });
-type JournalDraft = z.infer<typeof JournalDraftSchema>;
 /** The journal version the client loaded. A change since then means 409, not a silent overwrite. */
 const expectedVersion = z.number().int().positive();
 const UpdateJournalSchema = JournalDraftSchema.extend({ expectedVersion });
-const VersionConflictSchema = z.object({ error: z.string(), currentVersion: z.number().int() });
+// currentVersion only on a version conflict; a 409 the database raises (closed period, account refused) has just the error.
+const VersionConflictSchema = RefusalSchema.extend({ currentVersion: z.number().int().optional() });
 
 function versionConflict(expected: number, current: number) {
   return {
-    error: `The journal has changed since you loaded it (you have version ${expected}, it is now at ${current}). Reload it and try again.`,
+    ...refusal('journal_changed',
+      `The journal has changed since you loaded it (you have version ${expected}, it is now at ${current}). Reload it and try again.`,
+      { expected, current }),
     currentVersion: current,
   };
 }
@@ -122,6 +65,10 @@ const JournalQuerySchema = z.object({
   accountingDateFrom: dateSchema.optional(),
   accountingDateTo: dateSchema.optional(),
   accountId: z.string().uuid().optional(),
+  /** Only journals with attached files, or only those without any (evidence still missing). */
+  files: z.enum(['with', 'without']).optional(),
+  /** Only journals from one source (MANUAL: entered by hand). */
+  source: z.string().regex(/^[A-Z_]{1,40}$/).optional(),
 });
 
 const ReverseJournalSchema = z.object({
@@ -130,12 +77,13 @@ const ReverseJournalSchema = z.object({
   reversalType: z.enum(['FULL', 'PARTIAL', 'ADJUSTMENT']).default('FULL'),
   lines: z.array(z.object({
     lineId: z.string().uuid(),
-    debitFunc: z.number().nonnegative().optional(),
-    creditFunc: z.number().nonnegative().optional(),
+    debitFunc: decimal('nonnegative').optional(),
+    creditFunc: decimal('nonnegative').optional(),
   })).optional(),
 });
 
 const TrialBalanceQuerySchema = z.object({
+  ...DimensionFilterShape,
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
@@ -145,6 +93,8 @@ const TrialBalanceQuerySchema = z.object({
 
 
 const ProfitAndLossQuerySchema = z.object({
+  // Only the P&L takes these (the flow statements share this schema and refuse them).
+  ...DimensionFilterShape,
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   // From the start of the fiscal year instead of the start of the period.
@@ -160,37 +110,38 @@ const ProfitAndLossQuerySchema = z.object({
 
 // The comparison and variance columns of an account line, when compareTo is given.
 const ComparisonColumnsSchema = {
-  comparativeAmount: z.number().optional(),
-  variance: z.number().optional(),
+  comparativeAmount: z.string().optional(),
+  variance: z.string().optional(),
   variancePercent: z.number().nullable().optional(),
 };
 // The variance of each total and subtotal, keyed by its path ("netProfit", "assets.current.total").
 // On the P&L, favourable says whether the change raises profit (null: no change).
-const VarianceSchema = z.object({ amount: z.number(), percent: z.number().nullable(), favourable: z.boolean().nullable().optional() });
+const VarianceSchema = z.object({ amount: z.string(), percent: z.number().nullable(), favourable: z.boolean().nullable().optional() });
 const TotalsVarianceSchema = z.record(z.string(), VarianceSchema);
-const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema });
-const CashFlowSectionSchema = z.object({ accounts: z.array(CashFlowLineSchema), total: z.number() });
+const CashFlowLineSchema = z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.string(), ...ComparisonColumnsSchema });
+const CashFlowSectionSchema = z.object({ accounts: z.array(CashFlowLineSchema), total: z.string() });
 
 const EquityMovementsSchema = {
-  opening: z.number(),
-  profit: z.number(),
-  otherComprehensiveIncome: z.number(),
-  comprehensiveIncome: z.number(),
-  contributions: z.number(),
-  distributions: z.number(),
-  transfers: z.number(),
-  closing: z.number(),
+  opening: z.string(),
+  profit: z.string(),
+  otherComprehensiveIncome: z.string(),
+  comprehensiveIncome: z.string(),
+  contributions: z.string(),
+  distributions: z.string(),
+  transfers: z.string(),
+  closing: z.string(),
 };
 
 const ProfitAndLossSectionSchema = z.object({
   accounts: z.array(z.object({
-    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema,
+    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.string(), ...ComparisonColumnsSchema,
     varianceFavourable: z.boolean().nullable().optional(),
   })),
-  total: z.number(),
+  total: z.string(),
 });
 
 const TrialBalanceLinesQuerySchema = z.object({
+  ...DimensionFilterShape,
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
@@ -198,9 +149,11 @@ const TrialBalanceLinesQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-const DebitCreditSchema = z.object({ debit: z.number(), credit: z.number() });
+const DebitCreditSchema = z.object({ debit: z.string(), credit: z.string() });
 
 const FinancialStatementQuerySchema = z.object({
+  // Accepted so a filter is refused (the balance sheet covers the whole company), not silently dropped.
+  ...DimensionFilterShape,
   periodId: z.string().uuid().optional(),
   accountingDate: dateSchema.optional(),
   currency: z.string().length(3).optional(),
@@ -250,16 +203,16 @@ const CASH_FLOW_CLASSIFICATION_ERROR = 'Only asset accounts can be CASH';
 const PL_CLASSIFICATION_ERROR =
   'Revenue accounts take REVENUE, OTHER_INCOME or FINANCE_INCOME; expense accounts COST_OF_SALES, DISTRIBUTION, ADMINISTRATIVE, OTHER_EXPENSES, FINANCE_COSTS or INCOME_TAX; other accounts none';
 
-const BalanceSheetLineSchema = z.object({ accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumnsSchema });
+const BalanceSheetLineSchema = z.object({ accountCode: z.string(), accountName: z.string(), amount: z.string(), ...ComparisonColumnsSchema });
 const StatementGroupSchema = z.object({
   accounts: z.array(BalanceSheetLineSchema),
-  total: z.number(),
+  total: z.string(),
 });
 const ClassifiedSectionSchema = z.object({
   current: StatementGroupSchema,
   nonCurrent: StatementGroupSchema,
   unclassified: StatementGroupSchema,
-  total: z.number(),
+  total: z.string(),
 });
 
 /** The fields returned after creating or classifying an account. */
@@ -277,7 +230,8 @@ function accountSummary(row: { id: string; code: string; name_en: string; name_a
   };
 }
 
-export async function accountingRoutes(fastify: any) {
+export async function accountingRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -315,7 +269,7 @@ export async function accountingRoutes(fastify: any) {
           taxCode: z.string(),
           reportingBox: z.string(),
         })).optional(),
-        openingBalance: z.number().optional(),
+        openingBalance: decimal().optional(),
         openingBalanceCurrency: z.string().length(3).optional(),
         sortOrder: z.number().int().default(0),
       }).refine((b) => !b.balanceSheetClassification || CLASSIFIABLE_TYPES.includes(b.accountType), {
@@ -343,8 +297,8 @@ export async function accountingRoutes(fastify: any) {
           cashFlowClassification: CashFlowClassificationSchema,
           ociClassification: OciClassificationSchema,
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
       },
       tags: ['Chart of Accounts'],
       security: [{ bearerAuth: [] }],
@@ -360,7 +314,7 @@ export async function accountingRoutes(fastify: any) {
       [entityId, request.tenantContext!.tenantId]
     );
     if (entityCheck.rows.length === 0) {
-      reply.code(404).send({ error: 'Legal entity not found' });
+      reply.code(404).send(refusal('entity_not_found', 'Legal entity not found'));
       return;
     }
 
@@ -369,7 +323,7 @@ export async function accountingRoutes(fastify: any) {
     const restriction = currencyRestriction ? currencyRestriction.toUpperCase() : null;
     const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, [restriction, balanceCurrency].filter((c): c is string => c !== null));
     if (notInUse.length > 0) {
-      reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+      reply.code(400).send(refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
       return;
     }
 
@@ -393,11 +347,15 @@ export async function accountingRoutes(fastify: any) {
     // Validate parent if provided
     if (parentId) {
       const parentCheck = await fastify.pg.query(
-        'SELECT id FROM account WHERE id = $1 AND chart_of_accounts_id = $2',
+        'SELECT id, account_type FROM account WHERE id = $1 AND chart_of_accounts_id = $2',
         [parentId, coaId]
       );
       if (parentCheck.rows.length === 0) {
-        reply.code(400).send({ error: 'Parent account not found' });
+        reply.code(400).send(refusal('parent_account_not_found', 'Parent account not found'));
+        return;
+      }
+      if (parentCheck.rows[0].account_type !== accountType) {
+        reply.code(400).send(refusal('parent_type_differs', PARENT_TYPE_ERROR));
         return;
       }
     }
@@ -406,7 +364,7 @@ export async function accountingRoutes(fastify: any) {
       `INSERT INTO account (chart_of_accounts_id, parent_id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, blocked_for_posting, reconciliation_required, currency_restriction, cash_flow_classification, intercompany_designation, dimension_requirements, tax_reporting_mappings, opening_balance, opening_balance_currency, sort_order, balance_sheet_classification, pl_classification, oci_classification, created_at, updated_at, created_by, updated_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $23, $24, $25, NOW(), NOW(), $22, $22)
        RETURNING id, code, name_en, name_ar, account_type, balance_sheet_classification, pl_classification, cash_flow_classification, oci_classification`,
-      [coaId, parentId || null, code, request.body.name, request.body.nameAr, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo || null, blockedForPosting, reconciliationRequired, restriction, cashFlowClassification || null, intercompanyDesignation, JSON.stringify(dimensionRequirements || []), JSON.stringify(taxReportingMappings || []), openingBalance || 0, balanceCurrency, sortOrder, (request as any).user.userId, balanceSheetClassification ?? null, plClassification ?? null, ociClassification ?? null]
+      [coaId, parentId || null, code, request.body.name, request.body.nameAr, accountType, normalBalance, isControlAccount, isActive, activeFrom, activeTo || null, blockedForPosting, reconciliationRequired, restriction, cashFlowClassification || null, intercompanyDesignation, JSON.stringify(dimensionRequirements || []), JSON.stringify(taxReportingMappings || []), openingBalance || 0, balanceCurrency, sortOrder, request.user!.userId, balanceSheetClassification ?? null, plClassification ?? null, ociClassification ?? null]
     );
 
     reply.code(201).send(accountSummary(result.rows[0]));
@@ -438,8 +396,8 @@ export async function accountingRoutes(fastify: any) {
           cashFlowClassification: CashFlowClassificationSchema,
           ociClassification: OciClassificationSchema,
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
       },
       tags: ['Chart of Accounts'],
       security: [{ bearerAuth: [] }],
@@ -457,23 +415,23 @@ export async function accountingRoutes(fastify: any) {
       [accountId, entityId, request.tenantContext!.tenantId]
     );
     if (found.rows.length === 0) {
-      reply.code(404).send({ error: 'Account not found' });
+      reply.code(404).send(refusal('ledger_account_not_found', 'Account not found'));
       return;
     }
     if (balanceSheetClassification && !CLASSIFIABLE_TYPES.includes(found.rows[0].account_type)) {
-      reply.code(400).send({ error: 'Only asset and liability accounts can be current or non-current' });
+      reply.code(400).send(refusal('classification_current_types', 'Only asset and liability accounts can be current or non-current'));
       return;
     }
     if (!plClassificationFits(found.rows[0].account_type, plClassification)) {
-      reply.code(400).send({ error: PL_CLASSIFICATION_ERROR });
+      reply.code(400).send(refusal('classification_pl_types', PL_CLASSIFICATION_ERROR));
       return;
     }
     if (!cashFlowClassificationFits(found.rows[0].account_type, cashFlowClassification)) {
-      reply.code(400).send({ error: CASH_FLOW_CLASSIFICATION_ERROR });
+      reply.code(400).send(refusal('classification_cash_types', CASH_FLOW_CLASSIFICATION_ERROR));
       return;
     }
     if (!ociClassificationFits(found.rows[0].account_type, ociClassification)) {
-      reply.code(400).send({ error: OCI_CLASSIFICATION_ERROR });
+      reply.code(400).send(refusal('classification_oci_types', OCI_CLASSIFICATION_ERROR));
       return;
     }
 
@@ -491,7 +449,7 @@ export async function accountingRoutes(fastify: any) {
         accountId,
         balanceSheetClassification ?? null, balanceSheetClassification !== undefined,
         plClassification ?? null, plClassification !== undefined,
-        (request as any).user.userId,
+        request.user!.userId,
         cashFlowClassification ?? null, cashFlowClassification !== undefined,
         ociClassification ?? null, ociClassification !== undefined,
       ]
@@ -503,31 +461,16 @@ export async function accountingRoutes(fastify: any) {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       querystring: z.object({
-        isActive: z.boolean().optional(),
-        isControlAccount: z.boolean().optional(),
+        // Query strings are text: "true" / "false".
+        isActive: z.stringbool().optional(),
+        isControlAccount: z.stringbool().optional(),
         accountType: z.enum(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE']).optional(),
         limit: z.coerce.number().min(1).max(100).default(50),
         cursor: z.string().uuid().optional(),
       }),
       response: {
         200: z.object({
-          accounts: z.array(z.object({
-            id: z.string().uuid(),
-            code: z.string(),
-            nameEn: z.string(),
-            nameAr: z.string(),
-            accountType: z.string(),
-            normalBalance: z.string(),
-            isControlAccount: z.boolean(),
-            isActive: z.boolean(),
-            activeFrom: z.string(),
-            activeTo: z.string().nullable(),
-            parentId: z.string().uuid().nullable(),
-            balanceSheetClassification: BalanceSheetClassificationSchema,
-            plClassification: PlClassificationSchema,
-            cashFlowClassification: CashFlowClassificationSchema,
-            ociClassification: OciClassificationSchema,
-          })),
+          accounts: z.array(AccountSchema),
           nextCursor: z.string().uuid().nullable(),
         }),
       },
@@ -550,28 +493,30 @@ export async function accountingRoutes(fastify: any) {
     }
     const coaId = coaResult.rows[0].id;
 
-    let query = 'SELECT id, code, name_en, name_ar, account_type, normal_balance, is_control_account, is_active, active_from, active_to, parent_id, balance_sheet_classification, pl_classification, cash_flow_classification, oci_classification FROM account WHERE chart_of_accounts_id = $1';
+    let query = `SELECT ${ACCOUNT_COLUMNS} FROM account a WHERE a.chart_of_accounts_id = $1`;
     const params: unknown[] = [coaId];
 
     if (isActive !== undefined) {
       params.push(isActive);
-      query += ` AND is_active = $${params.length}`;
+      query += ` AND a.is_active = $${params.length}`;
     }
     if (isControlAccount !== undefined) {
       params.push(isControlAccount);
-      query += ` AND is_control_account = $${params.length}`;
+      query += ` AND a.is_control_account = $${params.length}`;
     }
     if (accountType) {
       params.push(accountType);
-      query += ` AND account_type = $${params.length}`;
+      query += ` AND a.account_type = $${params.length}`;
     }
 
+    // Pages follow the code order: the cursor is the last account listed, and the next
+    // page starts after its code (codes are unique within a chart).
     if (cursor) {
       params.push(cursor);
-      query += ` AND id > $${params.length}`;
+      query += ` AND a.code > (SELECT code FROM account WHERE id = $${params.length})`;
     }
 
-    query += ` ORDER BY code LIMIT $${params.length + 1}`;
+    query += ` ORDER BY a.code LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
@@ -579,156 +524,33 @@ export async function accountingRoutes(fastify: any) {
     const nextCursor = result.rows.length > limit ? accounts[accounts.length - 1].id : null;
 
     reply.send({
-      accounts: accounts.map(a => ({
-        id: a.id,
-        code: a.code,
-        nameEn: a.name_en,
-        nameAr: a.name_ar,
-        accountType: a.account_type,
-        normalBalance: a.normal_balance,
-        isControlAccount: a.is_control_account,
-        isActive: a.is_active,
-        activeFrom: a.active_from,
-        activeTo: a.active_to,
-        parentId: a.parent_id,
-        balanceSheetClassification: a.balance_sheet_classification,
-        plClassification: a.pl_classification,
-        cashFlowClassification: a.cash_flow_classification,
-        ociClassification: a.oci_classification,
-      })),
+      accounts: accounts.map(toAccount),
       nextCursor,
     });
   });
 
   // ==================== JOURNAL ENTRIES ====================
 
-  /**
-   * The checks a manual journal must pass to be saved, whether created or
-   * edited. Amounts are rounded to storage precision (NUMERIC(19,4)) here, and
-   * those rounded values are both checked and stored, so a journal is accepted
-   * only if it balances exactly as it will sit in the ledger.
-   */
-  async function checkJournalDraft(
-    entityId: string,
-    draft: JournalDraft
-  ): Promise<{ error: string } | { amounts: Array<{ debitFunc: Money; creditFunc: Money }>; periodId: string }> {
-    const { lines, accountingDate } = draft;
-    const amounts = lines.map((line) => ({
-      debitFunc: Money.round(line.debitFunc ?? 0),
-      creditFunc: Money.round(line.creditFunc ?? 0),
-    }));
+  const checkJournalDraft = (entityId: string, draft: JournalDraft) => checkDraft(fastify.pg, entityId, draft);
 
-    for (const amount of amounts) {
-      if (Money.isPositive(amount.debitFunc) && Money.isPositive(amount.creditFunc)) {
-        return { error: 'Line cannot have both debit and credit' };
-      }
-      if (Money.isZero(amount.debitFunc) && Money.isZero(amount.creditFunc)) {
-        return { error: 'Line must have either debit or credit amount' };
-      }
-    }
-
-    // Exact, no tolerance.
-    const totalDebitFunc = Money.sum(amounts.map((a) => a.debitFunc));
-    const totalCreditFunc = Money.sum(amounts.map((a) => a.creditFunc));
-    if (!Money.eq(totalDebitFunc, totalCreditFunc)) {
-      return { error: `Journal unbalanced: DR ${Money.toString(totalDebitFunc)} ≠ CR ${Money.toString(totalCreditFunc)}` };
-    }
-
-    const entity = await fastify.pg.query('SELECT tenant_id, base_currency FROM legal_entity WHERE id = $1', [entityId]);
-    const functionalCurrency: string = entity.rows[0]?.base_currency;
-    const notInUse = await currenciesNotInUse(fastify.pg, entity.rows[0]?.tenant_id, [draft.transactionCurrency, ...lines.map((l) => l.currency)]);
-    if (notInUse.length > 0) return { error: `Not a currency this company uses: ${notInUse.join(', ')}` };
-    for (const [index, line] of lines.entries()) {
-      const problem = lineCurrencyProblem(line, index + 1, functionalCurrency);
-      if (problem) return { error: problem };
-    }
-
-    for (const line of lines) {
-      const accountCheck = await fastify.pg.query(
-        `SELECT a.id, a.code, a.is_active, a.blocked_for_posting, a.active_from, a.active_to, a.currency_restriction
-         FROM account a
-         JOIN chart_of_accounts coa ON a.chart_of_accounts_id = coa.id
-         WHERE a.id = $1 AND coa.legal_entity_id = $2`,
-        [line.accountId, entityId]
-      );
-      if (accountCheck.rows.length === 0) return { error: `Account ${line.accountId} not found` };
-      const account = accountCheck.rows[0];
-      if (!account.is_active || account.blocked_for_posting) return { error: `Account ${line.accountId} is not postable` };
-      const accountingDateObj = new Date(accountingDate);
-      if (accountingDateObj < new Date(account.active_from) || (account.active_to && accountingDateObj > new Date(account.active_to))) {
-        return { error: `Account ${line.accountId} not active on accounting date` };
-      }
-      if (account.currency_restriction && account.currency_restriction !== line.currency) {
-        return { error: `Account ${account.code} takes only ${account.currency_restriction}, not ${line.currency}` };
-      }
-    }
-
-    const periodResult = await fastify.pg.query(
-      `SELECT p.id, p.state FROM period p
-       JOIN fiscal_calendar fc ON p.fiscal_calendar_id = fc.id
-       WHERE fc.legal_entity_id = $1 AND $2 BETWEEN p.start_date AND p.end_date`,
-      [entityId, accountingDate]
-    );
-    if (periodResult.rows.length === 0) return { error: 'No open period for accounting date' };
-    const period = periodResult.rows[0];
-    if (!['OPEN', 'SOFT_CLOSE'].includes(period.state)) return { error: `Period is ${period.state}, cannot post` };
-
-    return { amounts, periodId: period.id };
-  }
-
-  async function insertJournalLines(
-    client: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
-    journalId: string,
-    lines: JournalDraft['lines'],
-    amounts: Array<{ debitFunc: Money; creditFunc: Money }>
-  ): Promise<void> {
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-      await client.query(
-        `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, employee_id, asset_id, project_id, cost_center_id, department_id, profit_center_id, branch_id, tax_code_id, tax_amount_func, tax_classification, description, description_ar, source_line_reference)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
-        [
-          journalId,
-          i + 1,
-          line.accountId,
-          line.debitTxn || null,
-          line.creditTxn || null,
-          Money.toString(amounts[i]!.debitFunc),
-          Money.toString(amounts[i]!.creditFunc),
-          line.currency,
-          line.exchangeRate,
-          line.customerId || null,
-          line.supplierId || null,
-          line.employeeId || null,
-          line.assetId || null,
-          line.projectId || null,
-          line.costCenterId || null,
-          line.departmentId || null,
-          line.profitCenterId || null,
-          line.branchId || null,
-          line.taxCodeId || null,
-          line.taxAmountFunc || null,
-          line.taxClassification || null,
-          line.description,
-          line.descriptionAr || null,
-          line.sourceLineReference || null,
-        ]
-      );
-    }
-  }
+  const CreatedJournalSchema = z.object({
+    id: z.string().uuid(),
+    journalNumber: z.string(),
+    status: z.string(),
+    accountingDate: z.string(),
+    version: z.number().int(),
+  });
 
   fastify.post('/entities/:entityId/journals', {
     schema: {
       params: z.object({ entityId: z.string().uuid() }),
       body: CreateJournalSchema,
       response: {
-        201: z.object({
-          id: z.string().uuid(),
-          journalNumber: z.string(),
-          status: z.string(),
-          accountingDate: z.string(),
-          version: z.number().int(),
-        }),
+        201: CreatedJournalSchema,
+        // The same idempotency key again: the journal it made.
+        200: CreatedJournalSchema,
+        400: RefusalSchema,
+        404: RefusalSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -736,87 +558,16 @@ export async function accountingRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.journal.create')],
   }, async (request, reply) => {
     const { entityId } = request.params;
-    const { accountingDate, documentDate, transactionCurrency, exchangeRate, description, descriptionAr, attachmentIds, lines, postingRuleVersion, idempotencyKey } = request.body;
-
-    // Verify entity belongs to tenant
-    const entityCheck = await fastify.pg.query(
-      'SELECT id, base_currency FROM legal_entity WHERE id = $1 AND tenant_id = $2',
-      [entityId, request.tenantContext!.tenantId]
-    );
-    if (entityCheck.rows.length === 0) {
-      reply.code(404).send({ error: 'Legal entity not found' });
-      return;
-    }
-    const functionalCurrency = entityCheck.rows[0].base_currency;
-
-    // Check idempotency
-    const existing = await fastify.pg.query(
-      'SELECT id, journal_number, version FROM journal_header WHERE idempotency_key = $1 AND legal_entity_id = $2',
-      [idempotencyKey, entityId]
-    );
-    if (existing.rows.length > 0) {
-      reply.code(200).send({
-        id: existing.rows[0].id,
-        journalNumber: existing.rows[0].journal_number,
-        status: 'DRAFT',
-        accountingDate,
-        version: existing.rows[0].version,
-      });
-      return;
-    }
-
-    const checked = await checkJournalDraft(entityId, request.body);
-    if ('error' in checked) {
-      reply.code(400).send({ error: checked.error });
-      return;
-    }
-    const { amounts, periodId } = checked;
-
-    // Create journal
-    const journal = await fastify.pg.transaction(async (client) => {
-      // Next JE number for the entity. The lock (held until commit) stops two
-      // concurrent creates taking the same number; only JE-<digits> numbers
-      // count, so REV-, AR_INVOICE- etc. journals don't break the sequence.
-      await client.query(`SELECT pg_advisory_xact_lock(hashtext('journal_number:' || $1))`, [entityId]);
-      const journalNumberResult = await client.query(
-        `SELECT COALESCE(MAX(substring(journal_number FROM 4)::bigint), 0) + 1 AS next_number
-         FROM journal_header
-         WHERE legal_entity_id = $1 AND journal_number ~ '^JE-[0-9]+$'`,
-        [entityId]
-      );
-      const journalNumber = `JE-${String(journalNumberResult.rows[0].next_number).padStart(6, '0')}`;
-
-      const headerResult = await client.query(
-        `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DRAFT', $15, $16, $17, NOW())
-         RETURNING id, journal_number, status, accounting_date, version`,
-        [
-          (request as any).tenantContext.tenantId,
-          entityId,
-          journalNumber,
-          'MANUAL',
-          null,
-          accountingDate,
-          documentDate || accountingDate,
-          periodId,
-          transactionCurrency,
-          exchangeRate,
-          functionalCurrency,
-          description,
-          descriptionAr || null,
-          attachmentIds || [],
-          postingRuleVersion || '1.0.0',
-          idempotencyKey,
-          (request as any).user.userId,
-        ]
-      );
-
-      await insertJournalLines(client, headerResult.rows[0].id, lines, amounts);
-
-      return headerResult.rows[0];
+    const { idempotencyKey, ...draft } = request.body;
+    const journal = await createManualJournal(fastify.pg, {
+      tenantId: request.tenantContext!.tenantId, entityId, userId: request.user!.userId, draft, idempotencyKey,
     });
+    if ('error' in journal) {
+      reply.code(journal.code === 'entity_not_found' ? 404 : 400).send(journal);
+      return;
+    }
 
-    reply.code(201).send({
+    reply.code(journal.existed ? 200 : 201).send({
       id: journal.id,
       journalNumber: journal.journal_number,
       status: journal.status,
@@ -841,8 +592,8 @@ export async function accountingRoutes(fastify: any) {
           accountingDate: z.string(),
           version: z.number().int(),
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
         409: VersionConflictSchema,
       },
       tags: ['Journals'],
@@ -852,26 +603,26 @@ export async function accountingRoutes(fastify: any) {
   }, async (request, reply) => {
     const { id } = request.params;
     const tenantId = request.tenantContext!.tenantId;
-    const userId = (request as any).user.userId as string;
+    const userId = request.user!.userId as string;
 
     const found = await fastify.pg.query(
       'SELECT legal_entity_id, source FROM journal_header WHERE id = $1 AND tenant_id = $2',
       [id, tenantId]
     );
     if (found.rows.length === 0) {
-      reply.code(404).send({ error: 'Journal not found' });
+      reply.code(404).send(refusal('journal_not_found', 'Journal not found'));
       return;
     }
     const { legal_entity_id: entityId, source } = found.rows[0];
     // Reversal and subledger journals are generated from other records; edit those instead.
     if (source !== 'MANUAL') {
-      reply.code(400).send({ error: `Only manual journals can be edited; this is a ${source} journal` });
+      reply.code(400).send(refusal('journal_not_manual', `Only manual journals can be edited; this is a ${source} journal`, { source }));
       return;
     }
 
     const checked = await checkJournalDraft(entityId, request.body);
     if ('error' in checked) {
-      reply.code(400).send({ error: checked.error });
+      reply.code(400).send(checked);
       return;
     }
     const { amounts, periodId } = checked;
@@ -889,7 +640,7 @@ export async function accountingRoutes(fastify: any) {
         `UPDATE journal_header
          SET accounting_date = $1, document_date = $2, period_id = $3, transaction_currency = $4,
              exchange_rate = $5, description = $6, description_ar = $7, attachment_ids = $8,
-             posting_rule_version = $9, last_edited_by = $10, last_edited_at = NOW()
+             posting_rule_version = $9, last_edited_by = $10, last_edited_at = NOW(), reverse_on = $12
          WHERE id = $11
          RETURNING id, journal_number, status, accounting_date, version`,
         [
@@ -904,6 +655,7 @@ export async function accountingRoutes(fastify: any) {
           body.postingRuleVersion || '1.0.0',
           userId,
           id,
+          body.reverseOn ?? null,
         ]
       );
       await client.query('DELETE FROM journal_line WHERE journal_id = $1', [id]);
@@ -944,10 +696,20 @@ export async function accountingRoutes(fastify: any) {
             source: z.string(),
             description: z.string(),
             transactionCurrency: z.string(),
-            exchangeRate: z.number(),
-            totalDebitFunc: z.number(),
-            totalCreditFunc: z.number(),
+            exchangeRate: z.string(),
+            totalDebitFunc: z.string(),
+            totalCreditFunc: z.string(),
             createdAt: z.string(),
+            // Who prepared, submitted and edited it: a reviewer can't approve those (segregation of duties).
+            createdBy: z.guid(),
+            createdByEmail: z.string().nullable(),
+            submittedBy: z.guid().nullable(),
+            submittedAt: z.string().nullable(),
+            lastEditedBy: z.guid().nullable(),
+            editedByIds: z.array(z.guid()),
+            version: z.number().int(),
+            /** How many files are attached to it (its evidence). */
+            fileCount: z.number().int(),
           })),
           nextCursor: z.string().uuid().nullable(),
         }),
@@ -958,7 +720,7 @@ export async function accountingRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.journal.read')],
   }, async (request, reply) => {
     const { entityId } = request.params;
-    const { limit, cursor, status, accountingDateFrom, accountingDateTo, accountId } = request.query;
+    const { limit, cursor, status, accountingDateFrom, accountingDateTo, accountId, files, source } = request.query;
 
     // Totals are of all the journal's lines, also when filtering by account.
     let query = `
@@ -966,9 +728,11 @@ export async function accountingRoutes(fastify: any) {
              jh.description, jh.transaction_currency, jh.exchange_rate,
              COALESCE(SUM(jl.debit_func), 0) as total_debit_func,
              COALESCE(SUM(jl.credit_func), 0) as total_credit_func,
-             jh.created_at
+             jh.created_at, jh.created_by, cu.email AS created_by_email, jh.submitted_by, jh.submitted_at, jh.last_edited_by, jh.edited_by_all, jh.version,
+             (SELECT COUNT(*)::int FROM attachment a WHERE a.owner_type = 'journal' AND a.owner_id = jh.id) AS file_count
       FROM journal_header jh
       LEFT JOIN journal_line jl ON jh.id = jl.journal_id
+      LEFT JOIN "user" cu ON cu.id = jh.created_by
       WHERE jh.legal_entity_id = $1
     `;
     const params: unknown[] = [entityId];
@@ -989,6 +753,13 @@ export async function accountingRoutes(fastify: any) {
       params.push(accountId);
       query += ` AND EXISTS (SELECT 1 FROM journal_line f WHERE f.journal_id = jh.id AND f.account_id = $${params.length})`;
     }
+    if (source) {
+      params.push(source);
+      query += ` AND jh.source = $${params.length}`;
+    }
+    if (files) {
+      query += ` AND ${files === 'with' ? '' : 'NOT '}EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'journal' AND a.owner_id = jh.id)`;
+    }
     // Newest first: by accounting date, then number. The cursor is the last journal's id;
     // the next page starts after its (date, number, id).
     if (cursor) {
@@ -997,7 +768,7 @@ export async function accountingRoutes(fastify: any) {
         (SELECT c.accounting_date, c.journal_number, c.id FROM journal_header c WHERE c.id = $${params.length} AND c.legal_entity_id = $1)`;
     }
 
-    query += ` GROUP BY jh.id ORDER BY jh.accounting_date DESC, jh.journal_number DESC, jh.id DESC LIMIT $${params.length + 1}`;
+    query += ` GROUP BY jh.id, cu.id ORDER BY jh.accounting_date DESC, jh.journal_number DESC, jh.id DESC LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
@@ -1014,10 +785,18 @@ export async function accountingRoutes(fastify: any) {
         source: j.source,
         description: j.description ?? '',
         transactionCurrency: j.transaction_currency,
-        exchangeRate: Number(j.exchange_rate),
-        totalDebitFunc: Number(j.total_debit_func),
-        totalCreditFunc: Number(j.total_credit_func),
+        exchangeRate: decimalText(j.exchange_rate),
+        totalDebitFunc: decimalText(j.total_debit_func),
+        totalCreditFunc: decimalText(j.total_credit_func),
         createdAt: j.created_at,
+        createdBy: j.created_by,
+        createdByEmail: j.created_by_email ?? null,
+        submittedBy: j.submitted_by ?? null,
+        submittedAt: j.submitted_at ?? null,
+        lastEditedBy: j.last_edited_by ?? null,
+        editedByIds: j.edited_by_all,
+        version: j.version,
+        fileCount: j.file_count ?? 0,
       })),
       nextCursor,
     });
@@ -1034,7 +813,7 @@ export async function accountingRoutes(fastify: any) {
           documentDate: z.string(),
           periodId: z.string().uuid(),
           transactionCurrency: z.string(),
-          exchangeRate: z.number(),
+          exchangeRate: z.string(),
           functionalCurrency: z.string(),
           description: z.string(),
           descriptionAr: z.string().nullable(),
@@ -1042,40 +821,49 @@ export async function accountingRoutes(fastify: any) {
           source: z.string(),
           postingRuleVersion: z.string(),
           idempotencyKey: z.string(),
-          createdBy: z.string().uuid(),
+          createdBy: z.guid(),
           createdAt: z.string(),
-          submittedBy: z.string().uuid().nullable(),
+          submittedBy: z.guid().nullable(),
           submittedAt: z.string().nullable(),
-          approvedBy: z.string().uuid().nullable(),
+          approvedBy: z.guid().nullable(),
           approvedAt: z.string().nullable(),
-          postedBy: z.string().uuid().nullable(),
+          postedBy: z.guid().nullable(),
           postedAt: z.string().nullable(),
-          reversedBy: z.string().uuid().nullable(),
+          reversedBy: z.guid().nullable(),
           reversedAt: z.string().nullable(),
           reversalJournalId: z.string().uuid().nullable(),
           reversalReason: z.string().nullable(),
           reversesJournalId: z.string().uuid().nullable(),
-          rejectedBy: z.string().uuid().nullable(),
+          /** An accrual: the day its full reversal is posted, and why it is not posted yet (if it is due). */
+          reverseOn: z.string().nullable(),
+          autoReversalProblem: RefusalSchema.nullable(),
+          /** The recurring journal it was made from (recurring-journals.ts), if any. */
+          recurringJournal: z.object({ id: z.guid(), code: z.string(), occurrence: z.string() }).nullable(),
+          journalImport: z.object({ id: z.guid(), fileName: z.string(), reference: z.string() }).nullable(),
+          rejectedBy: z.guid().nullable(),
           rejectedAt: z.string().nullable(),
           rejectionReason: z.string().nullable(),
-          cancelledBy: z.string().uuid().nullable(),
+          cancelledBy: z.guid().nullable(),
           cancelledAt: z.string().nullable(),
           cancellationReason: z.string().nullable(),
-          lastEditedBy: z.string().uuid().nullable(),
+          lastEditedBy: z.guid().nullable(),
+          editedByIds: z.array(z.guid()),
           lastEditedAt: z.string().nullable(),
           version: z.number().int(),
+          /** The name of each person named above (prepared, submitted, approved, posted…), by user id: for the printed voucher. */
+          people: z.record(z.string(), z.string()),
           lines: z.array(z.object({
             id: z.string().uuid(),
             lineNumber: z.number(),
             accountId: z.string().uuid(),
             accountCode: z.string(),
             accountNameEn: z.string(),
-            debitTxn: z.number().nullable(),
-            creditTxn: z.number().nullable(),
-            debitFunc: z.number(),
-            creditFunc: z.number(),
+            debitTxn: z.string().nullable(),
+            creditTxn: z.string().nullable(),
+            debitFunc: z.string(),
+            creditFunc: z.string(),
             currency: z.string(),
-            exchangeRate: z.number(),
+            exchangeRate: z.string(),
             customerId: z.string().uuid().nullable(),
             supplierId: z.string().uuid().nullable(),
             employeeId: z.string().uuid().nullable(),
@@ -1086,13 +874,14 @@ export async function accountingRoutes(fastify: any) {
             profitCenterId: z.string().uuid().nullable(),
             branchId: z.string().uuid().nullable(),
             taxCodeId: z.string().uuid().nullable(),
-            taxAmountFunc: z.number().nullable(),
+            taxAmountFunc: z.string().nullable(),
             taxClassification: z.string().nullable(),
-            description: z.string(),
+            // Lines posted from a document (invoice, stock movement, payroll…) may have none.
+            description: z.string().nullable(),
             descriptionAr: z.string().nullable(),
           })),
         }),
-        404: z.object({ error: z.string() }),
+        404: RefusalSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -1110,20 +899,32 @@ export async function accountingRoutes(fastify: any) {
     );
 
     if (headerResult.rows.length === 0) {
-      reply.code(404).send({ error: 'Journal not found' });
+      reply.code(404).send(refusal('journal_not_found', 'Journal not found'));
       return;
     }
 
     const header = headerResult.rows[0];
 
+    const peopleIds = [...new Set([header.created_by, header.submitted_by, header.approved_by, header.posted_by, header.reversed_by,
+      header.rejected_by, header.cancelled_by, header.last_edited_by].filter((u): u is string => !!u))];
+    const peopleResult = await fastify.pg.query(
+      `SELECT id, COALESCE(NULLIF(trim(concat_ws(' ', profile->>'firstName', profile->>'lastName')), ''), email) AS name
+       FROM "user" WHERE id = ANY($1::uuid[])`,
+      [peopleIds]
+    );
+    const people = Object.fromEntries(peopleResult.rows.map((u: { id: string; name: string }) => [u.id, u.name]));
+
     const linesResult = await fastify.pg.query(
-      `SELECT jl.*, a.code as account_code, a.name_en as account_name_en
+      `SELECT jl.*, a.code as account_code, a.name_en as account_name_en,
+              jl.employee_id IS NOT NULL AND jl.account_id IN ${netPayAccountsSql('$2')} AS net_pay
        FROM journal_line jl
        JOIN account a ON jl.account_id = a.id
        WHERE jl.journal_id = $1
        ORDER BY jl.line_number`,
-      [id]
+      [id, header.legal_entity_id]
     );
+    // Whose net pay a posted line is, only for those with payroll access. A draft keeps it: its lines are sent back when it is saved.
+    const hidesPay = header.posted_at !== null && !seesPay(request.user);
 
     reply.send({
       id: header.id,
@@ -1132,7 +933,7 @@ export async function accountingRoutes(fastify: any) {
       documentDate: header.document_date,
       periodId: header.period_id,
       transactionCurrency: header.transaction_currency,
-      exchangeRate: Number(header.exchange_rate),
+      exchangeRate: decimalText(header.exchange_rate),
       functionalCurrency: header.functional_currency,
       description: header.description ?? '',
       descriptionAr: header.description_ar,
@@ -1153,6 +954,14 @@ export async function accountingRoutes(fastify: any) {
       reversalJournalId: header.reversal_journal_id,
       reversalReason: header.reversal_reason,
       reversesJournalId: header.reverses_journal_id,
+      reverseOn: header.reverse_on ?? null,
+      autoReversalProblem: header.auto_reversal_problem ?? null,
+      recurringJournal: header.document_reference?.type === 'RECURRING_JOURNAL'
+        ? { id: header.document_reference.recurringJournalId, code: header.document_reference.code, occurrence: header.document_reference.occurrence }
+        : null,
+      journalImport: header.document_reference?.type === 'JOURNAL_IMPORT'
+        ? { id: header.document_reference.importId, fileName: header.document_reference.fileName, reference: header.document_reference.reference }
+        : null,
       rejectedBy: header.rejected_by,
       rejectedAt: header.rejected_at,
       rejectionReason: header.rejection_reason,
@@ -1160,23 +969,25 @@ export async function accountingRoutes(fastify: any) {
       cancelledAt: header.cancelled_at,
       cancellationReason: header.cancellation_reason,
       lastEditedBy: header.last_edited_by,
+      editedByIds: header.edited_by_all,
       lastEditedAt: header.last_edited_at,
       version: header.version,
+      people,
       lines: linesResult.rows.map(l => ({
         id: l.id,
         lineNumber: l.line_number,
         accountId: l.account_id,
         accountCode: l.account_code,
         accountNameEn: l.account_name_en,
-        debitTxn: l.debit_txn ? Number(l.debit_txn) : null,
-        creditTxn: l.credit_txn ? Number(l.credit_txn) : null,
-        debitFunc: Number(l.debit_func),
-        creditFunc: Number(l.credit_func),
+        debitTxn: l.debit_txn === null ? null : decimalText(l.debit_txn),
+        creditTxn: l.credit_txn === null ? null : decimalText(l.credit_txn),
+        debitFunc: decimalText(l.debit_func),
+        creditFunc: decimalText(l.credit_func),
         currency: l.currency,
-        exchangeRate: Number(l.exchange_rate),
+        exchangeRate: decimalText(l.exchange_rate),
         customerId: l.customer_id,
         supplierId: l.supplier_id,
-        employeeId: l.employee_id,
+        employeeId: hidesPay && l.net_pay ? null : l.employee_id,
         assetId: l.asset_id,
         projectId: l.project_id,
         costCenterId: l.cost_center_id,
@@ -1184,7 +995,7 @@ export async function accountingRoutes(fastify: any) {
         profitCenterId: l.profit_center_id,
         branchId: l.branch_id,
         taxCodeId: l.tax_code_id,
-        taxAmountFunc: l.tax_amount_func ? Number(l.tax_amount_func) : null,
+        taxAmountFunc: l.tax_amount_func === null ? null : decimalText(l.tax_amount_func),
         taxClassification: l.tax_classification,
         description: l.description,
         descriptionAr: l.description_ar,
@@ -1203,8 +1014,8 @@ export async function accountingRoutes(fastify: any) {
           submittedAt: z.string(),
           version: z.number().int(),
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
         409: VersionConflictSchema,
       },
       tags: ['Journals'],
@@ -1220,7 +1031,7 @@ export async function accountingRoutes(fastify: any) {
            rejected_by = NULL, rejected_at = NULL, rejection_reason = NULL
        WHERE id = $2 AND status IN ('DRAFT', 'REJECTED') AND tenant_id = $3 AND version = $4
        RETURNING id, status, submitted_at, version`,
-      [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+      [request.user!.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
 
     if (result.rows.length === 0) {
@@ -1243,8 +1054,10 @@ export async function accountingRoutes(fastify: any) {
           approvedAt: z.string(),
           version: z.number().int(),
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
+        // Segregation of duties: the preparer or submitter cannot approve.
+        403: RefusalSchema,
         409: VersionConflictSchema,
       },
       tags: ['Journals'],
@@ -1253,20 +1066,20 @@ export async function accountingRoutes(fastify: any) {
     preHandler: [requireEntityContext, requirePermission('accounting.journal.approve')],
   }, async (request, reply) => {
     const { id } = request.params;
-    const userId = (request as any).user.userId;
+    const userId = request.user!.userId;
 
     // Segregation of duties (also enforced by a trigger, migration 20261207130000).
     const current = await fastify.pg.query(
-      `SELECT created_by, submitted_by, last_edited_by FROM journal_header WHERE id = $1 AND status = 'SUBMITTED' AND tenant_id = $2`,
+      `SELECT created_by, submitted_by, last_edited_by, edited_by_all FROM journal_header WHERE id = $1 AND status = 'SUBMITTED' AND tenant_id = $2`,
       [id, request.tenantContext!.tenantId]
     );
     const journal = current.rows[0];
     if (journal && (journal.created_by === userId || journal.submitted_by === userId)) {
-      reply.code(403).send({ error: 'Segregation of duties: you cannot approve a journal you created or submitted' });
+      reply.code(403).send(refusal('sod_own_journal', 'Segregation of duties: you cannot approve a journal you created or submitted'));
       return;
     }
-    if (journal && journal.last_edited_by === userId) {
-      reply.code(403).send({ error: 'Segregation of duties: you cannot approve a journal you edited' });
+    if (journal && (journal.last_edited_by === userId || journal.edited_by_all.includes(userId))) {
+      reply.code(403).send(refusal('sod_edited_journal', 'Segregation of duties: you cannot approve a journal you edited'));
       return;
     }
 
@@ -1275,7 +1088,7 @@ export async function accountingRoutes(fastify: any) {
        SET status = 'APPROVED', approved_by = $1, approved_at = NOW()
        WHERE id = $2 AND status = 'SUBMITTED' AND tenant_id = $3 AND version = $4
        RETURNING id, status, approved_at, version`,
-      [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+      [request.user!.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
 
     if (result.rows.length === 0) {
@@ -1300,8 +1113,8 @@ export async function accountingRoutes(fastify: any) {
           rejectedAt: z.string(),
           version: z.number().int(),
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
         409: VersionConflictSchema,
       },
       tags: ['Journals'],
@@ -1316,7 +1129,7 @@ export async function accountingRoutes(fastify: any) {
            approved_by = NULL, approved_at = NULL
        WHERE id = $3 AND tenant_id = $4 AND status IN ('SUBMITTED', 'APPROVED') AND version = $5
        RETURNING id, status, rejected_at, version`,
-      [(request as any).user.userId, request.body.reason, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+      [request.user!.userId, request.body.reason, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
     if (result.rows.length === 0) {
       await sendNotUpdated(reply, id, request.tenantContext!.tenantId, REJECT_RULE, request.body.expectedVersion);
@@ -1339,8 +1152,8 @@ export async function accountingRoutes(fastify: any) {
           cancelledAt: z.string(),
           version: z.number().int(),
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
         409: VersionConflictSchema,
       },
       tags: ['Journals'],
@@ -1354,7 +1167,7 @@ export async function accountingRoutes(fastify: any) {
        SET status = 'CANCELLED', cancelled_by = $1, cancelled_at = NOW(), cancellation_reason = $2
        WHERE id = $3 AND tenant_id = $4 AND status IN ('DRAFT', 'SUBMITTED', 'REJECTED') AND version = $5
        RETURNING id, status, cancelled_at, version`,
-      [(request as any).user.userId, request.body.reason ?? null, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+      [request.user!.userId, request.body.reason ?? null, id, request.tenantContext!.tenantId, request.body.expectedVersion]
     );
     if (result.rows.length === 0) {
       await sendNotUpdated(reply, id, request.tenantContext!.tenantId, CANCEL_RULE, request.body.expectedVersion);
@@ -1370,32 +1183,32 @@ export async function accountingRoutes(fastify: any) {
    * else 409 because it changed since the client loaded it.
    */
   async function sendNotUpdated(
-    reply: any,
+    reply: FastifyReply,
     id: string,
     tenantId: string,
-    rule: { allowed: string[]; message: string },
+    rule: { action: string; allowed: string[]; message: string },
     expected?: number
   ) {
     const found = await fastify.pg.query('SELECT status, version FROM journal_header WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
     if (found.rows.length === 0) {
-      reply.code(404).send({ error: 'Journal not found' });
+      reply.code(404).send(refusal('journal_not_found', 'Journal not found'));
       return;
     }
     const { status, version } = found.rows[0] as { status: string; version: number };
     if (!rule.allowed.includes(status)) {
       const hint = status === 'POSTED' ? '; reverse a posted journal instead' : '';
-      reply.code(400).send({ error: `${rule.message}; this journal is ${status}${hint}` });
+      reply.code(400).send(refusal(`journal_status_${rule.action}`, `${rule.message}; this journal is ${status}${hint}`, { journalStatus: status }));
       return;
     }
     reply.code(409).send(versionConflict(expected ?? version, version));
   }
 
-  const SUBMIT_RULE = { allowed: ['DRAFT', 'REJECTED'], message: 'Only DRAFT or REJECTED journals can be submitted' };
-  const APPROVE_RULE = { allowed: ['SUBMITTED'], message: 'Only SUBMITTED journals can be approved' };
-  const REJECT_RULE = { allowed: ['SUBMITTED', 'APPROVED'], message: 'Only SUBMITTED or APPROVED journals can be rejected' };
-  const CANCEL_RULE = { allowed: ['DRAFT', 'SUBMITTED', 'REJECTED'], message: 'Only DRAFT, SUBMITTED or REJECTED journals can be cancelled' };
-  const POST_RULE = { allowed: ['APPROVED'], message: 'Only APPROVED journals can be posted' };
-  const EDIT_RULE = { allowed: ['DRAFT', 'REJECTED'], message: 'Only DRAFT or REJECTED journals can be edited' };
+  const SUBMIT_RULE = { action: 'submit', allowed: ['DRAFT', 'REJECTED'], message: 'Only DRAFT or REJECTED journals can be submitted' };
+  const APPROVE_RULE = { action: 'approve', allowed: ['SUBMITTED'], message: 'Only SUBMITTED journals can be approved' };
+  const REJECT_RULE = { action: 'reject', allowed: ['SUBMITTED', 'APPROVED'], message: 'Only SUBMITTED or APPROVED journals can be rejected' };
+  const CANCEL_RULE = { action: 'cancel', allowed: ['DRAFT', 'SUBMITTED', 'REJECTED'], message: 'Only DRAFT, SUBMITTED or REJECTED journals can be cancelled' };
+  const POST_RULE = { action: 'post', allowed: ['APPROVED'], message: 'Only APPROVED journals can be posted' };
+  const EDIT_RULE = { action: 'edit', allowed: ['DRAFT', 'REJECTED'], message: 'Only DRAFT or REJECTED journals can be edited' };
 
   fastify.post('/journals/:id/post', {
     schema: {
@@ -1409,8 +1222,8 @@ export async function accountingRoutes(fastify: any) {
           postedAt: z.string(),
           version: z.number().int(),
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
         409: VersionConflictSchema,
       },
       tags: ['Journals'],
@@ -1431,14 +1244,14 @@ export async function accountingRoutes(fastify: any) {
     );
 
     if (journalResult.rows.length === 0) {
-      reply.code(404).send({ error: 'Journal not found' });
+      reply.code(404).send(refusal('journal_not_found', 'Journal not found'));
       return;
     }
 
     const journal = journalResult.rows[0];
 
     if (journal.status !== 'APPROVED') {
-      reply.code(400).send({ error: 'Journal must be approved before posting' });
+      reply.code(400).send(refusal('journal_not_approved', 'Journal must be approved before posting'));
       return;
     }
 
@@ -1448,7 +1261,7 @@ export async function accountingRoutes(fastify: any) {
     }
 
     if (!['OPEN', 'SOFT_CLOSE'].includes(journal.period_state)) {
-      reply.code(400).send({ error: `Period is ${journal.period_state}, cannot post` });
+      reply.code(400).send(refusal('period_not_open', `Period is ${journal.period_state}, cannot post`, { state: journal.period_state }));
       return;
     }
 
@@ -1462,7 +1275,8 @@ export async function accountingRoutes(fastify: any) {
 
     // Stored amounts are exact NUMERIC(19,4) values, so they must balance exactly.
     if (!totalDebit.equals(totalCredit)) {
-      reply.code(400).send({ error: `Journal unbalanced: DR ${totalDebit.toFixed(4)} ≠ CR ${totalCredit.toFixed(4)}` });
+      reply.code(400).send(refusal('journal_unbalanced', `Journal unbalanced: DR ${totalDebit.toFixed(4)} ≠ CR ${totalCredit.toFixed(4)}`,
+        { debit: totalDebit.toFixed(4), credit: totalCredit.toFixed(4) }));
       return;
     }
 
@@ -1474,14 +1288,14 @@ export async function accountingRoutes(fastify: any) {
          SET status = 'POSTED', posted_by = $1, posted_at = NOW()
          WHERE id = $2 AND status = 'APPROVED' AND tenant_id = $3 AND version = $4
          RETURNING id, journal_number, status, posted_at, version`,
-        [(request as any).user.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
+        [request.user!.userId, id, request.tenantContext!.tenantId, request.body.expectedVersion]
       );
       if (updated.rows.length === 0) return updated;
 
       // The journal_posted outbox event is written by a trigger (migration 20261207330000).
 
       if (journal.reverses_journal_id) {
-        await completeReversal(client, journal.reverses_journal_id, id, (request as any).user.userId);
+        await completeReversal(client, journal.reverses_journal_id, id, request.user!.userId);
       }
       return updated;
     });
@@ -1493,6 +1307,12 @@ export async function accountingRoutes(fastify: any) {
     }
 
     const posted = postedResult.rows[0];
+    // An accrual whose reversal day has already come is reversed now; otherwise the nightly job does it.
+    if (journal.reverse_on && String(journal.reverse_on) <= businessToday()) {
+      await autoReverse(fastify.pg as never, id, businessToday()).catch((err: unknown) => {
+        request.log.error({ err, journalId: id }, 'Automatic reversal on posting failed; the nightly job tries again');
+      });
+    }
     reply.send({ id: posted.id, journalNumber: posted.journal_number, status: posted.status, postedAt: posted.posted_at, version: posted.version });
   });
 
@@ -1507,7 +1327,8 @@ export async function accountingRoutes(fastify: any) {
           status: z.string(),
           reversesJournalId: z.string().uuid(),
         }),
-        400: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
       },
       tags: ['Journals'],
       security: [{ bearerAuth: [] }],
@@ -1526,26 +1347,25 @@ export async function accountingRoutes(fastify: any) {
     );
 
     if (originalResult.rows.length === 0) {
-      reply.code(404).send({ error: 'Journal not found' });
+      reply.code(404).send(refusal('journal_not_found', 'Journal not found'));
       return;
     }
 
     const original = originalResult.rows[0];
 
     if (original.status !== 'POSTED') {
-      reply.code(400).send({ error: 'Only posted journals can be reversed' });
+      reply.code(400).send(refusal('reversal_not_posted', 'Only posted journals can be reversed'));
       return;
     }
 
     if (original.reversed_at) {
-      reply.code(400).send({ error: 'Journal already reversed' });
+      reply.code(400).send(refusal('journal_already_reversed', 'Journal already reversed'));
       return;
     }
 
-    if (original.source === YEAR_END_CLOSE_SOURCE) {
-      // The statements treat closing journals specially; a reversal of one
-      // would read as income and expenses. Close again after adjusting instead.
-      reply.code(400).send({ error: "A year-end closing journal can't be reversed; post the adjustment and close the year again" });
+    const sourceProblem = reversalSourceProblem(original.source);
+    if (sourceProblem) {
+      reply.code(400).send(sourceProblem);
       return;
     }
 
@@ -1557,7 +1377,7 @@ export async function accountingRoutes(fastify: any) {
       [original.legal_entity_id, reversalDate]
     );
     if (periodResult.rows.length === 0 || !['OPEN', 'SOFT_CLOSE'].includes(periodResult.rows[0].state)) {
-      reply.code(400).send({ error: 'Reversal date not in open period' });
+      reply.code(400).send(refusal('reversal_period_not_open', 'Reversal date not in open period'));
       return;
     }
 
@@ -1570,94 +1390,19 @@ export async function accountingRoutes(fastify: any) {
         'SELECT * FROM journal_line WHERE journal_id = $1 ORDER BY line_number',
         [id]
       );
-      // What other reversals already take, per original line. Rejected and
-      // cancelled reversals release their amounts.
-      const taken = await client.query(
-        `SELECT l.source_line_reference AS line_id, SUM(l.debit_func + l.credit_func)::text AS amount
-         FROM journal_line l
-         JOIN journal_header r ON r.id = l.journal_id
-         WHERE r.reverses_journal_id = $1 AND r.status NOT IN ('REJECTED', 'CANCELLED')
-         GROUP BY l.source_line_reference`,
-        [id]
-      );
-      const alreadyReversed = new Map<string, string>(taken.rows.map((r: any) => [r.line_id, r.amount]));
-
+      // What other reversals already take, per original line (rejected and cancelled ones release theirs).
+      const alreadyReversed = await reversedSoFar(client, id);
       const built = buildReversalLines(originalLines.rows, reversalType, lines, alreadyReversed);
       if ('error' in built) return built;
-
-      const previous = await client.query(
-        'SELECT count(*)::int AS n FROM journal_header WHERE reverses_journal_id = $1',
-        [id]
-      );
-      const n = previous.rows[0].n as number;
-      const reversalJournalNumber = `REV-${original.journal_number}${n === 0 ? '' : `-${n + 1}`}`;
-
-      const headerResult = await client.query(
-        `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at, reverses_journal_id, reversal_reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DRAFT', $15, $16, $17, NOW(), $18, $19)
-         RETURNING id, journal_number, status, accounting_date`,
-        [
-          original.tenant_id,
-          original.legal_entity_id,
-          reversalJournalNumber,
-          'REVERSAL',
-          JSON.stringify({ type: 'journal_entry', id: original.id, number: original.journal_number }),
-          reversalDate,
-          reversalDate,
-          periodResult.rows[0].id,
-          original.transaction_currency,
-          original.exchange_rate,
-          original.functional_currency,
-          `Reversal of ${original.journal_number}: ${reversalReason}`,
-          null,
-          [],
-          original.posting_rule_version,
-          `reversal_${original.id}_${randomUUID()}`,
-          (request as any).user.userId,
-          original.id,
-          reversalReason,
-        ]
-      );
-
-      for (let index = 0; index < built.lines.length; index++) {
-        const revLine = built.lines[index]!;
-        await client.query(
-          `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, employee_id, asset_id, project_id, cost_center_id, department_id, profit_center_id, branch_id, tax_code_id, tax_amount_func, tax_classification, description, description_ar, source_line_reference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
-          [
-            headerResult.rows[0].id,
-            index + 1,
-            revLine.account_id,
-            revLine.debit_txn,
-            revLine.credit_txn,
-            revLine.debit_func,
-            revLine.credit_func,
-            revLine.currency,
-            revLine.exchange_rate,
-            revLine.customer_id,
-            revLine.supplier_id,
-            revLine.employee_id,
-            revLine.asset_id,
-            revLine.project_id,
-            revLine.cost_center_id,
-            revLine.department_id,
-            revLine.profit_center_id,
-            revLine.branch_id,
-            revLine.tax_code_id,
-            revLine.tax_amount_func,
-            revLine.tax_classification,
-            revLine.description,
-            revLine.description_ar,
-            revLine.source_line_reference,
-          ]
-        );
-      }
-
-      return { reversal: headerResult.rows[0] };
+      const reversal = await insertReversal(client, original, {
+        date: reversalDate, periodId: periodResult.rows[0].id, reason: reversalReason,
+        description: `Reversal of ${original.journal_number}: ${reversalReason}`, userId: request.user!.userId, lines: built.lines,
+      });
+      return { reversal };
     });
 
     if ('error' in result) {
-      reply.code(400).send({ error: result.error });
+      reply.code(400).send(refusalOf(result));
       return;
     }
 
@@ -1693,7 +1438,7 @@ export async function accountingRoutes(fastify: any) {
     const result = await fastify.pg.query(
       `INSERT INTO posting_rule (legal_entity_id, event_type, version, effective_from, effective_to, conditions, account_resolution, dimension_resolution, tax_resolution, fx_rate_selection, is_active, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, NOW(), NOW())
-       RETURNING id, event_type, version`,
+       RETURNING id, event_type AS "eventType", version`,
       [entityId, eventType, version, effectiveFrom, effectiveTo || null, JSON.stringify(conditions || []), JSON.stringify(accountResolution), JSON.stringify(dimensionResolution || []), JSON.stringify(taxResolution || []), JSON.stringify(fxRateSelection || {})]
     );
 
@@ -1723,7 +1468,8 @@ export async function accountingRoutes(fastify: any) {
     const { entityId } = request.params;
 
     const result = await fastify.pg.query(
-      'SELECT id, event_type, version, effective_from, effective_to, is_active FROM posting_rule WHERE legal_entity_id = $1 ORDER BY event_type, version',
+      `SELECT id, event_type AS "eventType", version, effective_from::text AS "effectiveFrom", effective_to::text AS "effectiveTo", is_active AS "isActive"
+       FROM posting_rule WHERE legal_entity_id = $1 ORDER BY event_type, version`,
       [entityId]
     );
 
@@ -1745,12 +1491,12 @@ export async function accountingRoutes(fastify: any) {
           journalNumber: z.string(),
           fiscalYear: z.number().int(),
           accountingDate: z.string(),
-          netProfit: z.number(),
+          netProfit: z.string(),
           accountsClosed: z.number().int(),
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
-        409: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
+        409: RefusalSchema,
       },
       tags: ['Period Close'],
       security: [{ bearerAuth: [] }],
@@ -1760,7 +1506,7 @@ export async function accountingRoutes(fastify: any) {
     const { entityId, fiscalYearId } = request.params;
     const { retainedEarningsAccountId } = request.body;
     const tenantId = request.tenantContext!.tenantId;
-    const userId = (request as any).user.userId;
+    const userId = request.user!.userId;
 
     const yearResult = await fastify.pg.query(
       `SELECT fc.year, fc.start_date::text AS start_date, fc.end_date::text AS end_date, le.base_currency
@@ -1769,7 +1515,7 @@ export async function accountingRoutes(fastify: any) {
       [fiscalYearId, entityId, tenantId]
     );
     if (yearResult.rows.length === 0) {
-      reply.code(404).send({ error: 'Fiscal year not found' });
+      reply.code(404).send(refusal('fiscal_year_not_found', 'Fiscal year not found'));
       return;
     }
     const fy = yearResult.rows[0] as { year: number; start_date: string; end_date: string; base_currency: string };
@@ -1780,7 +1526,7 @@ export async function accountingRoutes(fastify: any) {
       [retainedEarningsAccountId, entityId]
     );
     if (reAccount.rows.length === 0 || reAccount.rows[0].account_type !== 'EQUITY') {
-      reply.code(400).send({ error: 'The retained earnings account must be an equity account of this entity' });
+      reply.code(400).send(refusal('year_end_retained_not_equity', 'The retained earnings account must be an equity account of this entity'));
       return;
     }
 
@@ -1789,11 +1535,12 @@ export async function accountingRoutes(fastify: any) {
       [fiscalYearId, fy.end_date]
     );
     if (yearEndPeriod.rows.length === 0) {
-      reply.code(409).send({ error: `No period of FY${fy.year} covers its last day (${fy.end_date})` });
+      reply.code(409).send(refusal('year_end_no_period', `No period of FY${fy.year} covers its last day (${fy.end_date})`, { year: fy.year, day: fy.end_date }));
       return;
     }
     if (!['OPEN', 'SOFT_CLOSE'].includes(yearEndPeriod.rows[0].state)) {
-      reply.code(409).send({ error: `The period containing ${fy.end_date} is ${yearEndPeriod.rows[0].state}; reopen it to close the year` });
+      reply.code(409).send(refusal('year_end_period_closed', `The period containing ${fy.end_date} is ${yearEndPeriod.rows[0].state}; reopen it to close the year`,
+        { day: fy.end_date, state: yearEndPeriod.rows[0].state }));
       return;
     }
 
@@ -1811,7 +1558,7 @@ export async function accountingRoutes(fastify: any) {
         [entityId, fy.start_date, fy.end_date]
       );
       if (pending.rows[0].n > 0) {
-        return { error: `${pending.rows[0].n} journal(s) dated in FY${fy.year} are not posted or cancelled yet` };
+        return refusal('year_end_pending', `${pending.rows[0].n} journal(s) dated in FY${fy.year} are not posted or cancelled yet`, { count: pending.rows[0].n, year: fy.year });
       }
 
       // Balances include earlier closing journals of the year.
@@ -1830,7 +1577,7 @@ export async function accountingRoutes(fastify: any) {
       );
       const entry = buildClosingEntry(balances.rows, retainedEarningsAccountId, label);
       if (entry.lines.length === 0) {
-        return { error: `Nothing to close: every revenue and expense account of FY${fy.year} is at zero` };
+        return refusal('year_end_nothing', `Nothing to close: every revenue and expense account of FY${fy.year} is at zero`, { year: fy.year });
       }
 
       const earlier = await client.query(
@@ -1864,7 +1611,7 @@ export async function accountingRoutes(fastify: any) {
     });
 
     if ('error' in outcome) {
-      reply.code(409).send({ error: outcome.error as string });
+      reply.code(409).send(refusalOf(outcome));
       return;
     }
     reply.code(201).send({
@@ -1872,7 +1619,7 @@ export async function accountingRoutes(fastify: any) {
       journalNumber: outcome.journalNumber,
       fiscalYear: fy.year,
       accountingDate: fy.end_date,
-      netProfit: Money.toNumber(outcome.entry.netProfit),
+      netProfit: Money.toString(outcome.entry.netProfit),
       accountsClosed: outcome.entry.accountsClosed,
     });
   });
@@ -1895,23 +1642,23 @@ export async function accountingRoutes(fastify: any) {
             accountNameEn: z.string(),
             accountNameAr: z.string(),
             accountType: z.string(),
-            openingDebit: z.number(),
-            openingCredit: z.number(),
-            periodDebit: z.number(),
-            periodCredit: z.number(),
-            closingDebit: z.number(),
-            closingCredit: z.number(),
+            openingDebit: z.string(),
+            openingCredit: z.string(),
+            periodDebit: z.string(),
+            periodCredit: z.string(),
+            closingDebit: z.string(),
+            closingCredit: z.string(),
           })),
           totals: z.object({
-            totalOpeningDebit: z.number(),
-            totalOpeningCredit: z.number(),
-            totalPeriodDebit: z.number(),
-            totalPeriodCredit: z.number(),
-            totalClosingDebit: z.number(),
-            totalClosingCredit: z.number(),
+            totalOpeningDebit: z.string(),
+            totalOpeningCredit: z.string(),
+            totalPeriodDebit: z.string(),
+            totalPeriodCredit: z.string(),
+            totalClosingDebit: z.string(),
+            totalClosingCredit: z.string(),
           }),
         }),
-        400: z.object({ error: z.string() }),
+        400: RefusalSchema,
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
@@ -1924,16 +1671,25 @@ export async function accountingRoutes(fastify: any) {
     const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
     const baseCurrency = entity.rows[0].base_currency as string;
     if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `The trial balance is only available in the entity's functional currency (${baseCurrency})` });
+      reply.code(400).send(refusal('trial_balance_functional_currency', `The trial balance is only available in the entity's functional currency (${baseCurrency})`, { currency: baseCurrency }));
       return;
     }
 
     const window = await resolveReportWindow(fastify, entityId, periodId, accountingDate);
     if ('error' in window) {
-      reply.code(400).send({ error: window.error });
+      reply.code(400).send(refusalOf(window));
       return;
     }
     const { fromDate, toDate } = window;
+
+    const filter = dimensionFilter(request.query);
+    const filterProblem = await dimensionFilterProblem(fastify.pg, entityId, filter);
+    if (filterProblem) {
+      reply.code(400).send(filterProblem);
+      return;
+    }
+    const params: unknown[] = [entityId, fromDate, toDate];
+    const tagged = dimensionConditions(filter, params);
 
     // Every journal that reached the ledger: posted_at stays set when a posted
     // journal is later REVERSED (its posted reversal offsets it).
@@ -1950,16 +1706,16 @@ export async function accountingRoutes(fastify: any) {
          SELECT jl.account_id, jl.debit_func, jl.credit_func, jh.accounting_date
          FROM journal_line jl
          JOIN journal_header jh ON jh.id = jl.journal_id
-         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date
+         WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $3::date${tagged}
        ) l ON l.account_id = a.id
        WHERE coa.legal_entity_id = $1
        GROUP BY a.id, a.code, a.name_en, a.name_ar, a.account_type
        ORDER BY a.code`,
-      [entityId, fromDate, toDate]
+      params
     );
 
     const tb = buildTrialBalance(result.rows, includeZeroBalances);
-    const n = Money.toNumber;
+    const n = (m: Parameters<typeof Money.toString>[0]) => Money.toString(m);
     reply.send({
       reportDate: toDate,
       fromDate,
@@ -2016,15 +1772,15 @@ export async function accountingRoutes(fastify: any) {
             lineNumber: z.number(),
             description: z.string().nullable(),
             transactionCurrency: z.string(),
-            debit: z.number(),
-            credit: z.number(),
+            debit: z.string(),
+            credit: z.string(),
             /** Opening plus every line up to this one, as debit minus credit. */
-            runningBalance: z.number(),
+            runningBalance: z.string(),
           })),
           pagination: z.object({ limit: z.number(), offset: z.number(), total: z.number(), hasMore: z.boolean() }),
         }),
-        400: z.object({ error: z.string() }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
@@ -2037,7 +1793,7 @@ export async function accountingRoutes(fastify: any) {
     const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
     const baseCurrency = entity.rows[0].base_currency as string;
     if (currency && currency !== baseCurrency) {
-      reply.code(400).send({ error: `The trial balance is only available in the entity's functional currency (${baseCurrency})` });
+      reply.code(400).send(refusal('trial_balance_functional_currency', `The trial balance is only available in the entity's functional currency (${baseCurrency})`, { currency: baseCurrency }));
       return;
     }
 
@@ -2051,20 +1807,31 @@ export async function accountingRoutes(fastify: any) {
       [accountId, entityId, request.tenantContext!.tenantId]
     );
     if (accountResult.rows.length === 0) {
-      reply.code(404).send({ error: 'Account not found' });
+      reply.code(404).send(refusal('ledger_account_not_found', 'Account not found'));
       return;
     }
     const account = accountResult.rows[0];
 
     const window = await resolveReportWindow(fastify, entityId, periodId, accountingDate);
     if ('error' in window) {
-      reply.code(400).send({ error: window.error });
+      reply.code(400).send(refusalOf(window));
       return;
     }
     const { fromDate, toDate } = window;
 
+    const filter = dimensionFilter(request.query);
+    const filterProblem = await dimensionFilterProblem(fastify.pg, entityId, filter);
+    if (filterProblem) {
+      reply.code(400).send(filterProblem);
+      return;
+    }
+    const summaryParams: unknown[] = [accountId, entityId, fromDate, toDate];
+    const summaryTagged = dimensionConditions(filter, summaryParams);
+    const lineParams: unknown[] = [accountId, entityId, fromDate, toDate, limit, offset];
+    const linesTagged = dimensionConditions(filter, lineParams);
+
     // Same ledger filter as the trial balance: posted (posted_at stays set on
-    // a REVERSED journal), on or before the window end.
+    // a REVERSED journal), on or before the window end, and the same dimensions.
     const ledger = `FROM journal_line jl
        JOIN journal_header jh ON jh.id = jl.journal_id
        WHERE jl.account_id = $1 AND jh.legal_entity_id = $2 AND jh.posted_at IS NOT NULL`;
@@ -2074,8 +1841,8 @@ export async function accountingRoutes(fastify: any) {
               COALESCE(SUM(jl.debit_func) FILTER (WHERE jh.accounting_date >= $3::date), 0)::text AS period_debit,
               COALESCE(SUM(jl.credit_func) FILTER (WHERE jh.accounting_date >= $3::date), 0)::text AS period_credit,
               COUNT(*) FILTER (WHERE jh.accounting_date >= $3::date)::int AS line_count
-       ${ledger} AND jh.accounting_date <= $4::date`,
-      [accountId, entityId, fromDate, toDate]
+       ${ledger}${summaryTagged} AND jh.accounting_date <= $4::date`,
+      summaryParams
     )).rows[0];
     const row = buildTrialBalance([{ ...account, ...summary }], true).accounts[0]!;
     const openingNet = Money.sub(row.openingDebit, row.openingCredit);
@@ -2090,13 +1857,13 @@ export async function accountingRoutes(fastify: any) {
                 ORDER BY jh.accounting_date, jh.posted_at, jh.journal_number, jl.line_number, jl.id
                 ROWS UNBOUNDED PRECEDING
               )::text AS running
-       ${ledger} AND jh.accounting_date BETWEEN $3::date AND $4::date
+       ${ledger}${linesTagged} AND jh.accounting_date BETWEEN $3::date AND $4::date
        ORDER BY jh.accounting_date, jh.posted_at, jh.journal_number, jl.line_number, jl.id
        LIMIT $5 OFFSET $6`,
-      [accountId, entityId, fromDate, toDate, limit, offset]
+      lineParams
     );
 
-    const n = Money.toNumber;
+    const n = (m: Parameters<typeof Money.toString>[0]) => Money.toString(m);
     reply.send({
       account: {
         accountId: account.account_id,
@@ -2111,7 +1878,7 @@ export async function accountingRoutes(fastify: any) {
       opening: { debit: n(row.openingDebit), credit: n(row.openingCredit) },
       period: { debit: n(row.periodDebit), credit: n(row.periodCredit) },
       closing: { debit: n(row.closingDebit), credit: n(row.closingCredit) },
-      lines: lines.rows.map((l: any) => ({
+      lines: lines.rows.map((l) => ({
         journalId: l.journal_id,
         journalNumber: l.journal_number,
         journalStatus: l.status,
@@ -2134,11 +1901,11 @@ export async function accountingRoutes(fastify: any) {
   // compareTo, again for the comparison window.
   // The fixed statements share how they run (standard-statements.ts) with
   // their saved runs, so a saved run reproduces exactly.
-  const statementReport = (statement: StandardStatement) => async (request: any, reply: any) => {
-    const { entityId } = request.params;
-    const prepared = await prepareStandard(fastify, entityId, statement, request.query);
+  const statementReport = (statement: StandardStatement) => async (request: FastifyRequest, reply: FastifyReply) => {
+    const { entityId } = request.params as { entityId: string };
+    const prepared = await prepareStandard(fastify, entityId, statement, request.query as Record<string, unknown>);
     if ('error' in prepared) {
-      reply.code(400).send({ error: prepared.error });
+      reply.code(400).send(refusalOf(prepared));
       return;
     }
     reply.send(await buildStandard(fastify, entityId, statement, prepared));
@@ -2150,24 +1917,24 @@ export async function accountingRoutes(fastify: any) {
     currency: z.string(),
     revenue: ProfitAndLossSectionSchema,
     costOfSales: ProfitAndLossSectionSchema,
-    grossProfit: z.number(),
+    grossProfit: z.string(),
     otherIncome: ProfitAndLossSectionSchema,
     distributionCosts: ProfitAndLossSectionSchema,
     administrativeExpenses: ProfitAndLossSectionSchema,
     otherExpenses: ProfitAndLossSectionSchema,
     unclassifiedExpenses: ProfitAndLossSectionSchema,
-    operatingProfit: z.number(),
+    operatingProfit: z.string(),
     financeIncome: ProfitAndLossSectionSchema,
     financeCosts: ProfitAndLossSectionSchema,
-    profitBeforeTax: z.number(),
+    profitBeforeTax: z.string(),
     incomeTax: ProfitAndLossSectionSchema,
-    netProfit: z.number(),
+    netProfit: z.string(),
     otherComprehensiveIncome: z.object({
       notReclassified: ProfitAndLossSectionSchema,
       mayBeReclassified: ProfitAndLossSectionSchema,
-      total: z.number(),
+      total: z.string(),
     }),
-    totalComprehensiveIncome: z.number(),
+    totalComprehensiveIncome: z.string(),
   });
 
   fastify.get('/entities/:entityId/reports/profit-and-loss', {
@@ -2176,7 +1943,7 @@ export async function accountingRoutes(fastify: any) {
       querystring: ProfitAndLossQuerySchema,
       response: {
         200: ProfitAndLossSchema.extend({ comparative: ProfitAndLossSchema.optional(), variance: TotalsVarianceSchema.optional() }),
-        400: z.object({ error: z.string() }),
+        400: RefusalSchema,
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
@@ -2193,18 +1960,18 @@ export async function accountingRoutes(fastify: any) {
     currency: z.string(),
     method: z.literal('INDIRECT'),
     operating: z.object({
-      netProfit: z.number(),
+      netProfit: z.string(),
       reclassified: z.array(CashFlowLineSchema),
       changes: z.array(CashFlowLineSchema),
-      total: z.number(),
+      total: z.string(),
     }),
     investing: CashFlowSectionSchema,
     financing: CashFlowSectionSchema,
     unclassified: CashFlowSectionSchema,
-    netChange: z.number(),
-    openingCash: z.number(),
-    closingCash: z.number(),
-    difference: z.number(),
+    netChange: z.string(),
+    openingCash: z.string(),
+    closingCash: z.string(),
+    difference: z.string(),
     balanced: z.boolean(),
   });
 
@@ -2214,7 +1981,7 @@ export async function accountingRoutes(fastify: any) {
       querystring: ProfitAndLossQuerySchema,
       response: {
         200: CashFlowSchema.extend({ comparative: CashFlowSchema.optional(), variance: TotalsVarianceSchema.optional() }),
-        400: z.object({ error: z.string() }),
+        400: RefusalSchema,
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
@@ -2248,7 +2015,7 @@ export async function accountingRoutes(fastify: any) {
       querystring: ProfitAndLossQuerySchema,
       response: {
         200: ChangesInEquitySchema.extend({ comparative: ChangesInEquitySchema.optional(), variance: TotalsVarianceSchema.optional() }),
-        400: z.object({ error: z.string() }),
+        400: RefusalSchema,
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
@@ -2263,11 +2030,11 @@ export async function accountingRoutes(fastify: any) {
     liabilities: ClassifiedSectionSchema,
     equity: z.object({
       accounts: z.array(BalanceSheetLineSchema),
-      currentEarnings: z.number(),
-      total: z.number(),
+      currentEarnings: z.string(),
+      total: z.string(),
     }),
-    totalLiabilitiesAndEquity: z.number(),
-    difference: z.number(),
+    totalLiabilitiesAndEquity: z.string(),
+    difference: z.string(),
     balanced: z.boolean(),
   });
 
@@ -2277,7 +2044,7 @@ export async function accountingRoutes(fastify: any) {
       querystring: FinancialStatementQuerySchema,
       response: {
         200: BalanceSheetSchema.extend({ comparative: BalanceSheetSchema.optional(), variance: TotalsVarianceSchema.optional() }),
-        400: z.object({ error: z.string() }),
+        400: RefusalSchema,
       },
       tags: ['Reporting'],
       security: [{ bearerAuth: [] }],
@@ -2288,4 +2055,11 @@ export async function accountingRoutes(fastify: any) {
   await statementLayoutRoutes(fastify);
   await statementRunRoutes(fastify);
   await fxRevaluationRoutes(fastify);
+  await recurringJournalRoutes(fastify);
+  await amortizationRoutes(fastify);
+  await journalImportRoutes(fastify);
+  await accountRoutes(fastify);
+  await coaTransferRoutes(fastify);
+  await generalLedgerRoutes(fastify);
+  await approvalsWaitingRoutes(fastify);
 }

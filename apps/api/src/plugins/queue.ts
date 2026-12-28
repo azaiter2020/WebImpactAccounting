@@ -4,11 +4,18 @@ import { PgBoss } from 'pg-boss';
 import { getEnv } from '../config/index.js';
 import { SYSTEM_ACTOR_ID, runScheduledDepreciation } from '../modules/assets-tax-payroll-projects/depreciation.js';
 import { runScheduledFxRevaluation } from '../modules/accounting/fx-revaluation.js';
-import { processManagementReportRun } from '../modules/consolidation-reporting-integrations/management-report-run.js';
+import { processManagementReportRun, resumeInterruptedRuns } from '../modules/consolidation-reporting-integrations/management-report-run.js';
+import { emailScheduledRun, runDueSchedules } from '../modules/consolidation-reporting-integrations/report-schedules.js';
+import { deliverDueWebhooks, dispatchOutbox, httpTransport } from '../modules/consolidation-reporting-integrations/webhooks.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
 import { configuredRateProvider, runRateFeed } from '../modules/platform/rate-feed.js';
 import { RATE_FEED_SCHEDULE, feedSetting } from '../modules/platform/rate-feed-routes.js';
 import { createEmailTransport, deliverPendingEmails, mailTransportSetting } from '../services/email.js';
+import { runDueRecurringJournals } from '../modules/accounting/recurring-journals.js';
+import { runDueAutoReversals } from '../modules/accounting/auto-reversal.js';
+import { runDueAmortization } from '../modules/accounting/amortization.js';
+import { runDueRecurringInvoices } from '../modules/ar-ap-cash/recurring-invoices.js';
+import { businessToday } from '../utils/business-day.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -32,6 +39,9 @@ async function queuePlugin(fastify: FastifyInstance) {
   // pg-boss 12 takes no polling or retention options here: polling is set per
   // worker and retention per queue, and both keep pg-boss's defaults.
   const boss: any = new (PgBoss as any)(env.DATABASE_URL, { schema: 'public' });
+  // A lost connection or a failed poll: pg-boss tries again by itself. Unheard, it would end the process.
+  // Only the message is logged: the error can also hold the connection and its settings.
+  boss.on('error', (err: Error & { code?: string }) => fastify.log.error({ code: err.code, reason: err.message }, 'Queue error'));
 
   await boss.start();
   fastify.log.info('✅ Queue (pg-boss) started');
@@ -40,10 +50,14 @@ async function queuePlugin(fastify: FastifyInstance) {
     'depreciation_run',
     'fx_revaluation',
     'exchange_rate_feed',
-    'payroll_accrual',
     'period_close_reminder',
     'email_delivery',
     'report_run',
+    'report_schedule_tick',
+    'recurring_journals',
+    'journal_auto_reversals',
+    'amortization',
+    'recurring_invoices',
     'webhook_delivery',
     'data_import',
     'data_export',
@@ -59,7 +73,7 @@ async function queuePlugin(fastify: FastifyInstance) {
 
   // Nightly: depreciates every period that has ended and has no run yet.
   boss.work('depreciation_run', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runScheduledDepreciation(fastify, { today });
     fastify.log.info({ today, runs: results.filter((r) => r.outcome === 'created').length, results }, 'Scheduled depreciation done');
   }));
@@ -67,7 +81,7 @@ async function queuePlugin(fastify: FastifyInstance) {
   // Nightly: drafts the FX revaluation of each entity's oldest ended, still open period
   // (entities with a recorded policy only); the journal then goes through approval.
   boss.work('fx_revaluation', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runScheduledFxRevaluation(fastify, { today, actorId: SYSTEM_ACTOR_ID });
     fastify.log.info({ today, drafted: results.filter((r) => r.outcome === 'created').length, results }, 'Scheduled FX revaluation done');
   }));
@@ -80,21 +94,15 @@ async function queuePlugin(fastify: FastifyInstance) {
       fastify.log.debug('No exchange-rate feed provider is set up: nothing to load');
       return;
     }
-    const rateDate = data?.rateDate ?? new Date().toISOString().slice(0, 10);
+    const rateDate = data?.rateDate ?? businessToday();
     const run = await runRateFeed(fastify.pg.system, provider, { rateDate, requestedBy: null });
     const log = run.status === 'SUCCEEDED' ? fastify.log.info.bind(fastify.log) : fastify.log.error.bind(fastify.log);
     log({ provider: run.provider, rateDate, status: run.status, created: run.rates_created, error: run.error }, 'Exchange-rate feed done');
   }));
 
-  boss.work('payroll_accrual', { localConcurrency: 2 }, eachJob(async (data: any) => {
-    const { legalEntityId, periodId } = data;
-    fastify.log.info({ legalEntityId, periodId }, 'Running payroll accrual');
-    // TODO: payrollAccrualService
-  }));
-
   // Weekdays: reminds whoever can close periods about ended periods still open.
   boss.work('period_close_reminder', eachJob(async (data: { today?: string }) => {
-    const today = data?.today ?? new Date().toISOString().slice(0, 10);
+    const today = data?.today ?? businessToday();
     const results = await runPeriodCloseReminders(fastify, { today });
     fastify.log.info({ today, reminded: results.filter((r) => r.outcome === 'reminded').length, results }, 'Period close reminders done');
     if (results.some((r) => r.emailed)) await boss.send('email_delivery', {});
@@ -115,63 +123,75 @@ async function queuePlugin(fastify: FastifyInstance) {
   // Runs each report and saves what it produced (or why it failed).
   boss.work('report_run', eachJob(async (data: { reportRunId: string; tenantId: string }) => {
     await processManagementReportRun(fastify, data.reportRunId, data.tenantId);
+    // A scheduled run: its recipients hear that it is ready (or why not).
+    await emailScheduledRun(fastify, data.reportRunId, data.tenantId);
   }));
 
-  boss.work('webhook_delivery', { localConcurrency: 4 }, eachJob(async (data: any) => {
-    const { deliveryId, tenantId } = data;
-    const delivery = await fastify.pg.system.query(
-      `SELECT d.id, d.payload, d.event_type, s.endpoint_url
-       FROM webhook_delivery d
-       JOIN webhook_subscription s ON s.id = d.subscription_id
-       WHERE d.id = $1 AND d.tenant_id = $2 AND s.is_active = true`,
-      [deliveryId, tenantId]
-    );
-    if (delivery.rows.length === 0) return;
-    const row = delivery.rows[0];
-    try {
-      const response = await fetch(row.endpoint_url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Impact-Event': row.event_type },
-        body: JSON.stringify(row.payload),
-      });
-      await fastify.pg.system.query(
-        `UPDATE webhook_delivery
-         SET status = $1, attempts = attempts + 1, last_http_status = $2,
-             delivered_at = CASE WHEN $3 THEN NOW() ELSE NULL END,
-             last_error = CASE WHEN $3 THEN NULL ELSE $4 END
-         WHERE id = $5 AND tenant_id = $6`,
-        [
-          response.ok ? 'DELIVERED' : 'FAILED',
-          response.status,
-          response.ok,
-          response.ok ? null : `HTTP ${response.status}`,
-          deliveryId,
-          tenantId,
-        ]
-      );
-    } catch (error) {
-      await fastify.pg.system.query(
-        `UPDATE webhook_delivery
-         SET status = 'FAILED', attempts = attempts + 1,
-             last_error = $1, next_attempt_at = NOW() + interval '5 minutes'
-         WHERE id = $2 AND tenant_id = $3`,
-        [error instanceof Error ? error.message : 'Webhook delivery failed', deliveryId, tenantId]
-      );
+  // Each morning: makes the draft journals recurring journals are due to make (recurring-journals.ts).
+  boss.work('recurring_journals', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? businessToday();
+    const results = await runDueRecurringJournals(fastify, { today });
+    if (results.length > 0) fastify.log.info({ today, results }, 'Recurring journals done');
+  }));
+
+  // Each morning: posts the reversals of accruals whose reversal day has come (auto-reversal.ts).
+  boss.work('journal_auto_reversals', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? businessToday();
+    const results = await runDueAutoReversals(fastify, { today });
+    if (results.length > 0) fastify.log.info({ today, results }, 'Automatic journal reversals done');
+  }));
+
+  // Each morning: posts the months of prepayment and deferred income schedules that have come (amortization.ts).
+  boss.work('amortization', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? businessToday();
+    const results = await runDueAmortization(fastify, { today });
+    if (results.length > 0) fastify.log.info({ today, results }, 'Amortization done');
+  }));
+
+  // Each morning: makes the draft customer invoices recurring invoices are due to make (recurring-invoices.ts).
+  boss.work('recurring_invoices', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? businessToday();
+    const results = await runDueRecurringInvoices(fastify, { today });
+    if (results.length > 0) fastify.log.info({ today, results }, 'Recurring invoices done');
+  }));
+
+  // Each minute: queues a run of every report schedule that is due.
+  boss.work('report_schedule_tick', eachJob(async () => {
+    const results = await runDueSchedules(fastify);
+    if (results.length > 0) fastify.log.info({ results }, 'Report schedules done');
+    const resumed = await resumeInterruptedRuns(fastify);
+    if (resumed.failed || resumed.queued) fastify.log.warn(resumed, 'Report runs were interrupted');
+  }));
+
+  // Each minute (and when asked): outbox events become webhook deliveries, and due deliveries
+  // are sent, signed, to public addresses only (webhooks.ts).
+  boss.work('webhook_delivery', eachJob(async () => {
+    const dispatched = await dispatchOutbox(fastify.pg.system);
+    const sent = await deliverDueWebhooks(fastify.pg.system, httpTransport());
+    if (dispatched.deliveries > 0 || sent.length > 0) {
+      fastify.log.info({ dispatched, sent: sent.map((o) => ({ id: o.id, status: o.status, error: o.error })) }, 'Webhooks');
     }
   }));
 
-  boss.work('data_import', { localConcurrency: 2 }, eachJob(async (data: any) => {
+  // No importer or exporter is built yet (the chart of accounts has its own
+  // import/export, reports go out through report runs), and the API no longer
+  // queues them. A job left from before fails saying so, rather than claiming
+  // to have done work it did not do.
+  boss.work('data_import', { localConcurrency: 2 }, eachJob(async (data: { importId: string; tenantId: string }) => {
     await fastify.pg.system.query(
-      `UPDATE data_import SET status = 'COMPLETED', summary = '{"queued":true}', updated_at = NOW()
-       WHERE id = $1 AND tenant_id = $2`,
+      `UPDATE data_import SET status = 'FAILED', updated_at = NOW(),
+         error_details = jsonb_build_array(jsonb_build_object('code', 'no_engine',
+           'message', 'No importer is built for ' || import_type || ' from ' || source_format))
+       WHERE id = $1 AND tenant_id = $2 AND status = 'QUEUED'`,
       [data.importId, data.tenantId]
     );
   }));
 
-  boss.work('data_export', { localConcurrency: 2 }, eachJob(async (data: any) => {
+  boss.work('data_export', { localConcurrency: 2 }, eachJob(async (data: { exportId: string; tenantId: string }) => {
     await fastify.pg.system.query(
-      `UPDATE data_export SET status = 'COMPLETED'
-       WHERE id = $1 AND tenant_id = $2`,
+      `UPDATE data_export SET status = 'FAILED',
+         error_message = 'No exporter is built for ' || export_type || ' to ' || destination_format
+       WHERE id = $1 AND tenant_id = $2 AND status = 'QUEUED'`,
       [data.exportId, data.tenantId]
     );
   }));
@@ -180,9 +200,16 @@ async function queuePlugin(fastify: FastifyInstance) {
   await boss.schedule('depreciation_run', '0 2 * * *', {});
   await boss.schedule('fx_revaluation', '0 3 * * *', {});
   await boss.schedule('exchange_rate_feed', RATE_FEED_SCHEDULE, {});
-  await boss.schedule('payroll_accrual', '0 4 * * *', { legalEntityId: 'all' });
+  // A payroll run posts its own accrual (payroll.ts); the old nightly accrual job did nothing.
+  await boss.unschedule('payroll_accrual').catch(() => undefined);
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
   await boss.schedule('email_delivery', '*/5 * * * *', {});
+  await boss.schedule('report_schedule_tick', '* * * * *', {});
+  await boss.schedule('recurring_journals', '30 1 * * *', {});
+  await boss.schedule('journal_auto_reversals', '15 1 * * *', {});
+  await boss.schedule('amortization', '20 1 * * *', {});
+  await boss.schedule('recurring_invoices', '45 1 * * *', {});
+  await boss.schedule('webhook_delivery', '* * * * *', {});
 
   fastify.decorate('queue', boss);
 

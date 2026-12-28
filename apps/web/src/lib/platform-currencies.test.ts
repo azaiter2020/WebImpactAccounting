@@ -63,3 +63,12 @@ describe('platform currency catalogue', () => {
     expect(filterCatalogue(catalogue, 'euro', 'active').map((c) => c.code)).toEqual(['EUR']);
   });
 });
+
+describe('in Arabic', () => {
+  it('explains locks and form problems', () => {
+    const usd = catalogue[1]!;
+    expect(decimalsLocked(usd, 'ar')).toBe('تستخدم USD شركاتٌ عددها 5: تبقى خاناتها العشرية كما هي.');
+    expect(activeLocked(usd, 'ar')).toBe('USD العملة الأساسية لكيانات قانونية عددها 2: تبقى نشطة.');
+    expect(currencyFormProblem({ ...newCurrencyForm(), code: 'KE' }, catalogue, null, 'ar')).toBe('الرمز ثلاثة أحرف، مثل EUR.');
+  });
+});

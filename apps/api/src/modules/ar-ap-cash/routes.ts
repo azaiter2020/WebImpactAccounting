@@ -1,78 +1,112 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { Money, type MoneyInput } from '@impact-erp/domain';
-import { parseRequest } from '../../utils/request-validation.js';
+import { Money } from '@impact-erp/domain';
+import { orEmptyBody, parseRequest, isoDate } from '../../utils/request-validation.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { arApReadRoutes } from './read-routes.js';
+import { partyStatementRoutes } from './party-statement.js';
+import { partyAgeingRoutes } from './party-ageing.js';
+import { partySalesRoutes } from './party-sales.js';
+import { itemPriceRoutes } from './item-prices.js';
+import { chequeRoutes } from './cheques.js';
+import { chequeBounceRoutes } from './cheque-bounce.js';
+import { chequeDepositRoutes } from './cheque-deposit.js';
 import { partyRoutes } from './parties.js';
-import { invoiceFunctional, settle, type OpenInvoice } from './document-fx.js';
-import { Refusal, createPostedJournal, documentRate, realizedFxAccounts, type PostingLine } from './document-posting.js';
+import { partyContactRoutes } from './party-contacts.js';
+import { documentSeriesRoutes } from './document-series.js';
+import { cashTransferRoutes } from './cash-transfers.js';
+import { bankReconciliationRoutes } from './bank-reconciliation.js';
+import { creditNoteRoutes } from './credit-notes.js';
+import { applicationRoutes } from './applications.js';
+import { refundRoutes } from './refunds.js';
+import { expenseClaimRoutes } from './expense-claims.js';
+import { employeeAdvanceRoutes } from './employee-advances.js';
+import { employeeBalanceRoutes } from './employee-balances.js';
+import { recurringInvoiceRoutes } from './recurring-invoice-routes.js';
+import { paymentRunRoutes } from './payment-runs.js';
+import { paymentReminderRoutes } from './payment-reminders.js';
+import { invoiceEmailRoutes } from './invoice-emails.js';
+import { statementEmailRoutes } from './statement-emails.js';
+import { cashForecastRoutes } from './cash-forecast.js';
+import { creditLossRoutes } from './credit-loss.js';
+import { OVERRIDE_PERMISSION, creditExcess, creditLimitRoutes, customerCredit, overLimitRefusal } from './credit-limits.js';
+import { invoiceFunctional } from './document-fx.js';
+import { Refusal, createPostedJournal, documentRate, type PostingLine } from './document-posting.js';
+import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
+import { recordSettlement, settlementCashAccount, settlementParty } from './settlement.js';
+import { goodsReceiptRoutes, lockReceipts, matchedLinePosting, matchedReceipts } from './goods-receipt-matching.js';
+import {
+  ApInvoiceSchema, ArInvoiceSchema, EditApInvoiceSchema, EditArInvoiceSchema, RateFields, checkInvoiceDraft, createInvoiceDraft, duplicateReferenceRefusal, insertInvoiceLines,
+  invoiceTotals, receiptIds, taxAccountMissing, type InvoiceDraft,
+} from './invoice-drafts.js';
+import { lockSalesOrderLines } from './sales-order-invoicing.js';
+import { foreignRecordProblem } from '../../services/company-records.js';
+import { dropAttachments } from '../attachments/routes.js';
+import { DocumentRefused, InvoicePostedOut, InvoiceSavedOut, SettlementSavedOut } from './document-schemas.js';
+import { CashAccountRowOut, CashRefused } from './cash-schemas.js';
+import { ArApReconciliationOut } from './ledger-schemas.js';
+import { refusal } from '../../utils/refusal.js';
+import { businessToday } from '../../utils/business-day.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const amountSchema = z.number().positive();
+const dateSchema = isoDate;
+const amountSchema = decimal('positive');
 
 const CashAccountSchema = z.object({
-  code: z.string().min(1).max(50),
-  name: z.string().min(1).max(255),
+  code: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(255),
   accountType: z.enum(['CASH', 'BANK']),
   currency: z.string().length(3).toUpperCase(),
   glAccountId: z.string().uuid(),
-  bankName: z.string().max(255).optional(),
-  iban: z.string().max(100).optional(),
+  bankName: z.string().trim().max(255).optional(),
+  iban: z.string().trim().max(100).optional(),
 });
 
-/** A foreign-currency document's rate: typed, or a recorded rate (exchange_rate.id), or both if they agree. */
-const RateFields = {
-  exchangeRate: z.number().positive().optional(),
-  exchangeRateId: z.string().uuid().optional(),
-};
-
-const InvoiceLineSchema = z.object({
-  description: z.string().optional(),
-  quantity: z.number().positive().default(1),
-  unitPrice: z.number().min(0),
-  taxCodeId: z.string().uuid().optional(),
-  taxAmount: z.number().min(0).default(0),
-  accountId: z.string().uuid(),
+/** A cash account's name and bank details change, and it is retired or brought back. Its code, type, currency and ledger account stay. */
+const CashAccountChangeSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  bankName: z.string().trim().max(255).nullable().optional(),
+  iban: z.string().trim().max(100).nullable().optional(),
+  isActive: z.boolean().optional(),
 });
 
-const ArInvoiceSchema = z.object({
-  customerId: z.string().uuid(),
-  invoiceNumber: z.string().min(1).max(100),
-  invoiceDate: dateSchema,
-  dueDate: dateSchema,
-  currency: z.string().length(3).toUpperCase(),
-  ...RateFields,
-  lines: z.array(InvoiceLineSchema).min(1),
-  arAccountId: z.string().uuid(),
-  taxAccountId: z.string().uuid().optional(),
-  idempotencyKey: z.string().min(1).max(255),
-});
+/**
+ * Why the ledger account cannot hold a cash account's money, or null: the
+ * company's own (checked before), an active asset account, and, when it is
+ * limited to one currency, the cash account's.
+ */
+async function cashLedgerProblem(db: { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> }, accountId: string, currency: string) {
+  const account = (await db.query('SELECT code, account_type, is_active, currency_restriction FROM account WHERE id = $1', [accountId])).rows[0] as
+    { code: string; account_type: string; is_active: boolean; currency_restriction: string | null } | undefined;
+  if (!account) return null;
+  if (account.account_type !== 'ASSET') {
+    return refusal('cash_account_ledger_type', `Account ${account.code} is not an asset account: cash and bank balances are assets`, { account: account.code });
+  }
+  if (!account.is_active) return refusal('cash_account_ledger_inactive', `Account ${account.code} is inactive`, { account: account.code });
+  const restricted = account.currency_restriction ? String(account.currency_restriction).trim() : '';
+  if (restricted && restricted !== currency) {
+    return refusal('cash_account_ledger_currency', `Account ${account.code} is kept in ${restricted} only, not ${currency}`,
+      { account: account.code, accountCurrency: restricted, currency });
+  }
+  return null;
+}
 
-const ApInvoiceSchema = z.object({
-  supplierId: z.string().uuid(),
-  invoiceNumber: z.string().min(1).max(100),
-  supplierReference: z.string().max(255).optional(),
-  invoiceDate: dateSchema,
-  dueDate: dateSchema,
-  currency: z.string().length(3).toUpperCase(),
-  ...RateFields,
-  lines: z.array(InvoiceLineSchema).min(1),
-  apAccountId: z.string().uuid(),
-  taxAccountId: z.string().uuid().optional(),
-  idempotencyKey: z.string().min(1).max(255),
-});
-
-/** Editing a draft: the whole invoice again, as on create (no idempotency key). */
-const EditArInvoiceSchema = ArInvoiceSchema.omit({ idempotencyKey: true });
-const EditApInvoiceSchema = ApInvoiceSchema.omit({ idempotencyKey: true });
 const InvoiceParams = z.object({ entityId: z.string().uuid(), id: z.string().uuid() });
+
+/** A receipt or payment by cheque: its number, bank and the date it is drawn for (a post-dated cheque's later date). */
+const ChequeSchema = z.object({
+  number: z.string().trim().min(1).max(50),
+  bank: z.string().trim().max(100).optional(),
+  dueDate: dateSchema.optional(),
+});
 
 const ReceiptSchema = z.object({
   customerId: z.string().uuid(),
-  receiptNumber: z.string().min(1).max(100),
+  /** Empty: the next number of the receipt series (an error without one). */
+  receiptNumber: z.string().trim().max(100).default(''),
   receiptDate: dateSchema,
   currency: z.string().length(3).toUpperCase(),
   ...RateFields,
@@ -80,16 +114,18 @@ const ReceiptSchema = z.object({
   paymentMethod: z.string().min(1).max(50),
   cashAccountId: z.string().uuid(),
   reference: z.string().max(255).optional(),
+  cheque: ChequeSchema.optional(),
   allocations: z.array(z.object({
     invoiceId: z.string().uuid(),
-    amount: z.number().positive(),
+    amount: decimal('positive'),
   })).default([]),
   idempotencyKey: z.string().min(1).max(255),
 });
 
 const PaymentSchema = z.object({
   supplierId: z.string().uuid(),
-  paymentNumber: z.string().min(1).max(100),
+  /** Empty: the next number of the payment series (an error without one). */
+  paymentNumber: z.string().trim().max(100).default(''),
   paymentDate: dateSchema,
   currency: z.string().length(3).toUpperCase(),
   ...RateFields,
@@ -97,42 +133,31 @@ const PaymentSchema = z.object({
   paymentMethod: z.string().min(1).max(50),
   cashAccountId: z.string().uuid(),
   reference: z.string().max(255).optional(),
+  cheque: ChequeSchema.optional(),
   allocations: z.array(z.object({
     invoiceId: z.string().uuid(),
-    amount: z.number().positive(),
+    amount: decimal('positive'),
   })).default([]),
   idempotencyKey: z.string().min(1).max(255),
 });
 
-/**
- * Invoice totals in exact decimal arithmetic. Each line's net amount
- * (quantity x unit price) and tax are rounded to storage precision first, so
- * the header totals equal the sum of the stored line totals to the last digit.
- */
-export function invoiceTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; taxAmount: MoneyInput }>) {
-  const lineAmounts = lines.map((line) => {
-    const net = Money.round(Money.mul(line.quantity, line.unitPrice));
-    const tax = Money.round(line.taxAmount);
-    return { net, tax, total: Money.add(net, tax) };
-  });
-  const subtotal = Money.sum(lineAmounts.map((l) => l.net));
-  const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
-  return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
-}
 
 /**
  * Replies 400 and returns true when one of the currencies is not one the company
  * uses (masterdata/currencies-in-use.ts). Documents, parties and cash accounts
  * are created only in the company's currencies; what was recorded stays.
  */
-async function refuseCurrencyNotInUse(fastify: FastifyInstance, request: any, reply: any, codes: Array<string | undefined>): Promise<boolean> {
+/** The route's path ids (each route checks them, with requireEntityContext or a params schema). */
+const paramsOf = (request: FastifyRequest) => request.params as { entityId: string; id: string };
+
+async function refuseCurrencyNotInUse(fastify: FastifyInstance, request: FastifyRequest, reply: FastifyReply, codes: Array<string | undefined>): Promise<boolean> {
   const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, codes.filter((c): c is string => Boolean(c)));
   if (notInUse.length === 0) return false;
-  reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+  reply.code(400).send(refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
   return true;
 }
 
-export async function arApCashRoutes(fastify: any) {
+export async function arApCashRoutes(fastify: FastifyInstance) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -141,13 +166,47 @@ export async function arApCashRoutes(fastify: any) {
   await arApReadRoutes(fastify);
 
   await partyRoutes(fastify);
+  await partyContactRoutes(fastify);
+  await documentSeriesRoutes(fastify);
+  await goodsReceiptRoutes(fastify);
+  await partyStatementRoutes(fastify);
+  await partyAgeingRoutes(fastify);
+  await partySalesRoutes(fastify);
+  await itemPriceRoutes(fastify);
+  await chequeRoutes(fastify);
+  await chequeBounceRoutes(fastify);
+  await chequeDepositRoutes(fastify);
+  await cashTransferRoutes(fastify);
+  await bankReconciliationRoutes(fastify);
+  await creditNoteRoutes(fastify);
+  await applicationRoutes(fastify);
+  await refundRoutes(fastify);
+  await expenseClaimRoutes(fastify);
+  await employeeAdvanceRoutes(fastify);
+  await employeeBalanceRoutes(fastify);
+  await recurringInvoiceRoutes(fastify);
+  await paymentRunRoutes(fastify);
+  await paymentReminderRoutes(fastify);
+  await invoiceEmailRoutes(fastify);
+  await statementEmailRoutes(fastify);
+  await cashForecastRoutes(fastify);
+  await creditLossRoutes(fastify);
+  await creditLimitRoutes(fastify);
 
   fastify.post(
     '/entities/:entityId/cash-accounts',
-    { preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
+    { schema: { body: CashAccountSchema, response: { 201: CashAccountRowOut, ...CashRefused } }, preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
     async (request, reply) => {
-      const body = parseRequest(CashAccountSchema, request.body);
+      const body = (request.body as z.output<typeof CashAccountSchema>);
       if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
+      const foreign = await foreignRecordProblem(fastify.pg, paramsOf(request).entityId, [['account', body.glAccountId]]);
+      if (foreign) return reply.code(400).send(foreign);
+      const ledger = await cashLedgerProblem(fastify.pg, body.glAccountId, body.currency);
+      if (ledger) return reply.code(400).send(ledger);
+      const taken = () => reply.code(409).send(refusal('cash_account_code_taken', `A cash account with code ${body.code} already exists`, { code: body.code }));
+      if ((await fastify.pg.query('SELECT 1 FROM cash_account WHERE legal_entity_id = $1 AND code = $2', [paramsOf(request).entityId, body.code])).rows.length > 0) {
+        return taken();
+      }
       const result = await fastify.pg.query(
         `INSERT INTO cash_account (
           tenant_id, legal_entity_id, code, name, account_type, currency,
@@ -155,25 +214,55 @@ export async function arApCashRoutes(fastify: any) {
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)
         RETURNING id, code, name, account_type, currency, is_active, created_at`,
         [
-          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
+          request.tenantContext!.tenantId, paramsOf(request).entityId, body.code, body.name,
           body.accountType, body.currency, body.glAccountId, body.bankName || null, body.iban || null,
         ]
-      );
+      ).catch((error: { code?: string; constraint?: string }) => {
+        // Two requests with the same code at once: the second meets the constraint.
+        if (error.code === '23505' && error.constraint === 'cash_account_legal_entity_id_code_key') return null;
+        throw error;
+      });
+      if (!result) return taken();
       reply.code(201).send(result.rows[0]);
     }
   );
 
+  // Rename a cash account, change its bank details, or retire it (no new receipts or payments) or bring it back.
+  fastify.patch(
+    '/entities/:entityId/cash-accounts/:cashAccountId',
+    { schema: { body: CashAccountChangeSchema, response: { 200: CashAccountRowOut, ...CashRefused } }, preHandler: [requireEntityContext, requirePermission('cash.account.manage')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, cashAccountId } = parseRequest(z.object({ entityId: z.string().uuid(), cashAccountId: z.string().uuid() }), request.params, 'params');
+      const body = (request.body as z.output<typeof CashAccountChangeSchema>);
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      const set = (column: string, value: unknown) => { values.push(value); sets.push(`${column} = $${values.length}`); };
+      if (body.name !== undefined) set('name', body.name);
+      if (body.bankName !== undefined) set('bank_name', body.bankName || null);
+      if (body.iban !== undefined) set('iban', body.iban || null);
+      if (body.isActive !== undefined) set('is_active', body.isActive);
+      values.push(cashAccountId, entityId);
+      const updated = await fastify.pg.query(
+        `UPDATE cash_account SET ${[...sets, 'updated_at = now()'].join(', ')} WHERE id = $${values.length - 1} AND legal_entity_id = $${values.length}
+         RETURNING id, code, name, account_type, currency, gl_account_id, bank_name, iban, is_active`, values
+      );
+      if (updated.rows.length === 0) return reply.code(404).send(refusal('cash_account_not_found', 'Cash account not found'));
+      return updated.rows[0];
+    }
+  );
+
   /** Runs `work`; a Refusal it throws (rolling back its transaction) becomes the reply. */
-  async function refusing(reply: any, work: () => Promise<unknown>) {
+  async function refusing(reply: FastifyReply, work: () => Promise<unknown>) {
     try {
       return await work();
     } catch (error) {
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
       // A number the entity already used (the database's unique keys decide).
-      const constraint = String((error as any)?.constraint ?? '');
-      if ((error as any)?.code === '23505' && /(invoice|receipt|payment)_number/.test(constraint)) {
+      const failure = error as { code?: string; constraint?: string } | null;
+      const constraint = String(failure?.constraint ?? '');
+      if (failure?.code === '23505' && /(invoice|receipt|payment)_number/.test(constraint)) {
         const what = constraint.includes('invoice') ? 'invoice' : constraint.includes('receipt') ? 'receipt' : 'payment';
-        return reply.code(409).send({ error: `That ${what} number is already used` });
+        return reply.code(409).send(refusal(`${what}_number_used`, `That ${what} number is already used`));
       }
       throw error;
     }
@@ -185,106 +274,30 @@ export async function arApCashRoutes(fastify: any) {
   // latest, when posted (the approver confirms it). Each line is valued at that
   // rate; the receivable/payable line takes their sum.
 
-  const PostInvoiceSchema = z.object(RateFields).default({});
-
-  /** Replies and returns true when the invoice's customer/supplier is missing or inactive. */
-  async function refuseInvoiceParty(kind: 'ar' | 'ap', request: any, reply: any, partyId: string): Promise<boolean> {
-    const party = (await fastify.pg.query(
-      `SELECT name, is_active FROM ${kind === 'ar' ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`,
-      [partyId, request.params.entityId]
-    )).rows[0];
-    if (!party) {
-      reply.code(404).send({ error: kind === 'ar' ? 'Customer not found' : 'Supplier not found' });
-      return true;
-    }
-    if (!party.is_active) {
-      reply.code(400).send({ error: `${party.name} is inactive` });
-      return true;
-    }
-    return false;
-  }
-
-  async function insertInvoiceLines(
-    client: any, kind: 'ar' | 'ap', invoiceId: string,
-    lines: Array<z.infer<typeof InvoiceLineSchema>>, lineAmounts: ReturnType<typeof invoiceTotals>['lineAmounts'],
-  ) {
-    const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
-    for (let index = 0; index < lines.length; index++) {
-      const line = lines[index]!;
-      await client.query(
-        `INSERT INTO ${table}_line (
-          invoice_id, line_number, description, quantity, unit_price,
-          tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id' : 'expense_account_id'}
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [
-          invoiceId, index + 1, line.description || null, line.quantity,
-          line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
-          Money.toString(lineAmounts[index]!.total), line.accountId,
-        ]
-      );
-    }
-  }
+  /** overrideCreditLimit: post a customer invoice over the customer's credit limit (needs ar.credit.override). */
+  const PostInvoiceSchema = z.object({ ...RateFields, overrideCreditLimit: z.boolean().optional() }).default({});
 
   /** Locks a draft invoice for a change, or refuses: not found (404), or no longer a draft (409). */
-  async function lockDraftInvoice(client: any, kind: 'ar' | 'ap', request: any) {
+  async function lockDraftInvoice(client: PoolClient, kind: 'ar' | 'ap', request: FastifyRequest) {
     const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
     const current = (await client.query(
       `SELECT id, invoice_number, status, journal_id FROM ${table} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`,
-      [request.params.id, request.params.entityId]
+      [paramsOf(request).id, paramsOf(request).entityId]
     )).rows[0];
-    if (!current) throw new Refusal(404, { error: 'Invoice not found' });
+    if (!current) throw new Refusal(404, refusal('invoice_not_found', 'Invoice not found'));
     if (current.status !== 'DRAFT' || current.journal_id) {
-      throw new Refusal(409, { error: `Invoice ${current.invoice_number} is ${String(current.status).toLowerCase()}: only a draft can be changed or deleted` });
+      throw new Refusal(409, refusal('invoice_not_draft', `Invoice ${current.invoice_number} is ${String(current.status).toLowerCase()}: only a draft can be changed or deleted`,
+        { invoice: current.invoice_number, documentStatus: String(current.status) }));
     }
     return current;
   }
 
-  async function createInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
-    const body = parseRequest(kind === 'ar' ? ArInvoiceSchema : ApInvoiceSchema, request.body) as z.infer<typeof ArInvoiceSchema> & z.infer<typeof ApInvoiceSchema>;
-    if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
-    if (await refuseInvoiceParty(kind, request, reply, kind === 'ar' ? body.customerId : body.supplierId)) return;
+  async function createInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
+    // Checked against Ar/ApInvoiceSchema by the route.
+    const body = request.body as InvoiceDraft & { idempotencyKey: string };
     return refusing(reply, async () => {
-      const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
-      const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
-      const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
-      const invoice = await fastify.pg.transaction(async (client: any) => {
-        const existing = await client.query(
-          `SELECT id, invoice_number, status, exchange_rate::text AS exchange_rate FROM ${table} WHERE legal_entity_id = $1 AND idempotency_key = $2`,
-          [request.params.entityId, body.idempotencyKey]
-        );
-        if (existing.rows.length > 0) return existing.rows[0];
-        const header = kind === 'ar'
-          ? await client.query(
-            `INSERT INTO ar_invoice (
-              tenant_id, legal_entity_id, customer_id, invoice_number, invoice_date, due_date,
-              currency, subtotal, tax_amount, total_amount, status, tax_account_id, idempotency_key, created_by,
-              exchange_rate, exchange_rate_id
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'DRAFT',$11,$12,$13,$14,$15)
-            RETURNING id, invoice_number, status, exchange_rate::text AS exchange_rate`,
-            [
-              request.tenantContext!.tenantId, request.params.entityId, body.customerId,
-              body.invoiceNumber, body.invoiceDate, body.dueDate, body.currency,
-              Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total), body.taxAccountId || null,
-              body.idempotencyKey, request.tenantContext!.userId, rate.rate, rate.rateId,
-            ]
-          )
-          : await client.query(
-            `INSERT INTO ap_invoice (
-              tenant_id, legal_entity_id, supplier_id, invoice_number, supplier_reference,
-              invoice_date, due_date, currency, subtotal, tax_amount, total_amount,
-              status, tax_account_id, idempotency_key, created_by, exchange_rate, exchange_rate_id
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'DRAFT',$12,$13,$14,$15,$16)
-            RETURNING id, invoice_number, status, exchange_rate::text AS exchange_rate`,
-            [
-              request.tenantContext!.tenantId, request.params.entityId, body.supplierId,
-              body.invoiceNumber, body.supplierReference || null, body.invoiceDate, body.dueDate,
-              body.currency, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total),
-              body.taxAccountId || null, body.idempotencyKey, request.tenantContext!.userId, rate.rate, rate.rateId,
-            ]
-          );
-        await insertInvoiceLines(client, kind, header.rows[0].id, body.lines, lineAmounts);
-        return header.rows[0];
-      });
+      const invoice = await createInvoiceDraft(fastify, kind,
+        { tenantId: request.tenantContext!.tenantId, entityId: paramsOf(request).entityId, userId: request.tenantContext!.userId }, body);
       reply.code(201).send({ id: invoice.id, invoice_number: invoice.invoice_number, status: invoice.status, exchangeRate: invoice.exchange_rate });
     });
   }
@@ -293,99 +306,110 @@ export async function arApCashRoutes(fastify: any) {
    * Replaces a draft invoice: header and lines, as on create. The editor is
    * recorded (last_edited_by) and can't post it afterwards.
    */
-  async function editInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
+  async function editInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     parseRequest(InvoiceParams, request.params);
-    const body = parseRequest(kind === 'ar' ? EditArInvoiceSchema : EditApInvoiceSchema, request.body) as
-      z.infer<typeof EditArInvoiceSchema> & z.infer<typeof EditApInvoiceSchema>;
-    if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
-    if (await refuseInvoiceParty(kind, request, reply, kind === 'ar' ? body.customerId : body.supplierId)) return;
+    // Checked against EditAr/EditApInvoiceSchema by the route.
+    const body = request.body as InvoiceDraft;
     return refusing(reply, async () => {
-      const rate = await documentRate(fastify, request.params.entityId, body.currency, body.invoiceDate, body, false);
+      await checkInvoiceDraft(fastify, kind, request.tenantContext!.tenantId, paramsOf(request).entityId, body, paramsOf(request).id);
+      const rate = await documentRate(fastify, paramsOf(request).entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
-      await fastify.pg.transaction(async (client: any) => {
+      const invoiceNumber = await fastify.pg.transaction(async (client: PoolClient) => {
         await lockDraftInvoice(client, kind, request);
-        await client.query(
-          `UPDATE ${table} SET ${kind === 'ar' ? 'customer_id' : 'supplier_id'} = $2, invoice_number = $3, invoice_date = $4, due_date = $5,
+        await lockReceipts(client, paramsOf(request).entityId, paramsOf(request).id, receiptIds(body.lines));
+        if (kind === 'ar') await lockSalesOrderLines(client, paramsOf(request).entityId, paramsOf(request).id, body.customerId, body.currency, body.lines);
+        // The number emptied: it keeps the one it has.
+        const saved = await client.query(
+          `UPDATE ${table} SET ${kind === 'ar' ? 'customer_id' : 'supplier_id'} = $2, invoice_number = COALESCE(NULLIF(btrim($3::text), ''), invoice_number), invoice_date = $4, due_date = $5,
              currency = $6, subtotal = $7, tax_amount = $8, total_amount = $9, tax_account_id = $10,
              exchange_rate = $11, exchange_rate_id = $12, last_edited_by = $13, last_edited_at = NOW(), updated_at = NOW()
              ${kind === 'ap' ? ', supplier_reference = $14' : ''}
-           WHERE id = $1`,
+           WHERE id = $1 RETURNING invoice_number`,
           [
-            request.params.id, kind === 'ar' ? body.customerId : body.supplierId, body.invoiceNumber, body.invoiceDate, body.dueDate,
+            paramsOf(request).id, kind === 'ar' ? body.customerId : body.supplierId, body.invoiceNumber, body.invoiceDate, body.dueDate,
             body.currency, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total), body.taxAccountId || null,
             rate.rate, rate.rateId, request.tenantContext!.userId,
             ...(kind === 'ap' ? [body.supplierReference || null] : []),
           ]
-        );
-        await client.query(`DELETE FROM ${table}_line WHERE invoice_id = $1`, [request.params.id]);
-        await insertInvoiceLines(client, kind, request.params.id, body.lines, lineAmounts);
+        ).catch((error: unknown) => { throw (kind === 'ap' ? duplicateReferenceRefusal(error, body.supplierReference) : null) ?? error; });
+        await client.query(`DELETE FROM ${table}_line WHERE invoice_id = $1`, [paramsOf(request).id]);
+        await insertInvoiceLines(client, kind, paramsOf(request).id, body.lines, lineAmounts);
+        return saved.rows[0].invoice_number as string;
       });
-      reply.send({ id: request.params.id, invoice_number: body.invoiceNumber, status: 'DRAFT', exchangeRate: rate.rate });
+      reply.send({ id: paramsOf(request).id, invoice_number: invoiceNumber, status: 'DRAFT', exchangeRate: rate.rate });
     });
   }
 
   /** Deletes a draft invoice and its lines (the audit log keeps them). */
-  async function deleteInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
+  async function deleteInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     parseRequest(InvoiceParams, request.params);
     return refusing(reply, async () => {
-      await fastify.pg.transaction(async (client: any) => {
+      const removeFiles = await fastify.pg.transaction(async (client: PoolClient) => {
         await lockDraftInvoice(client, kind, request);
-        await client.query(`DELETE FROM ${kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} WHERE id = $1`, [request.params.id]);
+        await client.query(`DELETE FROM ${kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} WHERE id = $1`, [paramsOf(request).id]);
+        // Its attached files go with it.
+        return dropAttachments(client, kind === 'ar' ? 'ar_invoice' : 'ap_invoice', paramsOf(request).id);
       });
+      await removeFiles();
       reply.code(204).send();
     });
   }
 
-  async function postInvoice(kind: 'ar' | 'ap', request: any, reply: any) {
+  async function postInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
-    const given = parseRequest(PostInvoiceSchema, request.body ?? {});
+    // Checked against PostInvoiceSchema by the route (a missing body is {}).
+    const given = request.body as z.output<typeof PostInvoiceSchema>;
     const invoiceResult = await fastify.pg.query(
       kind === 'ar'
         ? `SELECT i.*, i.exchange_rate::text AS rate_text, i.updated_at::text AS version, c.account_id AS party_account_id
            FROM ar_invoice i JOIN customer c ON c.id = i.customer_id WHERE i.id = $1 AND i.legal_entity_id = $2`
         : `SELECT i.*, i.exchange_rate::text AS rate_text, i.updated_at::text AS version, s.account_id AS party_account_id
            FROM ap_invoice i JOIN supplier s ON s.id = i.supplier_id WHERE i.id = $1 AND i.legal_entity_id = $2`,
-      [request.params.id, request.params.entityId]
+      [paramsOf(request).id, paramsOf(request).entityId]
     );
-    if (invoiceResult.rows.length === 0) return reply.code(404).send({ error: 'Invoice not found' });
+    if (invoiceResult.rows.length === 0) return reply.code(404).send(refusal('invoice_not_found', 'Invoice not found'));
     const invoice = invoiceResult.rows[0];
     if (invoice.status === 'POSTED' || invoice.status === 'PAID') {
       return reply.send({ id: invoice.id, status: invoice.status, journalId: invoice.journal_id, exchangeRate: invoice.rate_text });
     }
     // Segregation of duties (also enforced by a trigger, migration 20261207130000).
-    if (invoice.created_by === request.user.userId) {
-      return reply.code(403).send({ error: 'Segregation of duties: you cannot approve an invoice you created' });
+    if (invoice.created_by === request.user!.userId) {
+      return reply.code(403).send(refusal('sod_own_invoice', 'Segregation of duties: you cannot approve an invoice you created'));
     }
-    if (invoice.last_edited_by === request.user.userId) {
-      return reply.code(403).send({ error: 'Segregation of duties: you cannot approve an invoice you last edited' });
+    if (invoice.last_edited_by === request.user!.userId || invoice.edited_by_all.includes(request.user!.userId)) {
+      return reply.code(403).send(refusal('sod_edited_invoice', 'Segregation of duties: you cannot approve an invoice you edited'));
     }
+
+    // A draft saved before this was asked for on saving.
+    const taxAccount = taxAccountMissing(invoice.tax_amount, invoice.tax_account_id);
+    if (taxAccount) return reply.code(400).send(taxAccount);
 
     return refusing(reply, async () => {
       // The rate stated on the invoice, or given now by the approver; both must agree.
       const stated = invoice.rate_text !== null;
       const givenNow = given.exchangeRate !== undefined || given.exchangeRateId !== undefined;
       const rate = await documentRate(
-        fastify, request.params.entityId, invoice.currency.trim(), invoice.invoice_date,
+        fastify, paramsOf(request).entityId, invoice.currency.trim(), invoice.invoice_date,
         stated && !givenNow ? { exchangeRate: invoice.rate_text, exchangeRateId: invoice.exchange_rate_id } : given, true
       );
       if (stated && givenNow && rate.rate !== invoice.rate_text) {
-        throw new Refusal(400, { error: `This invoice's exchange rate is ${invoice.rate_text}, not ${rate.rate}` });
+        throw new Refusal(400, refusal('invoice_rate_differs', `This invoice's exchange rate is ${invoice.rate_text}, not ${rate.rate}`, { rate: invoice.rate_text ?? '', given: rate.rate ?? '' }));
       }
       const docRate = rate.rate!;
       const rateId = stated && !givenNow ? invoice.exchange_rate_id : rate.rateId ?? invoice.exchange_rate_id;
 
       const accountColumn = kind === 'ar' ? 'revenue_account_id' : 'expense_account_id';
       const lines = (await fastify.pg.query(
-        `SELECT ${accountColumn} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount FROM ${table}_line WHERE invoice_id = $1 ORDER BY line_number`,
+        `SELECT line_number, ${accountColumn} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount, project_id FROM ${table}_line WHERE invoice_id = $1 ORDER BY line_number`,
         [invoice.id]
       )).rows;
       // The income/expense side: each line's net amount, then the tax.
-      const amounts: Array<{ accountId: string; txn: string }> = lines.map((l: any) => ({
-        accountId: l.account_id, txn: Money.toString(Money.sub(l.line_total, l.tax_amount)),
+      const amounts: Array<{ accountId: string; txn: string; projectId?: string }> = (lines as Array<{ account_id: string; line_total: string; tax_amount: string; project_id: string | null }>).map((l) => ({
+        accountId: l.account_id, txn: Money.toString(Money.sub(l.line_total, l.tax_amount)), ...(l.project_id ? { projectId: l.project_id } : {}),
       }));
-      if (Money.isPositive(invoice.tax_amount) && (invoice.tax_account_id || lines.length > 0)) {
-        amounts.push({ accountId: invoice.tax_account_id || lines[0].account_id, txn: Money.toString(invoice.tax_amount) });
+      if (Money.isPositive(invoice.tax_amount)) {
+        amounts.push({ accountId: invoice.tax_account_id, txn: Money.toString(invoice.tax_amount) });
       }
       const valued = invoiceFunctional(amounts, docRate);
       const party = kind === 'ar' ? { customerId: invoice.customer_id } : { supplierId: invoice.supplier_id };
@@ -393,15 +417,51 @@ export async function arApCashRoutes(fastify: any) {
         accountId: invoice.party_account_id, side: kind === 'ar' ? 'debit' : 'credit',
         txn: invoice.total_amount, func: valued.total, ...party,
       };
-      const others: PostingLine[] = amounts.map((a, index) => ({
+      let others: PostingLine[] = amounts.map((a, index) => ({
         accountId: a.accountId, side: kind === 'ar' ? 'credit' : 'debit', txn: a.txn, func: valued.lines[index]!, ...party,
+        ...(a.projectId ? { projectId: a.projectId } : {}),
       }));
+      if (kind === 'ap') {
+        // A line matched to a goods receipt clears GRNI at the value received; the rest is price variance.
+        const matched = await matchedReceipts(fastify.pg, paramsOf(request).entityId, invoice.id);
+        if (matched.byLine.size > 0) {
+          others = others.flatMap((line, index) => {
+            const received = index < lines.length ? matched.byLine.get(lines[index].line_number) : undefined;
+            if (received === undefined) return [line];
+            return matchedLinePosting({
+              txn: String(line.txn), func: line.func, receiptValue: received, grniAccountId: line.accountId,
+              varianceAccountId: matched.varianceAccountId, supplierId: invoice.supplier_id,
+            }).map((m) => (line.projectId ? { ...m, projectId: line.projectId } : m));
+          });
+        }
+      }
 
       // One transaction (the request's queries share a connection), so a
       // rejected status change can't leave a posted journal behind.
       const journal = await fastify.pg.transaction(async () => {
+        // A customer on sales hold, then the credit limit: checked with the customer locked, so two invoices posted at once can't both pass.
+        let creditOverride: Record<string, unknown> | null = null;
+        if (kind === 'ar') {
+          const held = (await fastify.pg.query('SELECT name, sales_hold_reason FROM customer WHERE id = $1 AND sales_hold FOR UPDATE', [invoice.customer_id])).rows[0];
+          if (held) {
+            throw new Refusal(409, refusal('customer_sales_hold', `${held.name} is on sales hold: ${held.sales_hold_reason}`, { name: held.name, reason: held.sales_hold_reason }));
+          }
+          const credit = await customerCredit(fastify.pg, paramsOf(request).entityId, invoice.customer_id, { lock: true });
+          const excess = credit ? creditExcess(credit, valued.total) : null;
+          if (credit && excess?.over) {
+            const over = { after: excess.after, over: excess.over };
+            if (!given.overrideCreditLimit) throw new Refusal(422, overLimitRefusal(credit.name, credit, Money.toString(valued.total), over));
+            if (!request.user!.permissions.includes(OVERRIDE_PERMISSION)) {
+              throw new Refusal(403, refusal('credit_override_not_allowed', 'You may not post an invoice over a customer\'s credit limit'));
+            }
+            creditOverride = {
+              by: request.user!.userId, at: new Date().toISOString(), currency: credit.currency, limit: credit.limit, owed: credit.owed,
+              invoice: Money.toString(valued.total), ...over,
+            };
+          }
+        }
         const created = await createPostedJournal(fastify, request, {
-          entityId: request.params.entityId,
+          entityId: paramsOf(request).entityId,
           accountingDate: invoice.invoice_date,
           transactionCurrency: invoice.currency.trim(),
           exchangeRate: docRate,
@@ -413,11 +473,13 @@ export async function arApCashRoutes(fastify: any) {
         });
         const updated = await fastify.pg.query(
           `UPDATE ${table} SET status = 'POSTED', journal_id = $1, exchange_rate = $3, exchange_rate_id = $4, total_func = $5, updated_at = NOW()
+             ${kind === 'ar' ? ', credit_override = $7' : ''}
            WHERE id = $2 AND status = 'DRAFT' AND updated_at::text = $6`,
-          [created.id, invoice.id, docRate, rateId, valued.total, invoice.version]
+          [created.id, invoice.id, docRate, rateId, valued.total, invoice.version,
+            ...(kind === 'ar' ? [creditOverride ? JSON.stringify(creditOverride) : null] : [])]
         );
         // Edited or posted by someone else since it was read: the journal rolls back.
-        if (updated.rowCount !== 1) throw new Refusal(409, { error: `Invoice ${invoice.invoice_number} changed while it was being posted: reload it and try again` });
+        if (updated.rowCount !== 1) throw new Refusal(409, refusal('invoice_changed', `Invoice ${invoice.invoice_number} changed while it was being posted: reload it and try again`, { invoice: invoice.invoice_number }));
         return created;
       });
       reply.send({ id: invoice.id, status: 'POSTED', journalId: journal.id, exchangeRate: docRate });
@@ -426,13 +488,13 @@ export async function arApCashRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/ar-invoices',
-    { preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
+    { schema: { body: ArInvoiceSchema, response: { 201: InvoiceSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => createInvoice('ar', request, reply)
   );
 
   fastify.put(
     '/entities/:entityId/ar-invoices/:id',
-    { preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
+    { schema: { body: EditArInvoiceSchema, response: { 200: InvoiceSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.invoice.create')] },
     async (request, reply) => editInvoice('ar', request, reply)
   );
 
@@ -444,19 +506,19 @@ export async function arApCashRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/ar-invoices/:id/post',
-    { preHandler: [requireEntityContext, requirePermission('ar.invoice.approve')] },
+    { schema: { body: orEmptyBody(PostInvoiceSchema), response: { 200: InvoicePostedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.invoice.approve')] },
     async (request, reply) => postInvoice('ar', request, reply)
   );
 
   fastify.post(
     '/entities/:entityId/ap-invoices',
-    { preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
+    { schema: { body: ApInvoiceSchema, response: { 201: InvoiceSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => createInvoice('ap', request, reply)
   );
 
   fastify.put(
     '/entities/:entityId/ap-invoices/:id',
-    { preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
+    { schema: { body: EditApInvoiceSchema, response: { 200: InvoiceSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ap.invoice.create')] },
     async (request, reply) => editInvoice('ap', request, reply)
   );
 
@@ -468,7 +530,7 @@ export async function arApCashRoutes(fastify: any) {
 
   fastify.post(
     '/entities/:entityId/ap-invoices/:id/post',
-    { preHandler: [requireEntityContext, requirePermission('ap.invoice.approve')] },
+    { schema: { body: orEmptyBody(PostInvoiceSchema), response: { 200: InvoicePostedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ap.invoice.approve')] },
     async (request, reply) => postInvoice('ap', request, reply)
   );
 
@@ -479,192 +541,54 @@ export async function arApCashRoutes(fastify: any) {
   // is relieved at that invoice's rate; the difference from the document's rate
   // is a realized FX gain or loss (document-fx.ts settle).
 
-  async function settleDocument(kind: 'receipt' | 'payment', request: any, reply: any) {
+  async function settleDocument(kind: 'receipt' | 'payment', request: FastifyRequest, reply: FastifyReply) {
     const ar = kind === 'receipt';
-    const body = parseRequest(ar ? ReceiptSchema : PaymentSchema, request.body) as any;
+    // Checked against ReceiptSchema / PaymentSchema by the route.
+    const body = request.body as z.infer<typeof ReceiptSchema> & z.infer<typeof PaymentSchema>;
     if (await refuseCurrencyNotInUse(fastify, request, reply, [body.currency])) return;
-    const number: string = ar ? body.receiptNumber : body.paymentNumber;
-    const date: string = ar ? body.receiptDate : body.paymentDate;
-    const partyId: string = ar ? body.customerId : body.supplierId;
-    const allocations: Array<{ invoiceId: string; amount: number }> = body.allocations || [];
-    const allocationTotal = Money.sum(allocations.map((allocation) => Money.round(allocation.amount)));
-    const amount = Money.round(body.amount);
-    if (Money.gt(allocationTotal, amount)) {
-      return reply.code(400).send({ error: `Allocation total exceeds ${kind} amount` });
+    if (body.cheque && body.paymentMethod !== 'CHEQUE') {
+      return reply.code(400).send(refusal('cheque_needs_method', 'Cheque details go only with the cheque payment method', { method: body.paymentMethod }));
     }
-    if (new Set(allocations.map((a) => a.invoiceId)).size !== allocations.length) {
-      return reply.code(400).send({ error: 'An invoice is allocated more than once' });
-    }
-
-    const party = await fastify.pg.query(
-      `SELECT id, name, account_id, is_active FROM ${ar ? 'customer' : 'supplier'} WHERE id = $1 AND legal_entity_id = $2`,
-      [partyId, request.params.entityId]
-    );
-    if (party.rows.length === 0) return reply.code(404).send({ error: ar ? 'Customer not found' : 'Supplier not found' });
-    if (!party.rows[0].is_active) return reply.code(400).send({ error: `${party.rows[0].name} is inactive` });
-    if (!party.rows[0].account_id) return reply.code(400).send({ error: ar ? 'Customer has no receivable account' : 'Supplier has no payable account' });
-    const partyAccount: string = party.rows[0].account_id;
-
-    const cashAccount = await fastify.pg.query(
-      'SELECT code, gl_account_id, currency FROM cash_account WHERE id = $1 AND legal_entity_id = $2',
-      [body.cashAccountId, request.params.entityId]
-    );
-    if (cashAccount.rows.length === 0) return reply.code(404).send({ error: 'Cash account not found' });
-    const cashCurrency = String(cashAccount.rows[0].currency).trim();
-    if (cashCurrency !== body.currency) {
-      return reply.code(400).send({ error: `Cash account ${cashAccount.rows[0].code} is in ${cashCurrency}, not ${body.currency}` });
-    }
-
-    const table = ar ? 'ar_receipt' : 'ap_payment';
-    const invoiceTable = ar ? 'ar_invoice' : 'ap_invoice';
-    const allocationTable = ar ? 'ar_receipt_allocation' : 'ap_payment_allocation';
-    const documentColumn = ar ? 'receipt_id' : 'payment_id';
-    const partyColumn = ar ? 'customer_id' : 'supplier_id';
-    const partyRef = ar ? { customerId: partyId } : { supplierId: partyId };
-
+    const entityId: string = paramsOf(request).entityId;
     return refusing(reply, async () => {
-      const result = await fastify.pg.transaction(async (client: any) => {
-        const existing = await client.query(
-          `SELECT id, status, journal_id, exchange_rate::text AS exchange_rate,
-                  (SELECT COALESCE(SUM(realized_fx), 0)::text FROM ${allocationTable} WHERE ${documentColumn} = d.id) AS realized_fx
-           FROM ${table} d WHERE legal_entity_id = $1 AND idempotency_key = $2`,
-          [request.params.entityId, body.idempotencyKey]
-        );
-        if (existing.rows.length > 0) {
-          const row = existing.rows[0];
-          return { id: row.id, status: row.status, journalId: row.journal_id, exchangeRate: row.exchange_rate, realizedFx: Money.toString(row.realized_fx) };
-        }
-
-        const rate = await documentRate(fastify, request.params.entityId, body.currency, date, body, true);
-        const docRate = rate.rate!;
-
-        // The invoices, locked: their open amounts and rates decide the settlement.
-        const open: OpenInvoice[] = [];
-        for (const allocation of allocations) {
-          const found = await client.query(
-            `SELECT i.id, i.invoice_number, i.currency, i.status, i.total_amount::text AS total, i.paid_amount::text AS paid,
-                    i.exchange_rate::text AS rate, i.total_func::text AS total_func,
-                    (SELECT COALESCE(SUM(a.settled_func), 0)::text FROM ${allocationTable} a WHERE a.invoice_id = i.id) AS settled_func
-             FROM ${invoiceTable} i WHERE i.id = $1 AND i.${partyColumn} = $2 AND i.legal_entity_id = $3 FOR UPDATE`,
-            [allocation.invoiceId, partyId, request.params.entityId]
-          );
-          const invoice = found.rows[0];
-          if (!invoice) throw new Refusal(404, { error: `${ar ? 'Receivable' : 'Payable'} invoice not found` });
-          if (invoice.status !== 'POSTED') {
-            throw new Refusal(400, { error: `Invoice ${invoice.invoice_number} is ${String(invoice.status).toLowerCase()}: only a posted, unpaid invoice is settled` });
-          }
-          if (String(invoice.currency).trim() !== body.currency) {
-            throw new Refusal(400, { error: `Invoice ${invoice.invoice_number} is in ${String(invoice.currency).trim()}, not ${body.currency}` });
-          }
-          const allocated = Money.round(allocation.amount);
-          if (Money.gt(allocated, Money.sub(invoice.total, invoice.paid))) {
-            throw new Refusal(400, { error: `${ar ? 'Receipt' : 'Payment'} allocation exceeds open invoice amount` });
-          }
-          open.push({
-            invoiceId: invoice.id, amount: Money.toString(allocated), rate: invoice.rate, total: invoice.total,
-            totalFunc: invoice.total_func, paid: invoice.paid, settledFunc: invoice.settled_func,
-          });
-        }
-        const settlement = settle(ar ? 'receivable' : 'payable', Money.toString(amount), docRate, open);
-        const fxAccounts = Money.isZero(settlement.realizedFx) ? null : await realizedFxAccounts(fastify, request.params.entityId);
-
-        const header = await client.query(
-          `INSERT INTO ${table} (
-            tenant_id, legal_entity_id, ${partyColumn}, ${ar ? 'receipt_number, receipt_date' : 'payment_number, payment_date'}, currency,
-            amount, unapplied_amount, payment_method, reference, status, idempotency_key, created_by, exchange_rate, exchange_rate_id
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'POSTED',$11,$12,$13,$14)
-          RETURNING id, status`,
-          [
-            request.tenantContext!.tenantId, request.params.entityId, partyId, number, date, body.currency,
-            Money.toString(amount), Money.toString(Money.sub(amount, allocationTotal)), body.paymentMethod, body.reference || null,
-            body.idempotencyKey, request.tenantContext!.userId, docRate, rate.rateId,
-          ]
-        );
-        const documentId = header.rows[0].id;
-        for (const allocation of settlement.allocations) {
-          await client.query(
-            `INSERT INTO ${allocationTable} (${documentColumn}, invoice_id, amount, created_by, settled_func, realized_fx) VALUES ($1,$2,$3,$4,$5,$6)`,
-            [documentId, allocation.invoiceId, allocation.amount, request.tenantContext!.userId, allocation.settledFunc, allocation.realizedFx]
-          );
-          await client.query(
-            `UPDATE ${invoiceTable} SET paid_amount = paid_amount + $1,
-               status = CASE WHEN paid_amount + $1 >= total_amount THEN 'PAID' ELSE 'POSTED' END, updated_at = NOW() WHERE id = $2`,
-            [allocation.amount, allocation.invoiceId]
-          );
-        }
-
-        // Cash at the document's rate; the customer's/supplier's account relieved at each invoice's rate.
-        const partySide = ar ? 'credit' : 'debit';
-        const lines: PostingLine[] = [
-          { accountId: cashAccount.rows[0].gl_account_id, side: ar ? 'debit' : 'credit', txn: Money.toString(amount), func: settlement.cashFunc },
-          ...settlement.allocations.map((a, index): PostingLine => ({
-            accountId: partyAccount, side: partySide, txn: a.amount, func: a.settledFunc, rate: open[index]!.rate, ...partyRef,
-          })),
-          ...(settlement.unapplied ? [{ accountId: partyAccount, side: partySide, txn: settlement.unapplied.txn, func: settlement.unapplied.func, ...partyRef } as PostingLine] : []),
-        ];
-        if (fxAccounts) {
-          const gain = Money.isPositive(settlement.realizedFx);
-          lines.push({
-            accountId: gain ? fxAccounts.gain : fxAccounts.loss, side: gain ? 'credit' : 'debit',
-            func: Money.toString(Money.abs(settlement.realizedFx)),
-          });
-        }
-        const journal = await createPostedJournal(fastify, request, {
-          entityId: request.params.entityId,
-          accountingDate: date,
-          transactionCurrency: body.currency,
-          exchangeRate: docRate,
-          description: `${ar ? 'Customer receipt' : 'Supplier payment'} ${number}`,
-          idempotencyKey: `${ar ? 'ar-receipt' : 'ap-payment'}-post:${documentId}`,
-          source: ar ? 'AR_RECEIPT' : 'AP_PAYMENT',
-          documentReference: ar ? { receiptId: documentId, receiptNumber: number } : { paymentId: documentId, paymentNumber: number },
-          lines,
-        });
-        await client.query(`UPDATE ${table} SET journal_id = $1 WHERE id = $2`, [journal.id, documentId]);
-        return { id: documentId, status: header.rows[0].status, journalId: journal.id, exchangeRate: docRate, realizedFx: settlement.realizedFx };
-      });
+      const party = await settlementParty(fastify, kind, entityId, ar ? body.customerId : body.supplierId);
+      const cashAccount = await settlementCashAccount(fastify, entityId, body.cashAccountId, body.currency);
+      const result = await fastify.pg.transaction(async () => recordSettlement(fastify, request, {
+        kind, entityId, party, cashAccount,
+        number: ar ? body.receiptNumber : body.paymentNumber,
+        date: ar ? body.receiptDate : body.paymentDate,
+        currency: body.currency,
+        amount: String(body.amount),
+        paymentMethod: body.paymentMethod,
+        reference: body.reference || null,
+        cheque: body.cheque ? { number: body.cheque.number, bank: body.cheque.bank || null, dueDate: body.cheque.dueDate ?? null } : null,
+        allocations: (body.allocations || []).map((a: { invoiceId: string; amount: string }) => ({ invoiceId: a.invoiceId, amount: String(a.amount) })),
+        idempotencyKey: body.idempotencyKey,
+        rate: body,
+      }));
       reply.code(201).send(result);
     });
   }
 
   fastify.post(
     '/entities/:entityId/ar-receipts',
-    { preHandler: [requireEntityContext, requirePermission('ar.receipt.create')] },
+    { schema: { body: ReceiptSchema, response: { 200: SettlementSavedOut, 201: SettlementSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ar.receipt.create')] },
     async (request, reply) => settleDocument('receipt', request, reply)
   );
 
   fastify.post(
     '/entities/:entityId/ap-payments',
-    { preHandler: [requireEntityContext, requirePermission('ap.payment.create')] },
+    { schema: { body: PaymentSchema, response: { 200: SettlementSavedOut, 201: SettlementSavedOut, ...DocumentRefused } }, preHandler: [requireEntityContext, requirePermission('ap.payment.create')] },
     async (request, reply) => settleDocument('payment', request, reply)
   );
 
+  const arApReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get(
     '/entities/:entityId/ar-ap-reconciliation',
-    { preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
+    { schema: { querystring: arApReconciliationQuery, response: { 200: ArApReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('accounting.reconcile')] },
     async (request) => {
-      const asOfDate = request.query.asOfDate || new Date().toISOString().slice(0, 10);
-      const [ar, ap] = await Promise.all([
-        fastify.pg.query(
-          `SELECT COUNT(*) AS invoice_count,
-                  COALESCE(SUM(total_amount - paid_amount),0) AS open_balance
-           FROM ar_invoice
-           WHERE legal_entity_id = $1 AND status = 'POSTED' AND invoice_date <= $2::date`,
-          [request.params.entityId, asOfDate]
-        ),
-        fastify.pg.query(
-          `SELECT COUNT(*) AS invoice_count,
-                  COALESCE(SUM(total_amount - paid_amount),0) AS open_balance
-           FROM ap_invoice
-           WHERE legal_entity_id = $1 AND status = 'POSTED' AND invoice_date <= $2::date`,
-          [request.params.entityId, asOfDate]
-        ),
-      ]);
-      return {
-        asOfDate,
-        ar: { invoiceCount: Number(ar.rows[0].invoice_count), openBalance: ar.rows[0].open_balance },
-        ap: { invoiceCount: Number(ap.rows[0].invoice_count), openBalance: ap.rows[0].open_balance },
-      };
+      const { asOfDate } = parseRequest(arApReconciliationQuery, request.query ?? {});
+      return reconcileReceivablesAndPayables(fastify.pg, paramsOf(request).entityId, asOfDate ?? businessToday());
     }
   );
 }

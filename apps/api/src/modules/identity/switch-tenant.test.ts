@@ -57,9 +57,10 @@ describe.skipIf(!integrationEnabled)('choosing the company (GET /me/tenants, POS
     expect(me.body.tenantId).toBe(second.tenantId);
     expect(me.body.roles).toEqual(['ar_clerk']);
 
-    // Refreshing keeps the chosen company; the refresh token from before the switch is revoked.
+    // Refreshing keeps the chosen company; the refresh token from before the switch no longer
+    // refreshes (straight after, it is told to try again with the new one).
     const stale = await call(app, 'POST', '/refresh', { body: { refreshToken: signedIn.refreshToken } });
-    expect(stale.status).toBe(401);
+    expect(stale.status).toBe(409);
     const refreshed = await call(app, 'POST', '/refresh', { body: { refreshToken: res.body.refreshToken } });
     expect(refreshed.status).toBe(200);
     expect(decodeJwt(refreshed.body.accessToken)['tenant_id']).toBe(second.tenantId);

@@ -98,7 +98,7 @@
 | **Acceptance Criteria** | COA template validated by Order of CPAs rep; import/export tested; bilingual names complete |
 | **Owner** | Product Owner + Accounting Lead |
 | **Required By** | Sprint 2 |
-| **Status** | 🔴 PENDING |
+| **Status** | 🔴 PENDING. A draft to review exists: template `LEBANON` in `apps/api/src/modules/accounting/coa-templates.ts` (2026-12-11), offered with a Draft badge; it is not the decision |
 
 ### PD-007: Tax & Payroll Rule Owners/Reviewers
 | Field | Value |
@@ -111,6 +111,7 @@
 | **Owner** | Product Owner |
 | **Required By** | **Sprint 0** (IMMEDIATE) |
 | **Status** | 🔴 PENDING — **HIGHEST PRIORITY** |
+| **2026-12-26** | At the owner's request, the rules were collected from public sources instead of waiting for the reviewers: `docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md` (VAT, business taxes, salary tax, NSSF, labour law, each with its source, effective date and confidence). They go into the app as company data marked unreviewed. The professional reviews are still needed before go-live: that document is what they check. |
 
 ### PD-008: On-Prem Supported OS & Minimum Hardware
 | Field | Value |
@@ -159,6 +160,7 @@
 | **Owner** | Tech Lead |
 | **Required By** | Sprint 2 |
 | **Status** | 🟡 DEFINED (proposed) |
+| **Progress** | A load test exists (2026-12-26, `apps/api/src/load/load.test.ts`, run with `LOAD_TEST=1`, not in CI): over HTTP, its own test tenant with 80 accounts and 300 posted journals, 20 users. First run on a developer laptop: reads (user, chart, journal list, one journal) p95 120 to 188 ms; trial balance, balance sheet and profit and loss p95 189 to 218 ms; submitting, approving and posting a journal p95 71 to 88 ms. Writing a journal p95 1.1 s with 20 people saving at once in one company (52 ms with one): journals of a company are numbered one at a time, gap-free, so concurrent saves wait for each other. The next-number lookup no longer scans the company's journals (migration 20261226370000); the next run gave 0.68 s p95 for writing (everything ran faster on that run, so part of the drop is the machine). The run fails on writing until this is settled; whether to keep gap-free JE numbers at save time is open. No CI gate yet: timings depend on the machine |
 
 ### PD-012: First External Integrations & Migration Sources
 | Field | Value |

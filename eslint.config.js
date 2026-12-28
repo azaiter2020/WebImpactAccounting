@@ -61,6 +61,7 @@ export default [
         TextEncoder: 'readonly',
         TextDecoder: 'readonly',
         fetch: 'readonly',
+        AbortSignal: 'readonly',
         Request: 'readonly',
         Response: 'readonly',
         Headers: 'readonly',
@@ -95,7 +96,7 @@ export default [
   },
   {
     // Command-line tools: printing progress to the console is their output.
-    files: ['packages/db/src/migrate.ts', 'packages/db/src/seed.ts'],
+    files: ['packages/db/src/migrate.ts'],
     rules: {
       'no-console': 'off',
     },

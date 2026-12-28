@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify';
+import { refusal, type Refusal } from '../../utils/refusal.js';
+import { dimensionFilter, dimensionFilterProblem, hasDimensionFilter, type DimensionFilter } from './dimension-filter.js';
 import { resolveAsOf, resolveStatementWindow } from './report-windows.js';
 import {
   addComparativeColumn, balanceSheetBody, cashFlowBody, changesInEquityBody, comparisonDate, comparisonWindow,
@@ -28,12 +30,15 @@ export type StatementWindow = { fromDate?: string; toDate: string };
 export interface StandardOptions {
   periodId?: string; accountingDate?: string; yearToDate?: boolean; fromDate?: string; toDate?: string;
   currency?: string; compareTo?: Comparison;
+  branchId?: string; departmentId?: string; costCenterId?: string; profitCenterId?: string; projectId?: string;
 }
 export interface PreparedStandard {
   baseCurrency: string;
   /** The balance sheet's date (toDate), or a flow statement's window. */
   window: StatementWindow;
   comparison: StatementWindow | null;
+  /** The P&L only: the dimensions its lines are narrowed to. */
+  dimensions?: DimensionFilter;
 }
 
 /**
@@ -43,16 +48,25 @@ export interface PreparedStandard {
  */
 export async function prepareStandard(
   fastify: FastifyInstance, entityId: string, statement: StandardStatement, o: StandardOptions
-): Promise<PreparedStandard | { error: string }> {
+): Promise<PreparedStandard | Refusal> {
   const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
   const baseCurrency = entity.rows[0].base_currency as string;
   if (o.currency && o.currency !== baseCurrency) {
-    return { error: `The ${NAMES[statement]} is only available in the entity's functional currency (${baseCurrency})` };
+    return refusal('statement_functional_currency', `The ${NAMES[statement]} is only available in the entity's functional currency (${baseCurrency})`, { currency: baseCurrency });
   }
   const q: Query = (sql, params) => fastify.pg.query(sql, params);
 
+  // A branch, department or centre narrows the P&L; the other statements need the whole ledger to hold together.
+  const dimensions = dimensionFilter(o);
+  if (hasDimensionFilter(dimensions)) {
+    if (statement !== 'PROFIT_AND_LOSS') return refusal('statement_whole_company', `The ${NAMES[statement]} covers the whole company: only the profit and loss statement and the trial balance can be narrowed to a branch, department, cost centre or profit centre`);
+    const problem = await dimensionFilterProblem(fastify.pg, entityId, dimensions);
+    if (problem) return problem;
+  }
+  const tagged = hasDimensionFilter(dimensions) ? { dimensions } : {};
+
   if (statement === 'BALANCE_SHEET') {
-    if (o.yearToDate || o.fromDate || o.toDate) return { error: 'The balance sheet reports as of a date: pass periodId or accountingDate' };
+    if (o.yearToDate || o.fromDate || o.toDate) return refusal('balance_sheet_as_of', 'The balance sheet reports as of a date: pass periodId or accountingDate');
     const resolved = await resolveAsOf(fastify, entityId, o.periodId, o.accountingDate);
     if ('error' in resolved) return resolved;
     if (!o.compareTo) return { baseCurrency, window: { toDate: resolved.asOf }, comparison: null };
@@ -63,10 +77,10 @@ export async function prepareStandard(
 
   const window = await resolveStatementWindow(fastify, entityId, o);
   if ('error' in window) return window;
-  if (!o.compareTo) return { baseCurrency, window, comparison: null };
+  if (!o.compareTo) return { baseCurrency, window, comparison: null, ...tagged };
   const other = await comparisonWindow(q, entityId, window.fromDate, window.toDate, o.compareTo);
   if ('error' in other) return other;
-  return { baseCurrency, window, comparison: other };
+  return { baseCurrency, window, comparison: other, ...tagged };
 }
 
 /**
@@ -78,7 +92,7 @@ export async function buildStandard(fastify: FastifyInstance, entityId: string, 
   const q: Query = (sql, params) => fastify.pg.query(sql, params);
   const build = (w: StatementWindow): Promise<object> =>
     statement === 'BALANCE_SHEET' ? balanceSheetBody(q, entityId, w.toDate)
-    : statement === 'PROFIT_AND_LOSS' ? profitAndLossBody(q, entityId, w.fromDate!, w.toDate)
+    : statement === 'PROFIT_AND_LOSS' ? profitAndLossBody(q, entityId, w.fromDate!, w.toDate, p.dimensions)
     : statement === 'CASH_FLOW' ? cashFlowBody(q, entityId, w.fromDate!, w.toDate)
     : changesInEquityBody(q, entityId, w.fromDate!, w.toDate);
 

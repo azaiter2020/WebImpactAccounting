@@ -1,4 +1,7 @@
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RefusalSchema, refusal, refusalOf, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { closeChecklistRoutes } from './close-checklist.js';
@@ -29,8 +32,9 @@ const UpdateEntitySchema = z.object({
   settings: z.record(z.string(), z.unknown()).optional(),
 });
 
+// guid, not uuid: seeded ids aren't RFC 4122 UUIDs.
 const EntityParamsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
 });
 
 // For /entities/:entityId/... routes (guid: seeded ids aren't RFC 4122 UUIDs).
@@ -45,23 +49,57 @@ const CreateBranchSchema = z.object({
 });
 
 const BranchParamsSchema = z.object({
-  entityId: z.string().uuid(),
-  id: z.string().uuid(),
+  entityId: z.guid(),
+  id: z.guid(),
 });
 
 const CreateDimensionSchema = z.object({
   name: z.string().min(1).max(255),
   nameAr: z.string().max(255).optional(),
   code: z.string().max(50).optional(),
-  departmentId: z.string().uuid().optional().nullable(),
+  /** A cost centre's department, or a department's parent department; profit centres take none. */
+  departmentId: z.guid().optional().nullable(),
 });
+
+const UpdateBranchSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: z.string().max(255).nullable().optional(),
+  address: z.record(z.string(), z.unknown()).optional(),
+  /** false retires the branch: no new postings name it (journal lines keep it). */
+  isActive: z.boolean().optional(),
+}).refine((b) => Object.keys(b).length > 0, { message: 'Nothing to change' });
+
+const UpdateDimensionSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: z.string().max(255).nullable().optional(),
+  code: z.string().trim().max(50).nullable().optional(),
+  departmentId: z.guid().nullable().optional(),
+  isActive: z.boolean().optional(),
+}).refine((b) => Object.keys(b).length > 0, { message: 'Nothing to change' });
 
 const DimensionParamsSchema = z.object({
-  entityId: z.string().uuid(),
-  id: z.string().uuid(),
+  entityId: z.guid(),
+  id: z.guid(),
 });
 
-export async function organizationRoutes(fastify: any) {
+/** Why the currency can't be a company's base currency, or null: it must be in the catalogue and active. */
+type Queryable = { query: (sql: string, params: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> };
+
+async function baseCurrencyProblem(db: Queryable, code: string): Promise<RefusalBody | null> {
+  const { rows } = await db.query('SELECT is_active FROM currency WHERE code = $1', [code]);
+  if (rows.length === 0) return refusal('currency_not_in_catalogue', `Currency ${code} is not in the currency catalogue`, { currency: code });
+  if (!rows[0]!['is_active']) return refusal('currency_inactive', `Currency ${code} is not active`, { currency: code });
+  return null;
+}
+
+/** What the company has recorded in its base currency; once any exists the base currency is fixed. */
+const RECORDS_IN_BASE_CURRENCY = ['journal_header', 'ar_invoice', 'ap_invoice', 'ar_receipt', 'ap_payment', 'cash_transaction'] as const;
+
+/** A company as its change returns it. */
+type EntityRow = { id: string; name: string; legal_name: string; base_currency: string; status: string; settings: Record<string, unknown>; updated_at: string };
+
+export async function organizationRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
@@ -82,14 +120,22 @@ export async function organizationRoutes(fastify: any) {
           status: z.string(),
           createdAt: z.string(),
         }),
+        400: RefusalSchema,
       },
       tags: ['Legal Entities'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('organization.entity.create')],
   }, async (request, reply) => {
-    const { name, legalName, registrationNumber, taxId, baseCurrency, fiscalYearStart, coaTemplate, settings } = request.body;
+    const { name, legalName, registrationNumber, taxId, fiscalYearStart, coaTemplate, settings } = request.body;
+    const baseCurrency = request.body.baseCurrency.toUpperCase();
     const tenantId = request.tenantContext!.tenantId;
+
+    const currencyProblem = await baseCurrencyProblem(fastify.pg, baseCurrency);
+    if (currencyProblem) {
+      reply.code(400).send(currencyProblem);
+      return;
+    }
 
     const entity = await fastify.pg.transaction(async (client) => {
       const result = await client.query(
@@ -192,7 +238,7 @@ export async function organizationRoutes(fastify: any) {
           createdAt: z.string(),
           updatedAt: z.string(),
         }),
-        404: z.object({ error: z.string() }),
+        404: RefusalSchema,
       },
       tags: ['Legal Entities'],
       security: [{ bearerAuth: [] }],
@@ -207,7 +253,7 @@ export async function organizationRoutes(fastify: any) {
     );
 
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Legal entity not found' });
+      reply.code(404).send(refusal('entity_not_found', 'Legal entity not found'));
       return;
     }
 
@@ -243,7 +289,9 @@ export async function organizationRoutes(fastify: any) {
           settings: z.record(z.string(), z.unknown()),
           updatedAt: z.string(),
         }),
-        404: z.object({ error: z.string() }),
+        400: RefusalSchema,
+        404: RefusalSchema,
+        409: RefusalSchema,
       },
       tags: ['Legal Entities'],
       security: [{ bearerAuth: [] }],
@@ -275,6 +323,7 @@ export async function organizationRoutes(fastify: any) {
       params.push(updates.taxId);
     }
     if (updates.baseCurrency !== undefined) {
+      updates.baseCurrency = updates.baseCurrency.toUpperCase();
       setParts.push(`base_currency = $${paramIndex++}`);
       params.push(updates.baseCurrency);
     }
@@ -296,7 +345,7 @@ export async function organizationRoutes(fastify: any) {
     }
 
     if (setParts.length === 0) {
-      reply.code(400).send({ error: 'No valid fields to update' });
+      reply.code(400).send(refusal('no_fields_to_update', 'No valid fields to update'));
       return;
     }
 
@@ -305,14 +354,42 @@ export async function organizationRoutes(fastify: any) {
     params.push(tenantId);
 
     const query = `UPDATE legal_entity SET ${setParts.join(', ')} WHERE id = $${paramIndex} AND tenant_id = $${paramIndex + 1} RETURNING id, name, legal_name, base_currency, status, settings, updated_at`;
-    const result = await fastify.pg.query(query, params);
+    // One transaction with the company row locked, so a journal can't arrive between the checks
+    // and the change.
+    const outcome = await fastify.pg.transaction(async (client: Queryable) => {
+      const current = await client.query(
+        'SELECT base_currency, fiscal_year_start FROM legal_entity WHERE id = $1 AND tenant_id = $2 FOR UPDATE',
+        [id, tenantId]
+      );
+      if (current.rows.length === 0) return { status: 404, error: 'Legal entity not found', code: 'entity_not_found' };
+      const before = current.rows[0] as { base_currency: string; fiscal_year_start: number };
 
-    if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Legal entity not found' });
+      if (updates.baseCurrency !== undefined && updates.baseCurrency !== before.base_currency) {
+        const problem = await baseCurrencyProblem(client, updates.baseCurrency);
+        if (problem) return { status: 400, ...problem };
+        const recorded = await client.query(
+          `SELECT ${RECORDS_IN_BASE_CURRENCY.map((t) => `EXISTS (SELECT 1 FROM ${t} WHERE legal_entity_id = $1)`).join(' OR ')} AS used`,
+          [id]
+        );
+        if (recorded.rows[0]!['used']) {
+          return { status: 409, ...refusal('base_currency_locked', `The base currency stays ${before.base_currency}: the company already has journals or documents in it`, { currency: before.base_currency }) };
+        }
+      }
+      if (updates.fiscalYearStart !== undefined && updates.fiscalYearStart !== before.fiscal_year_start) {
+        const years = await client.query('SELECT 1 FROM fiscal_calendar WHERE legal_entity_id = $1 LIMIT 1', [id]);
+        if (years.rows.length > 0) {
+          return { status: 409, ...refusal('fiscal_year_start_locked', 'The fiscal year start month stays as it is: the company already has fiscal years') };
+        }
+      }
+      return { status: 200, row: (await client.query(query, params)).rows[0] };
+    });
+
+    if (outcome.status !== 200) {
+      reply.code(outcome.status as 400 | 404 | 409).send(refusalOf(outcome));
       return;
     }
 
-    const entity = result.rows[0];
+    const entity = outcome.row as EntityRow;
     reply.send({
       id: entity.id,
       name: entity.name,
@@ -338,6 +415,7 @@ export async function organizationRoutes(fastify: any) {
           isActive: z.boolean(),
           createdAt: z.string(),
         }),
+        404: RefusalSchema,
       },
       tags: ['Branches'],
       security: [{ bearerAuth: [] }],
@@ -353,7 +431,7 @@ export async function organizationRoutes(fastify: any) {
       [entityId, request.tenantContext!.tenantId]
     );
     if (entityCheck.rows.length === 0) {
-      reply.code(404).send({ error: 'Legal entity not found' });
+      reply.code(404).send(refusal('entity_not_found', 'Legal entity not found'));
       return;
     }
 
@@ -424,7 +502,7 @@ export async function organizationRoutes(fastify: any) {
           createdAt: z.string(),
           updatedAt: z.string(),
         }),
-        404: z.object({ error: z.string() }),
+        404: RefusalSchema,
       },
       tags: ['Branches'],
       security: [{ bearerAuth: [] }],
@@ -439,7 +517,7 @@ export async function organizationRoutes(fastify: any) {
     );
 
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Branch not found' });
+      reply.code(404).send(refusal('branch_not_found', 'Branch not found'));
       return;
     }
 
@@ -455,14 +533,51 @@ export async function organizationRoutes(fastify: any) {
     });
   });
 
+  // Rename, re-address, retire (isActive false) or bring back a branch.
+  fastify.patch('/entities/:entityId/branches/:id', {
+    schema: {
+      params: BranchParamsSchema,
+      body: UpdateBranchSchema,
+      response: {
+        200: z.object({ id: z.string().uuid(), name: z.string(), nameAr: z.string().nullable(), isActive: z.boolean() }),
+        404: RefusalSchema,
+      },
+      tags: ['Branches'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('organization.branch.update')],
+  }, async (request, reply) => {
+    const { entityId, id } = request.params;
+    const body = request.body;
+    const sets: string[] = [];
+    const params: unknown[] = [id, entityId];
+    const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };
+    if (body.name !== undefined) set('name', body.name);
+    if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
+    if (body.address !== undefined) set('address', JSON.stringify(body.address));
+    if (body.isActive !== undefined) set('is_active', body.isActive);
+    const result = await fastify.pg.query(
+      `UPDATE branch SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1 AND legal_entity_id = $2 RETURNING id, name, name_ar, is_active`,
+      params
+    );
+    if (result.rows.length === 0) {
+      reply.code(404).send(refusal('branch_not_found', 'Branch not found'));
+      return;
+    }
+    const row = result.rows[0];
+    reply.send({ id: row.id, name: row.name, nameAr: row.name_ar, isActive: row.is_active });
+  });
+
   // ==================== DEPARTMENTS / COST CENTERS / PROFIT CENTERS ====================
 
   // Generic dimension CRUD - using a factory function
+  // All three share the organization.dimension permissions. departmentColumn: where a dimension
+  // records its department (a department's parent; a profit centre has none).
   const dimensionTypes = [
-    { table: 'department', permPrefix: 'organization.department' },
-    { table: 'cost_center', permPrefix: 'organization.cost_center' },
-    { table: 'profit_center', permPrefix: 'organization.profit_center' },
-  ];
+    { table: 'department', label: 'Department', departmentColumn: 'parent_id', codeRequired: false },
+    { table: 'cost_center', label: 'Cost centre', departmentColumn: 'department_id', codeRequired: true },
+    { table: 'profit_center', label: 'Profit centre', departmentColumn: null, codeRequired: true },
+  ] as const;
 
   for (const dim of dimensionTypes) {
     // Create
@@ -478,11 +593,13 @@ export async function organizationRoutes(fastify: any) {
             code: z.string().nullable(),
             createdAt: z.string(),
           }),
+          400: RefusalSchema,
+          409: RefusalSchema,
         },
         tags: [dim.table.charAt(0).toUpperCase() + dim.table.slice(1) + 's'],
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [requireEntityContext, requirePermission(`${dim.permPrefix}.create`)],
+      preHandler: [requireEntityContext, requirePermission('organization.dimension.create')],
     }, async (request, reply) => {
       const { entityId } = request.params;
       const { name, nameAr, code, departmentId } = request.body;
@@ -495,18 +612,43 @@ export async function organizationRoutes(fastify: any) {
         columns.push('code');
         params.push(code);
       }
-      if (departmentId !== undefined && dim.table === 'department') {
-        // For sub-departments
-        columns.push('parent_id');
+      if (dim.codeRequired && !code?.trim()) {
+        reply.code(400).send(refusal('dimension_code_needed', `A ${dim.label.toLowerCase()} needs a code`, { record: dim.table }));
+        return;
+      }
+      if (departmentId) {
+        if (!dim.departmentColumn) {
+          reply.code(400).send(refusal('dimension_no_department', `${dim.label}s have no department`, { record: dim.table }));
+          return;
+        }
+        // Only a department of the same company (RLS does not keep a tenant's companies apart).
+        const department = await fastify.pg.query('SELECT 1 FROM department WHERE id = $1 AND legal_entity_id = $2', [departmentId, entityId]);
+        if (department.rows.length === 0) {
+          reply.code(400).send(refusal('department_other', "The department is not one of this company's departments"));
+          return;
+        }
+        columns.push(dim.departmentColumn);
         params.push(departmentId);
-      } else if (departmentId !== undefined && dim.table === 'cost_center') {
-        columns.push('department_id');
-        params.push(departmentId);
+      }
+      if (code) {
+        const taken = await fastify.pg.query(`SELECT 1 FROM ${dim.table} WHERE legal_entity_id = $1 AND code = $2`, [entityId, code]);
+        if (taken.rows.length > 0) {
+          reply.code(409).send(refusal('dimension_code_used', `${dim.label} code ${code} is already used`, { record: dim.table, code: code! }));
+          return;
+        }
       }
 
       const placeholders = params.map((_, i) => `$${i + 1}`);
       const query = `INSERT INTO ${dim.table} (${columns.join(', ')}) VALUES (${placeholders.join(', ')}) RETURNING id, name, name_ar, code, created_at`;
-      const result = await fastify.pg.query(query, params);
+      let result;
+      try {
+        result = await fastify.pg.query(query, params);
+      } catch (error) {
+        // Two requests with the same code at once: the unique index refuses the second.
+        if ((error as { code?: string } | null)?.code !== '23505') throw error;
+        reply.code(409).send(refusal('dimension_code_used', `${dim.label} code ${code} is already used`, { record: dim.table, code: code! }));
+        return;
+      }
 
       const row = result.rows[0];
       reply.code(201).send({
@@ -529,6 +671,7 @@ export async function organizationRoutes(fastify: any) {
               name: z.string(),
               nameAr: z.string().nullable(),
               code: z.string().nullable(),
+              departmentId: z.string().uuid().nullable(),
               isActive: z.boolean(),
               createdAt: z.string(),
             })),
@@ -537,12 +680,12 @@ export async function organizationRoutes(fastify: any) {
         tags: [dim.table.charAt(0).toUpperCase() + dim.table.slice(1) + 's'],
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [requireEntityContext, requirePermission(`${dim.permPrefix}.read`)],
+      preHandler: [requireEntityContext, requirePermission('organization.dimension.read')],
     }, async (request, reply) => {
       const { entityId } = request.params;
 
       const result = await fastify.pg.query(
-        `SELECT id, name, name_ar, code, is_active, created_at FROM ${dim.table} WHERE legal_entity_id = $1 ORDER BY created_at`,
+        `SELECT id, name, name_ar, code, ${dim.departmentColumn ?? 'NULL::uuid'} AS department_id, is_active, created_at FROM ${dim.table} WHERE legal_entity_id = $1 ORDER BY created_at`,
         [entityId]
       );
 
@@ -552,6 +695,7 @@ export async function organizationRoutes(fastify: any) {
           name: r.name,
           nameAr: r.name_ar,
           code: r.code,
+          departmentId: r.department_id,
           isActive: r.is_active,
           createdAt: r.created_at,
         })),
@@ -573,22 +717,22 @@ export async function organizationRoutes(fastify: any) {
             createdAt: z.string(),
             updatedAt: z.string(),
           }),
-          404: z.object({ error: z.string() }),
+          404: RefusalSchema,
         },
         tags: [dim.table.charAt(0).toUpperCase() + dim.table.slice(1) + 's'],
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [requireEntityContext, requirePermission(`${dim.permPrefix}.read`)],
+      preHandler: [requireEntityContext, requirePermission('organization.dimension.read')],
     }, async (request, reply) => {
       const { entityId, id } = request.params;
 
       const result = await fastify.pg.query(
-        `SELECT id, name, name_ar, code, department_id, is_active, created_at, updated_at FROM ${dim.table} WHERE id = $1 AND legal_entity_id = $2`,
+        `SELECT id, name, name_ar, code, ${dim.departmentColumn ?? 'NULL::uuid'} AS department_id, is_active, created_at, updated_at FROM ${dim.table} WHERE id = $1 AND legal_entity_id = $2`,
         [id, entityId]
       );
 
       if (result.rows.length === 0) {
-        reply.code(404).send({ error: `${dim.table} not found` });
+        reply.code(404).send(refusal('dimension_not_found', `${dim.label} not found`, { record: dim.table }));
         return;
       }
 
@@ -603,6 +747,83 @@ export async function organizationRoutes(fastify: any) {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       });
+    });
+
+    // Update: rename, recode, move to another department, retire (isActive false) or bring back.
+    fastify.patch(`/entities/:entityId/${dim.table}s/:id`, {
+      schema: {
+        params: DimensionParamsSchema,
+        body: UpdateDimensionSchema,
+        response: {
+          200: z.object({
+            id: z.string().uuid(), name: z.string(), nameAr: z.string().nullable(), code: z.string().nullable(),
+            departmentId: z.string().uuid().nullable(), isActive: z.boolean(),
+          }),
+          400: RefusalSchema,
+          404: RefusalSchema,
+          409: RefusalSchema,
+        },
+        tags: [dim.table.charAt(0).toUpperCase() + dim.table.slice(1) + 's'],
+        security: [{ bearerAuth: [] }],
+      },
+      preHandler: [requireEntityContext, requirePermission('organization.dimension.update')],
+    }, async (request, reply) => {
+      const { entityId, id } = request.params;
+      const body = request.body;
+      if (body.code !== undefined && dim.codeRequired && !body.code) {
+        reply.code(400).send(refusal('dimension_code_needed', `A ${dim.label.toLowerCase()} needs a code`, { record: dim.table }));
+        return;
+      }
+      if (body.departmentId !== undefined && body.departmentId !== null && !dim.departmentColumn) {
+        reply.code(400).send(refusal('dimension_no_department', `${dim.label}s have no department`, { record: dim.table }));
+        return;
+      }
+      type Outcome = { status: number; body: Record<string, unknown> };
+      const outcome: Outcome = await fastify.pg.transaction(async (client: Queryable) => {
+        const found = await client.query(`SELECT id FROM ${dim.table} WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [id, entityId]);
+        if (found.rows.length === 0) return { status: 404, body: refusal('dimension_not_found', `${dim.label} not found`, { record: dim.table }) };
+        if (body.departmentId && dim.departmentColumn) {
+          const department = await client.query('SELECT 1 FROM department WHERE id = $1 AND legal_entity_id = $2', [body.departmentId, entityId]);
+          if (department.rows.length === 0) return { status: 400, body: refusal('department_other', "The department is not one of this company's departments") };
+          if (dim.table === 'department') {
+            // Not under itself or one of its own sub-departments.
+            const below = await client.query(
+              `WITH RECURSIVE tree AS (SELECT id FROM department WHERE id = $1
+                 UNION SELECT d.id FROM department d JOIN tree t ON d.parent_id = t.id)
+               SELECT 1 FROM tree WHERE id = $2`,
+              [id, body.departmentId]
+            );
+            if (below.rows.length > 0) return { status: 400, body: refusal('department_cycle', 'A department cannot sit under itself or one of its own sub-departments') };
+          }
+        }
+        if (body.code) {
+          const taken = await client.query(`SELECT 1 FROM ${dim.table} WHERE legal_entity_id = $1 AND code = $2 AND id <> $3`, [entityId, body.code, id]);
+          if (taken.rows.length > 0) return { status: 409, body: refusal('dimension_code_used', `${dim.label} code ${body.code} is already used`, { record: dim.table, code: body.code! }) };
+        }
+        const sets: string[] = [];
+        const params: unknown[] = [id];
+        const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };
+        if (body.name !== undefined) set('name', body.name);
+        if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
+        if (body.code !== undefined) set('code', body.code || null);
+        if (body.departmentId !== undefined && dim.departmentColumn) set(dim.departmentColumn, body.departmentId);
+        if (body.isActive !== undefined) set('is_active', body.isActive);
+        if (sets.length === 0) return { status: 400, body: refusal('no_fields_to_update', 'Nothing to change') };
+        const row = (await client.query(
+          `UPDATE ${dim.table} SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1
+           RETURNING id, name, name_ar, code, ${dim.departmentColumn ?? 'NULL::uuid'} AS department_id, is_active`,
+          params
+        )).rows[0]!;
+        return {
+          status: 200,
+          body: { id: row['id'], name: row['name'], nameAr: row['name_ar'], code: row['code'], departmentId: row['department_id'], isActive: row['is_active'] },
+        };
+      }).catch((error: unknown) => {
+        // Two changes to the same code at once: the unique index refuses the second.
+        if ((error as { code?: string } | null)?.code === '23505') return { status: 409, body: refusal('dimension_code_used', `${dim.label} code ${body.code} is already used`, { record: dim.table, code: body.code! }) };
+        throw error;
+      });
+      reply.code(outcome.status as 400 | 404 | 409).send(outcome.body as RefusalBody);
     });
   }
 

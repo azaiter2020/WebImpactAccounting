@@ -9,6 +9,7 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
   let T: TestTenant;
   let alice: string; // enters documents
   let bob: string;   // approves them (not the creator)
+  let bobId: string;
   const accounts: Record<string, string> = {};
   let customerId: string;
   let supplierId: string;
@@ -21,7 +22,9 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     T = await data.tenant('doc-fx');
     await data.currencies(T, 'EUR');
     alice = (await login(app, (await data.user('doc-fx-alice', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
-    bob = (await login(app, (await data.user('doc-fx-bob', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const bobUser = await data.user('doc-fx-bob', { tenant: T, role: 'tenant_admin' });
+    bobId = bobUser.id;
+    bob = (await login(app, bobUser.email)).accessToken;
     const coa = (await data.owner.query(
       `INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Document FX test') RETURNING id`, [T.entityId]
     )).rows[0].id;
@@ -102,6 +105,7 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     expect(missing.status).toBe(422);
     expect(missing.body).toEqual({
       error: 'Give the exchange rate of this EUR document: how much 1 EUR is in USD', missingRate: { fromCurrency: 'EUR', toCurrency: 'USD' },
+      code: 'missing_rate', details: { currency: 'EUR', baseCurrency: 'USD' },
     });
     expect((await postInvoice('ar', created.body.id, { exchangeRate: 0 })).status).toBe(400);
 
@@ -237,6 +241,26 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     expect(open.invoices.every((i: { status: string; open: string }) => i.status === 'POSTED' && Number(i.open) > 0)).toBe(true);
     expect(open.invoices.some((i: { id: string }) => i.id === invoiceAt110)).toBe(false);
 
+    // Each invoice says how many files back it; the list can show those with files or those still without.
+    expect(paid.fileCount).toBe(0);
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'ar_invoice', $3, 'order.pdf', 10, 'application/pdf', $4, repeat('d', 64), $5)`,
+      [T.tenantId, T.entityId, invoiceAt110, `${T.tenantId}/doc-fx/order.pdf`, bobId]);
+    const withFiles = await get('ar-invoices?files=with&limit=200');
+    expect(withFiles.invoices.map((i: { id: string; fileCount: number }) => [i.id, i.fileCount])).toEqual([[invoiceAt110, 1]]);
+    const without = await get('ar-invoices?files=without&limit=200');
+    expect(without.invoices.length).toBe(all.invoices.length - 1);
+    expect(without.invoices.some((i: { id: string }) => i.id === invoiceAt110)).toBe(false);
+    await data.owner.query(`DELETE FROM attachment WHERE owner_id = $1`, [invoiceAt110]);
+
+    // Booked invoices dated in a range (what the close checklist counts): drafts and other dates left out.
+    const booked = await get(`ar-invoices?booked=true&from=${paid.invoiceDate}&to=${paid.invoiceDate}&limit=200`);
+    expect(booked.invoices.length).toBeGreaterThan(0);
+    expect(booked.invoices.every((i: { status: string; invoiceDate: string }) => i.status !== 'DRAFT' && i.invoiceDate === paid.invoiceDate)).toBe(true);
+    expect(booked.invoices.some((i: { id: string }) => i.id === invoiceAt110)).toBe(true);
+    expect((await get('ar-invoices?from=2999-01-01')).invoices).toEqual([]);
+
     // Pages without gaps or repeats.
     const seen: string[] = [];
     let cursor: string | null = null;
@@ -249,8 +273,10 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
 
     const detail = await get(`ar-invoices/${invoiceAt110}`);
     expect(detail.lines).toEqual([
-      { lineNumber: 1, description: null, quantity: '1.000000', unitPrice: '600.0000', taxAmount: '0.0000', lineTotal: '600.0000', accountId: accounts['4000'] },
-      { lineNumber: 2, description: null, quantity: '1.000000', unitPrice: '400.0000', taxAmount: '0.0000', lineTotal: '400.0000', accountId: accounts['4000'] },
+      { lineNumber: 1, description: null, quantity: '1.000000', unitPrice: '600.0000', taxAmount: '0.0000', lineTotal: '600.0000', accountId: accounts['4000'],
+        account: { code: '4000', name: '4000', nameAr: '4000' } },
+      { lineNumber: 2, description: null, quantity: '1.000000', unitPrice: '400.0000', taxAmount: '0.0000', lineTotal: '400.0000', accountId: accounts['4000'],
+        account: { code: '4000', name: '4000', nameAr: '4000' } },
     ]);
     expect(detail.settlements).toHaveLength(1);
     expect(detail.settlements[0]).toMatchObject({ amount: '1000.0000', settledFunc: '1100.0000', realizedFx: '20.0000' });
@@ -264,6 +290,16 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     ]);
     const payments = await get('ap-payments');
     expect(payments.payments.map((p: { realizedFx: string }) => p.realizedFx)).toEqual(['-49.9850', '0.0150']);
+    // Payments say how many files back them, and can be listed with or without.
+    const advised = payments.payments[0].id as string;
+    expect(payments.payments.map((p: { fileCount: number }) => p.fileCount)).toEqual([0, 0]);
+    await data.owner.query(
+      `INSERT INTO attachment (tenant_id, legal_entity_id, owner_type, owner_id, file_name, file_size, mime_type, storage_key, checksum, uploaded_by)
+       VALUES ($1, $2, 'ap_payment', $3, 'advice.pdf', 10, 'application/pdf', $4, repeat('f', 64), $5)`,
+      [T.tenantId, T.entityId, advised, `${T.tenantId}/doc-fx/advice.pdf`, bobId]);
+    expect((await get('ap-payments?files=with')).payments.map((p: { id: string; fileCount: number }) => [p.id, p.fileCount])).toEqual([[advised, 1]]);
+    expect((await get('ap-payments?files=without')).payments.map((p: { id: string }) => p.id)).toEqual([payments.payments[1].id]);
+    await data.owner.query('DELETE FROM attachment WHERE owner_id = $1', [advised]);
     expect((await get('cash-accounts')).cashAccounts.map((c: { code: string; currency: string }) => [c.code, c.currency]))
       .toEqual([['BANK-EUR', 'EUR'], ['BANK-USD', 'USD']]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/ar-invoices/${randomUUID()}`, { token: bob })).status).toBe(404);

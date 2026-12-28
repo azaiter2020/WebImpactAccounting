@@ -11,8 +11,8 @@ A complete, international-ready enterprise resource planning platform with Leban
 
 ## Architecture
 
-- **Frontend**: Next.js 15 (App Router) + React 19 + TypeScript
-- **Backend**: Node.js 22 + TypeScript (Fastify or Next.js API Routes)
+- **Frontend**: Next.js 16 (App Router) + React 19 + TypeScript
+- **Backend**: Node.js 22 + TypeScript (Fastify)
 - **Database**: PostgreSQL 17 with Row-Level Security
 - **Cache/Queue**: Redis 7 + pg-boss
 - **File Storage**: S3-compatible (cloud) / filesystem (on-prem)
@@ -24,8 +24,7 @@ A complete, international-ready enterprise resource planning platform with Leban
 
 - Node.js 22+
 - npm 10+
-- Docker Desktop
-- PostgreSQL 17 (via Docker)
+- Docker Desktop (PostgreSQL and Redis run in it)
 
 ### Quick Start
 
@@ -35,30 +34,46 @@ git clone <repo>
 cd impact-erp
 npm ci
 
-# Start development stack
+# Settings for development. Production refuses to start with this file's example secrets.
+cp .env.example .env
+
+# Start the database (port 5433) and Redis
 docker compose up -d
 
-# Run migrations
+# Build the shared packages (the migration runner is one of them), then create the tables
+npm run build:packages
+set -a; . ./.env; set +a     # the migration command reads the environment, not .env
 npm run db:migrate:up
 
-# Seed reference data
-npm run db:seed
+# Create the API's own database role. It is limited to one tenant's rows at a time; its password
+# must be the one in DATABASE_APP_URL.
+docker exec -i impact-erp-db psql -U impact -d impact_erp -v api_password=impact_api_dev < scripts/create-api-db-role.sql
 
-# Start development servers
+# Add a sample company, and a user to sign in with (asks for a password)
+docker exec -i impact-erp-db psql -U impact -d impact_erp < scripts/smoke-seed.sql
+npm run dev:user
+
+# Start the web app (http://localhost:3000) and the API (http://localhost:3001)
 npm run dev
 ```
+
+In PowerShell, `<` does not work: use `Get-Content scripts/create-api-db-role.sql | docker exec -i ...` instead,
+and `$env:DATABASE_URL = '...'` (the value in `.env`) instead of the `set -a` line.
 
 ### Development
 
 ```bash
-# Run all tests
+# Run all tests (the API's need the database and Redis, as set up above)
 npm run test
 
 # Run specific test suites
-npm run test:unit
-npm run test:integration
-npm run test:property
-npm run test:rls
+npm run test:unit            # shared packages and the web app; no database needed
+npm run test:integration     # the API, tenant isolation (RLS) included
+npm run test:e2e             # browser tests, against a stand-in API
+npm run test:boundaries      # imports between modules
+npm run test:licenses        # licences of the dependencies
+npm run test:web-api-calls   # the web app only calls routes the API publishes
+npm run test:scripts         # the scripts in scripts/
 
 # Lint and typecheck
 npm run lint
@@ -68,15 +83,53 @@ npm run typecheck
 npm run build
 ```
 
-### Docker Development
+### Moving to PostgreSQL 17
+
+A development database made with PostgreSQL 16 is exported from the old version and loaded into the new one.
+The old files stay in their own Docker volume (`<project>_pgdata`) until you remove it. Stop the API first. In Git Bash:
 
 ```bash
-# Full stack with hot reload
-docker compose up --build
+# While the container still runs version 16
+docker exec impact-erp-db pg_dumpall -U impact > impact-erp-16.sql
+
+# Start version 17 with an empty volume, and load the export. Two messages are expected:
+# "role impact already exists" and "database impact_erp already exists"
+docker compose up -d db
+docker exec -i impact-erp-db psql -q -U impact -d postgres < impact-erp-16.sql
+```
+
+The export holds the whole database, passwords' hashes included: keep it out of git and delete it when done.
+
+### Docker Development
+
+`docker/docker-compose.yml` runs everything in containers built from this repository. The top of that
+file lists the passwords and keys it needs and the first-start steps (tables, the API's database role).
+
+```bash
+docker compose -f docker/docker-compose.yml up -d --build api app worker proxy
 
 # View logs
-docker compose logs -f app
-docker compose logs -f worker
+docker compose -f docker/docker-compose.yml logs -f api
+
+# Check three built images: each starts against a throwaway database and must answer
+bash scripts/check-images.sh impact-erp/api impact-erp/app impact-erp/worker
+```
+
+Run the API image with `docker/seccomp-chromium.json` (see `docker/Dockerfile.api`), or it cannot make PDFs,
+and with a volume on `/app/storage/attachments`, or attached files are lost with the container.
+
+People open the front proxy (Caddy, `docker/Caddyfile`), at http://localhost unless `SITE_ADDRESS` is set.
+For real use set `SITE_ADDRESS=https://<your domain>` and `NODE_ENV=production` in `docker/.env`. The domain
+must point to the machine and ports 80 and 443 must be open: Caddy then gets the HTTPS certificate by itself.
+The API counts sign-in attempts by the address the proxy reports, so keep ports 3000 and 3001 closed to
+the outside, as the compose file does. PostgreSQL, Redis, PgBouncer and pgAdmin answer only from the machine
+itself too; from another computer, use an SSH tunnel.
+
+The web image fixes the API's address when it is **built**: `/api` calls are forwarded to
+`NEXT_PUBLIC_API_URL` (default `http://localhost:3001`). Setting it on the running container has no effect.
+
+```bash
+docker build -f docker/Dockerfile.app --build-arg NEXT_PUBLIC_API_URL=http://api:3001 -t impact-erp/app .
 ```
 
 ## Project Structure
@@ -90,12 +143,12 @@ impact-erp/
 │   ├── domain/       # Shared domain primitives (Money, Date, UUID, Result)
 │   ├── testing/      # Test factories, property tests
 │   ├── api-contracts/ # OpenAPI/TypeScript contracts
-│   ├── ui/           # Design system, components
-│   ├── db/           # Database client, migrations, seed
+│   ├── db/           # Migration runner
 │   ├── eslint-config/ # Shared ESLint config
 │   └── tsconfig/     # Shared TypeScript config
 ├── apps/
 ├── docker/
+│   ├── Dockerfile.api
 │   ├── Dockerfile.app
 │   ├── Dockerfile.worker
 │   └── docker-compose.yml
@@ -112,11 +165,11 @@ impact-erp/
 
 | Layer | Technology |
 |-------|------------|
-| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS, shadcn/ui |
-| Backend | Node.js 22, TypeScript, Fastify/Next.js API Routes |
-| Database | PostgreSQL 17, Row-Level Security |
+| Frontend | Next.js 16, React 19, TypeScript, plain CSS (`apps/web/src/app/globals.css`) |
+| Backend | Node.js 22, TypeScript, Fastify |
+| Database | PostgreSQL, Row-Level Security |
 | Cache/Queue | Redis 7, pg-boss |
-| Testing | Vitest, Playwright, Testcontainers, fast-check |
+| Testing | Vitest, Playwright, fast-check |
 | CI/CD | GitHub Actions |
 | Deployment | Docker, ECS Fargate/K8s (cloud), Docker Compose/K3s (on-prem) |
 
@@ -144,7 +197,7 @@ Proprietary - Impact ERP
 
 ## Contributing
 
-1. Follow the [coding standards](.eslintrc.js)
+1. Follow the [coding standards](eslint.config.js)
 2. Write tests for new features
 3. Update documentation
 3. Follow [conventional commits](https://www.conventionalcommits.org/)

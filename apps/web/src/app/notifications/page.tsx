@@ -1,21 +1,28 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { errorText } from '../../lib/api-error';
+import { AppLink } from '../../components/AppLink';
+import { useLocale } from '../../components/LocaleProvider';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
 import {
-  afterRead, afterReadAll, fetchNotifications, kindLabel, markAllRead, markRead, notificationLink, timeAgo,
+  afterRead, afterReadAll, fetchNotifications, kindLabel, markAllRead, markRead, notificationLink, notificationText, timeAgo,
   type Filter, type Notification, type NotificationList,
 } from '../../lib/notifications';
+import { TabList } from '../../components/TabList';
 
 function LinkTo({ notification }: { notification: Notification }) {
+  const { t } = useLocale();
   const link = notificationLink(notification);
-  return link ? <a className="notification-link" href={link.href}>{link.label}</a> : null;
+  return link ? <AppLink className="notification-link" href={link.href}>{t(link.key)}</AppLink> : null;
 }
 
 export default function NotificationsPage() {
   const { token } = useSession();
+  const { t, locale } = useLocale();
   const [filter, setFilter] = useState<Filter>('unread');
   const [list, setList] = useState<NotificationList | null>(null);
   const [error, setError] = useState('');
@@ -27,10 +34,10 @@ export default function NotificationsPage() {
     setError('');
     fetchNotifications(token, filter).then(
       (loaded) => { if (current) setList(loaded); },
-      (e: unknown) => { if (current) setError(e instanceof Error ? e.message : 'Unable to load notifications'); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('notif.loadFailed'))); },
     );
     return () => { current = false; };
-  }, [token, filter]);
+  }, [token, filter, t]);
 
   async function read(id: string) {
     setError('');
@@ -38,7 +45,7 @@ export default function NotificationsPage() {
       await markRead(token, id);
       setList((current) => (current ? afterRead(current, id, filter, new Date()) : current));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to mark the notification as read');
+      setError(errorText(e, t, t('notif.readFailed')));
     }
   }
 
@@ -49,7 +56,7 @@ export default function NotificationsPage() {
       await markAllRead(token);
       setList((current) => (current ? afterReadAll(current, filter, new Date()) : current));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to mark notifications as read');
+      setError(errorText(e, t, t('notif.readAllFailed')));
     } finally {
       setBusy(false);
     }
@@ -62,41 +69,38 @@ export default function NotificationsPage() {
     <div className="shell">
       <Sidebar active="notifications" unread={unreadCount} />
       <main className="main">
-        <div className="topbar">
-          <h1>Notifications</h1>
-          <span className="status">{unreadCount} unread</span>
-        </div>
+        <PageHeader screen="notifications" title="Notifications" subtitle={unreadCount > 0 ? t('notifications.unreadSub', { count: unreadCount }) : t('page.notifications')} />
         <section className="panel">
           <div className="toolbar">
-            <div className="tabs" role="tablist" aria-label="Show">
+            <TabList className="tabs" aria-label={t('notif.show')}>
               {(['unread', 'all'] as const).map((which) => (
                 <button key={which} type="button" role="tab" aria-selected={filter === which}
                   className={filter === which ? 'tab active' : 'tab'} onClick={() => setFilter(which)}>
-                  {which === 'unread' ? 'Unread' : 'All'}
+                  {which === 'unread' ? t('notif.unreadTab') : t('notif.allTab')}
                 </button>
               ))}
-            </div>
+            </TabList>
             <button className="button secondary" type="button" onClick={() => void readAll()} disabled={!token || busy || unreadCount === 0}>
-              Mark all as read
+              {t('notif.readAll')}
             </button>
           </div>
           <SessionNotice needsEntity={false} />
           {error && <p className="error" role="alert">{error}</p>}
           {token && list && list.notifications.length === 0 && (
-            <p className="empty">{filter === 'unread' ? 'You have no unread notifications.' : 'You have no notifications.'}</p>
+            <p className="empty">{filter === 'unread' ? t('notif.noneUnread') : t('notif.none')}</p>
           )}
           <ul className="notifications">
-            {list?.notifications.map((n) => (
+            {list?.notifications.map((n) => ({ n, words: notificationText(n, t, locale) })).map(({ n, words }) => (
               <li key={n.id} className={n.readAt ? 'notification' : 'notification unread'}>
                 <div className="notification-head">
-                  <span className="kind">{kindLabel(n.kind)}</span>
-                  <time dateTime={n.updatedAt} title={new Date(n.updatedAt).toLocaleString()}>{timeAgo(n.updatedAt, now)}</time>
+                  <span className="kind">{kindLabel(n.kind, t)}</span>
+                  <time dateTime={n.updatedAt} title={new Date(n.updatedAt).toLocaleString()}>{timeAgo(n.updatedAt, now, locale)}</time>
                 </div>
-                <h3>{n.title}</h3>
-                <p>{n.body}</p>
+                <h3>{words.title}</h3>
+                <p>{words.body}</p>
                 <LinkTo notification={n} />
                 {!n.readAt && (
-                  <button className="link-button" type="button" onClick={() => void read(n.id)}>Mark as read</button>
+                  <button className="link-button" type="button" onClick={() => void read(n.id)}>{t('notif.read')}</button>
                 )}
               </li>
             ))}

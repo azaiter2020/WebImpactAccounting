@@ -57,7 +57,7 @@ describe.skipIf(!integrationEnabled)('password reset', () => {
     const token = first.body.accessToken;
     const blocked = await call(app, 'GET', `/entities/${T.entityId}/periods`, { token });
     expect(blocked.status).toBe(403);
-    expect(blocked.body).toEqual({ error: 'Your password was reset: choose a new password first', passwordChangeRequired: true });
+    expect(blocked.body).toEqual({ error: 'Your password was reset: choose a new password first', code: 'password_change_required', passwordChangeRequired: true });
     // Refreshing keeps the restriction.
     const refreshed = await call(app, 'POST', '/refresh', { body: { refreshToken: first.body.refreshToken } });
     expect((await call(app, 'GET', `/entities/${T.entityId}/periods`, { token: refreshed.body.accessToken })).status).toBe(403);
@@ -65,6 +65,8 @@ describe.skipIf(!integrationEnabled)('password reset', () => {
 
     expect((await call(app, 'POST', '/me/password', { token, body: { currentPassword: temporary, newPassword: temporary } })).body.error)
       .toBe('Choose a password different from the current one');
+    expect((await call(app, 'POST', '/me/password', { token, body: { currentPassword: temporary, newPassword: '1234567890123' } })).body.code).toBe('password_pattern');
+    expect((await call(app, 'POST', '/me/password', { token, body: { currentPassword: temporary, newPassword: `${user.email.split('@')[0]}!X` } })).body.code).toBe('password_from_email');
     expect((await call(app, 'POST', '/me/password', { token, body: { currentPassword: temporary, newPassword: 'My-own-password-42' } })).status).toBe(200);
 
     const after = await signIn(user.email, 'My-own-password-42');

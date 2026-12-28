@@ -5,6 +5,8 @@
  * choice. The server keeps an entity's base currency active and a used currency's
  * decimals as they are; the helpers here say so before the request.
  */
+import { readApiError } from './api-error';
+import { translate, type Locale } from './i18n';
 
 export type CatalogueCurrency = {
   code: string;
@@ -45,16 +47,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 export async function listCatalogue(token: string, fetcher: Fetch = fetch): Promise<CatalogueCurrency[]> {
   const response = await fetcher('/api/v1/platform/currencies', { headers: headers(token), cache: 'no-store' });
@@ -92,21 +85,23 @@ export function editForm(c: CatalogueCurrency): CurrencyForm {
 const wholeIn = (text: string, min: number, max: number) => /^\d+$/.test(text.trim()) && Number(text) >= min && Number(text) <= max;
 
 /** What is wrong with the form, as the server would say it, or null. `existing` is the currency being edited. */
-export function currencyFormProblem(form: CurrencyForm, catalogue: CatalogueCurrency[], existing: CatalogueCurrency | null = null): string | null {
+export function currencyFormProblem(
+  form: CurrencyForm, catalogue: CatalogueCurrency[], existing: CatalogueCurrency | null = null, locale: Locale = 'en',
+): string | null {
   const code = form.code.trim().toUpperCase();
   if (!existing) {
-    if (!/^[A-Z]{3}$/.test(code)) return 'The code is three letters, such as EUR.';
-    if (catalogue.some((c) => c.code === code)) return `${code} is already in the catalogue.`;
+    if (!/^[A-Z]{3}$/.test(code)) return translate(locale, 'pcur.pv.code');
+    if (catalogue.some((c) => c.code === code)) return translate(locale, 'pcur.pv.exists', { code });
   }
-  if (!form.nameEn.trim()) return 'Give the English name.';
-  if (form.nameEn.trim().length > 100 || form.nameAr.trim().length > 100) return 'A name is at most 100 characters.';
-  if (form.symbol.trim().length > 10) return 'The symbol is at most 10 characters.';
-  if (!wholeIn(form.minorUnits, 0, 6)) return 'Decimals are a whole number from 0 to 6.';
-  if (!wholeIn(form.precision, 2, 10)) return 'Rate precision is a whole number from 2 to 10.';
+  if (!form.nameEn.trim()) return translate(locale, 'pcur.pv.name');
+  if (form.nameEn.trim().length > 100 || form.nameAr.trim().length > 100) return translate(locale, 'pcur.pv.nameLong');
+  if (form.symbol.trim().length > 10) return translate(locale, 'pcur.pv.symbol');
+  if (!wholeIn(form.minorUnits, 0, 6)) return translate(locale, 'pcur.pv.decimals');
+  if (!wholeIn(form.precision, 2, 10)) return translate(locale, 'pcur.pv.precision');
   if (existing) {
     const decimalsChanged = Number(form.minorUnits) !== existing.minorUnits || Number(form.precision) !== existing.precision;
-    if (decimalsChanged && decimalsLocked(existing)) return decimalsLocked(existing);
-    if (!form.isActive && existing.isActive && activeLocked(existing)) return activeLocked(existing);
+    if (decimalsChanged && decimalsLocked(existing)) return decimalsLocked(existing, locale);
+    if (!form.isActive && existing.isActive && activeLocked(existing)) return activeLocked(existing, locale);
   }
   return null;
 }
@@ -139,13 +134,15 @@ export function currencyChanges(existing: CatalogueCurrency, form: CurrencyForm)
 }
 
 /** Why the decimals can't change, or null: amounts and rounding were made with them. */
-export function decimalsLocked(c: CatalogueCurrency): string | null {
-  return c.companies > 0 ? `${c.code} is used by ${c.companies} ${c.companies === 1 ? 'company' : 'companies'}: its decimals stay as they are.` : null;
+export function decimalsLocked(c: CatalogueCurrency, locale: Locale = 'en'): string | null {
+  if (c.companies === 0) return null;
+  return translate(locale, c.companies === 1 ? 'pcur.decLockOne' : 'pcur.decLockMany', { code: c.code, n: c.companies });
 }
 
 /** Why the currency can't be deactivated, or null. */
-export function activeLocked(c: CatalogueCurrency): string | null {
-  return c.entities > 0 ? `${c.code} is the base currency of ${c.entities} legal ${c.entities === 1 ? 'entity' : 'entities'}: it stays active.` : null;
+export function activeLocked(c: CatalogueCurrency, locale: Locale = 'en'): string | null {
+  if (c.entities === 0) return null;
+  return translate(locale, c.entities === 1 ? 'pcur.activeLockOne' : 'pcur.activeLockMany', { code: c.code, n: c.entities });
 }
 
 /** The catalogue narrowed by a search on code or name, and by active or not. */

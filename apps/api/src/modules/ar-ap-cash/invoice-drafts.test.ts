@@ -1,7 +1,11 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
+import nodePath from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
+import { attachmentDirectory } from '../attachments/routes.js';
 
 describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () => {
   let app: FastifyInstance;
@@ -66,7 +70,7 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
     const res = await call(app, 'PUT', path(`ar-invoices/${id}`), {
       token: alice,
       body: arBody({
-        customerId: otherCustomerId, invoiceNumber: 'INV-EDITED', currency: 'eur', exchangeRate: 1.1,
+        customerId: otherCustomerId, invoiceNumber: 'INV-EDITED', currency: 'eur', exchangeRate: 1.1, taxAccountId: accounts['2100'],
         lines: [
           { description: 'Design', quantity: 2, unitPrice: 150, taxAmount: 33, accountId: accounts['4100'] },
           { unitPrice: 0.5, accountId: accounts['4000'] },
@@ -80,11 +84,27 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
       invoiceNumber: 'INV-EDITED', partyId: otherCustomerId, currency: 'EUR', subtotal: '300.5000', taxAmount: '33.0000', total: '333.5000',
       exchangeRate: '1.10000000', status: 'DRAFT',
     });
+    // The number emptied: the draft keeps the one it has.
+    const emptied = await call(app, 'PUT', path(`ar-invoices/${await createAr({ invoiceNumber: 'INV-KEPT' })}`), { token: alice, body: arBody({ invoiceNumber: ' ' }) });
+    expect(emptied.body).toMatchObject({ invoice_number: 'INV-KEPT', status: 'DRAFT' });
     expect(invoice.lastEditedBy).toBeTruthy();
     expect(invoice.lines.map((l: any) => [l.lineNumber, l.description, l.lineTotal, l.accountId])).toEqual([
       [1, 'Design', '333.0000', accounts['4100']],
       [2, null, '0.5000', accounts['4000']],
     ]);
+  });
+
+  it('takes tax only with the account it goes to, on saving and on posting', async () => {
+    const taxed = { lines: [{ unitPrice: 100, taxAmount: 11, accountId: accounts['4000'] }] };
+    const refused = await call(app, 'POST', path('ar-invoices'), { token: alice, body: { ...arBody(taxed), idempotencyKey: randomUUID() } });
+    expect([refused.status, refused.body.code]).toEqual([400, 'invoice_tax_account_missing']);
+    const id = await createAr({ ...taxed, taxAccountId: accounts['2100'] });
+    const edited = await call(app, 'PUT', path(`ar-invoices/${id}`), { token: alice, body: arBody(taxed) });
+    expect([edited.status, edited.body.code]).toEqual([400, 'invoice_tax_account_missing']);
+    // A draft from before this was asked for.
+    await data.owner.query('UPDATE ar_invoice SET tax_account_id = NULL WHERE id = $1', [id]);
+    const posted = await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: bob, body: {} });
+    expect([posted.status, posted.body.code]).toEqual([400, 'invoice_tax_account_missing']);
   });
 
   it('refuses edits that create would refuse', async () => {
@@ -108,7 +128,7 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
     expect((await call(app, 'PUT', path(`ar-invoices/${id}`), { token: bob, body: arBody({ invoiceNumber: 'INV-BOB' }) })).status).toBe(200);
     const byEditor = await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: bob });
     expect(byEditor.status).toBe(403);
-    expect(byEditor.body.error).toBe('Segregation of duties: you cannot approve an invoice you last edited');
+    expect(byEditor.body.error).toBe('Segregation of duties: you cannot approve an invoice you edited');
     expect((await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: alice })).status).toBe(403);
     const posted = await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: carol });
     expect(posted.status).toBe(200);
@@ -121,6 +141,27 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
     expect((await call(app, 'DELETE', path(`ar-invoices/${id}`), { token: alice })).status).toBe(409);
   });
 
+  it('keeps every editor from posting, not only the last', async () => {
+    const id = await createAr();
+    await call(app, 'PUT', path(`ar-invoices/${id}`), { token: bob, body: arBody() });
+    const bobId = (await detail('ar', id)).lastEditedBy;
+    expect((await call(app, 'PUT', path(`ar-invoices/${id}`), { token: alice, body: arBody() })).status).toBe(200);
+    expect((await detail('ar', id)).editedByIds).toEqual([bobId, expect.not.stringMatching(bobId)]);
+    const waiting = async (token: string) => ((await call(app, 'GET', path('approvals/waiting'), { token })).body.items as Array<{ id: string }>).some((i) => i.id === id);
+    expect([await waiting(bob), await waiting(carol)]).toEqual([false, true]);
+    expect((await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: bob })).body.code).toBe('sod_edited_invoice');
+    const client = await data.owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [bobId]);
+      await expect(client.query(`UPDATE ar_invoice SET status = 'POSTED' WHERE id = $1`, [id])).rejects.toMatchObject({ code: 'SOD01' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    expect((await call(app, 'POST', path(`ar-invoices/${id}/post`), { token: carol })).status).toBe(200);
+  });
+
   it('enforces the last-editor rule in the database too', async () => {
     const id = await createAr();
     await call(app, 'PUT', path(`ar-invoices/${id}`), { token: bob, body: arBody() });
@@ -130,7 +171,7 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
       await client.query('BEGIN');
       await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [bobId]);
       await expect(client.query(`UPDATE ar_invoice SET status = 'POSTED' WHERE id = $1`, [id]))
-        .rejects.toThrow('Segregation of duties: an invoice cannot be approved by the user who last edited it');
+        .rejects.toThrow('Segregation of duties: an invoice cannot be approved by a user who edited it');
     } finally {
       await client.query('ROLLBACK');
       client.release();
@@ -166,5 +207,21 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
     expect(edited.status).toBe(200);
     expect(await detail('ap', id)).toMatchObject({ supplierReference: null, invoiceDate: '2026-12-09', total: '240.0000' });
     expect((await call(app, 'DELETE', path(`ap-invoices/${id}`), { token: alice })).status).toBe(204);
+  });
+
+  it("takes a deleted draft's attached files with it", async () => {
+    const id = await createAr();
+    const uploaded = await app.inject({
+      method: 'POST',
+      url: `/api/v1${path('attachments')}?ownerType=ar_invoice&ownerId=${id}&fileName=order.pdf`,
+      headers: { authorization: `Bearer ${alice}`, 'content-type': 'application/pdf' },
+      payload: Buffer.from('%PDF-1.7\n%%EOF\n'),
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const key = (await data.owner.query('SELECT storage_key FROM attachment WHERE owner_id = $1', [id])).rows[0].storage_key as string;
+    expect((await call(app, 'DELETE', path(`ar-invoices/${id}`), { token: alice })).status).toBe(204);
+    expect((await data.owner.query('SELECT count(*)::int AS n FROM attachment WHERE owner_id = $1', [id])).rows[0].n).toBe(0);
+    await expect(readFile(nodePath.join(attachmentDirectory(), ...key.split('/')))).rejects.toMatchObject({ code: 'ENOENT' });
+    await rm(nodePath.join(attachmentDirectory(), T.tenantId), { recursive: true, force: true });
   });
 });

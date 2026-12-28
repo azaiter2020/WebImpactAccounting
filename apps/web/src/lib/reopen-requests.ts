@@ -1,5 +1,8 @@
 /** Requests to reopen a period, approved per docs/phase-0/04 §7.3 (API: /api/v1/.../reopen-requests). */
 
+import { readApiError, type ApiError } from './api-error';
+import { translate, type Locale } from './i18n';
+
 export type Capacity = 'CONTROLLER' | 'FINANCE_DIRECTOR' | 'CFO' | 'EXTERNAL_AUDITOR';
 export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 type UserRef = { id: string; email: string | null };
@@ -45,16 +48,7 @@ function headers(token: string, json = false): Record<string, string> {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<ApiError> => readApiError(response, fallback);
 
 export async function requestReopen(
   token: string, periodId: string, input: { reason: string; evidence?: string }, fetcher: Fetch = fetch
@@ -93,10 +87,16 @@ export async function decideReopen(
 }
 
 /** "Finance director and controller". */
-export function describeCapacities(capacities: Capacity[]): string {
-  const names = capacities.map((c, i) => (i === 0 ? CAPACITY_LABELS[c] : CAPACITY_LABELS[c].toLowerCase()));
-  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+export function describeCapacities(capacities: Capacity[], locale: Locale = 'en'): string {
+  const names = capacities.map((c, i) => (i === 0 ? capacityLabel(c, locale) : capacityLabel(c, locale).toLowerCase()));
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(translate(locale, 'per.sep'))}${translate(locale, 'cap.and')}${names.at(-1)}`;
 }
+
+/** An approval capacity's name in the locale. */
+export const capacityLabel = (capacity: Capacity, locale: Locale = 'en') =>
+  (locale === 'en' ? CAPACITY_LABELS[capacity] : translate(locale, `cap.${capacity}`));
 
 /** The pending request of each period, by period id. */
 export function pendingByPeriod(requests: ReopenRequest[]): Map<string, ReopenRequest> {

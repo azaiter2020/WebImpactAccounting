@@ -1,0 +1,289 @@
+{
+ "fromDate": "2026-12-01",
+ "toDate": "2026-12-31",
+ "currency": "LBP",
+ "revenue": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000161",
+    "accountCode": "4100",
+    "accountName": "Sales of goods",
+    "amount": 1500000000,
+    "comparativeAmount": 0,
+    "variance": 1500000000,
+    "variancePercent": null,
+    "varianceFavourable": true
+   },
+   {
+    "accountId": "00000000-0000-4000-8000-000000000162",
+    "accountCode": "4200",
+    "accountName": "Services revenue",
+    "amount": 300000000,
+    "comparativeAmount": 0,
+    "variance": 300000000,
+    "variancePercent": null,
+    "varianceFavourable": true
+   }
+  ],
+  "total": 1800000000
+ },
+ "costOfSales": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000163",
+    "accountCode": "5100",
+    "accountName": "Cost of goods sold",
+    "amount": 700000000,
+    "comparativeAmount": 0,
+    "variance": 700000000,
+    "variancePercent": null,
+    "varianceFavourable": false
+   }
+  ],
+  "total": 700000000
+ },
+ "grossProfit": 1100000000,
+ "otherIncome": {
+  "accounts": [],
+  "total": 0
+ },
+ "distributionCosts": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000164",
+    "accountCode": "6600",
+    "accountName": "Marketing and advertising",
+    "amount": 60000000,
+    "comparativeAmount": 0,
+    "variance": 60000000,
+    "variancePercent": null,
+    "varianceFavourable": false
+   }
+  ],
+  "total": 60000000
+ },
+ "administrativeExpenses": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000165",
+    "accountCode": "6200",
+    "accountName": "Rent",
+    "amount": 180000000,
+    "comparativeAmount": 0,
+    "variance": 180000000,
+    "variancePercent": null,
+    "varianceFavourable": false
+   },
+   {
+    "accountId": "00000000-0000-4000-8000-000000000166",
+    "accountCode": "6400",
+    "accountName": "Office supplies",
+    "amount": 12000000,
+    "comparativeAmount": 0,
+    "variance": 12000000,
+    "variancePercent": null,
+    "varianceFavourable": false
+   }
+  ],
+  "total": 192000000
+ },
+ "otherExpenses": {
+  "accounts": [],
+  "total": 0
+ },
+ "unclassifiedExpenses": {
+  "accounts": [],
+  "total": 0
+ },
+ "operatingProfit": 848000000,
+ "financeIncome": {
+  "accounts": [],
+  "total": 0
+ },
+ "financeCosts": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000167",
+    "accountCode": "7200",
+    "accountName": "Bank charges",
+    "amount": 1500000,
+    "comparativeAmount": 0,
+    "variance": 1500000,
+    "variancePercent": null,
+    "varianceFavourable": false
+   }
+  ],
+  "total": 1500000
+ },
+ "profitBeforeTax": 846500000,
+ "incomeTax": {
+  "accounts": [],
+  "total": 0
+ },
+ "netProfit": 846500000,
+ "otherComprehensiveIncome": {
+  "notReclassified": {
+   "accounts": [],
+   "total": 0
+  },
+  "mayBeReclassified": {
+   "accounts": [],
+   "total": 0
+  },
+  "total": 0
+ },
+ "totalComprehensiveIncome": 846500000,
+ "comparative": {
+  "fromDate": "2026-11-01",
+  "toDate": "2026-11-30",
+  "currency": "LBP",
+  "revenue": {
+   "accounts": [],
+   "total": 0
+  },
+  "costOfSales": {
+   "accounts": [],
+   "total": 0
+  },
+  "grossProfit": 0,
+  "otherIncome": {
+   "accounts": [],
+   "total": 0
+  },
+  "distributionCosts": {
+   "accounts": [],
+   "total": 0
+  },
+  "administrativeExpenses": {
+   "accounts": [],
+   "total": 0
+  },
+  "otherExpenses": {
+   "accounts": [],
+   "total": 0
+  },
+  "unclassifiedExpenses": {
+   "accounts": [],
+   "total": 0
+  },
+  "operatingProfit": 0,
+  "financeIncome": {
+   "accounts": [],
+   "total": 0
+  },
+  "financeCosts": {
+   "accounts": [],
+   "total": 0
+  },
+  "profitBeforeTax": 0,
+  "incomeTax": {
+   "accounts": [],
+   "total": 0
+  },
+  "netProfit": 0,
+  "otherComprehensiveIncome": {
+   "notReclassified": {
+    "accounts": [],
+    "total": 0
+   },
+   "mayBeReclassified": {
+    "accounts": [],
+    "total": 0
+   },
+   "total": 0
+  },
+  "totalComprehensiveIncome": 0
+ },
+ "variance": {
+  "revenue.total": {
+   "amount": 1800000000,
+   "percent": null,
+   "favourable": true
+  },
+  "costOfSales.total": {
+   "amount": 700000000,
+   "percent": null,
+   "favourable": false
+  },
+  "grossProfit": {
+   "amount": 1100000000,
+   "percent": null,
+   "favourable": true
+  },
+  "otherIncome.total": {
+   "amount": 0,
+   "percent": null,
+   "favourable": null
+  },
+  "distributionCosts.total": {
+   "amount": 60000000,
+   "percent": null,
+   "favourable": false
+  },
+  "administrativeExpenses.total": {
+   "amount": 192000000,
+   "percent": null,
+   "favourable": false
+  },
+  "otherExpenses.total": {
+   "amount": 0,
+   "percent": null,
+   "favourable": null
+  },
+  "unclassifiedExpenses.total": {
+   "amount": 0,
+   "percent": null,
+   "favourable": null
+  },
+  "operatingProfit": {
+   "amount": 848000000,
+   "percent": null,
+   "favourable": true
+  },
+  "financeIncome.total": {
+   "amount": 0,
+   "percent": null,
+   "favourable": null
+  },
+  "financeCosts.total": {
+   "amount": 1500000,
+   "percent": null,
+   "favourable": false
+  },
+  "profitBeforeTax": {
+   "amount": 846500000,
+   "percent": null,
+   "favourable": true
+  },
+  "incomeTax.total": {
+   "amount": 0,
+   "percent": null,
+   "favourable": null
+  },
+  "netProfit": {
+   "amount": 846500000,
+   "percent": null,
+   "favourable": true
+  },
+  "otherComprehensiveIncome.notReclassified.total": {
+   "amount": 0,
+   "percent": null,
+   "favourable": null
+  },
+  "otherComprehensiveIncome.mayBeReclassified.total": {
+   "amount": 0,
+   "percent": null,
+   "favourable": null
+  },
+  "otherComprehensiveIncome.total": {
+   "amount": 0,
+   "percent": null,
+   "favourable": null
+  },
+  "totalComprehensiveIncome": {
+   "amount": 846500000,
+   "percent": null,
+   "favourable": true
+  }
+ }
+}

@@ -3,6 +3,8 @@
  * A configured provider's rates are loaded each weekday as shared SPOT and
  * CLOSING rates. No provider is set up yet; LBP is never taken from a feed.
  */
+import { readApiError } from './api-error';
+import { translate, type Locale } from './i18n';
 
 export type FeedRun = {
   id: string;
@@ -33,16 +35,7 @@ export type FeedStatus = {
 type Fetch = typeof fetch;
 const BASE = '/api/v1/platform/exchange-rate-feed';
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 export async function getFeedStatus(token: string, fetcher: Fetch = fetch): Promise<FeedStatus> {
   const response = await fetcher(BASE, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
@@ -62,17 +55,18 @@ export async function runFeedNow(token: string, rateDate?: string, fetcher: Fetc
 }
 
 /** The cron schedule in words, for the ones the feed uses. */
-export function describeSchedule(cron: string): string {
+export function describeSchedule(cron: string, locale: Locale = 'en'): string {
   const match = /^(\d+) (\d+) \* \* 1-5$/.exec(cron.trim());
   if (!match) return cron;
-  return `Weekdays at ${match[2]!.padStart(2, '0')}:${match[1]!.padStart(2, '0')} UTC`;
+  return translate(locale, 'feed.weekdays', { time: `${match[2]!.padStart(2, '0')}:${match[1]!.padStart(2, '0')}` });
 }
 
 /** One line on what a run did. */
-export function describeRun(run: FeedRun): string {
-  const skipped = run.skipped_currencies.length > 0 ? ` Left out: ${run.skipped_currencies.join(', ')}.` : '';
-  if (run.status === 'FAILED') return `Failed: ${run.error ?? 'no reason given'}.${skipped}`;
-  const parts = [`${run.rates_created} new rate${run.rates_created === 1 ? '' : 's'}`];
-  if (run.rates_unchanged > 0) parts.push(`${run.rates_unchanged} already on file`);
-  return `${parts.join(', ')}.${skipped}`;
+export function describeRun(run: FeedRun, locale: Locale = 'en'): string {
+  const sep = translate(locale, 'per.sep');
+  const skipped = run.skipped_currencies.length > 0 ? translate(locale, 'feed.leftOut', { list: run.skipped_currencies.join(sep) }) : '';
+  if (run.status === 'FAILED') return `${translate(locale, 'feed.failed', { error: run.error ?? translate(locale, 'feed.noReason') })}${skipped}`;
+  const parts = [translate(locale, run.rates_created === 1 ? 'feed.newOne' : 'feed.newMany', { n: run.rates_created })];
+  if (run.rates_unchanged > 0) parts.push(translate(locale, 'feed.onFile', { n: run.rates_unchanged }));
+  return `${parts.join(sep)}.${skipped}`;
 }

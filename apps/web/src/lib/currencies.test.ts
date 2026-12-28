@@ -48,3 +48,10 @@ describe('currencies', () => {
     expect(arrangeCatalogue(catalogue, 'ريال').map((c) => c.code)).toEqual(['SAR']);
   });
 });
+
+describe('currencies in Arabic', () => {
+  it('explains a locked currency in Arabic', () => {
+    expect(lockedReason(currency('LBP', { entityCurrency: true }), 'ar')).toBe('العملة الأساسية لكيان قانوني: مستخدمة دائماً');
+    expect(lockedReason(currency('USD', { restrictedAccounts: 2 }), 'ar')).toBe('حسابات نشطة لا تقبل إلا USD (2): أوقفها أولاً');
+  });
+});

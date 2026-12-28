@@ -31,12 +31,15 @@ describe.skipIf(!integrationEnabled)('background jobs', () => {
   let data: TestData;
   let T: TestTenant;
   let token: string;
+  let userId: string;
 
   beforeAll(async () => {
     app = await startApp();
     data = new TestData();
     T = await data.tenant('queue-jobs');
-    token = (await login(app, (await data.user('queue-admin', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
+    const admin = await data.user('queue-admin', { tenant: T, role: 'tenant_admin' });
+    userId = admin.id;
+    token = (await login(app, admin.email)).accessToken;
   });
 
   afterAll(async () => {
@@ -54,22 +57,31 @@ describe.skipIf(!integrationEnabled)('background jobs', () => {
     throw new Error(`${table} ${id} was never picked up`);
   }
 
-  it('runs a queued data import', async () => {
-    const res = await call(app, 'POST', '/integrations/imports', {
-      token, body: { type: 'JOURNALS', format: 'CSV', legalEntityId: T.entityId, idempotencyKey: randomUUID() },
-    });
-    expect(res.status).toBe(202);
-    expect(res.body.status).toBe('QUEUED');
-    const row = await completed('data_import', res.body.id);
-    expect(row).toMatchObject({ status: 'COMPLETED', summary: { queued: true } });
+  it('answers at once that there is no general import or export, and keeps nothing', async () => {
+    const body = { type: 'JOURNALS', format: 'CSV', legalEntityId: T.entityId, idempotencyKey: randomUUID() };
+    const asked = await call(app, 'POST', '/integrations/imports', { token, body });
+    expect([asked.status, asked.body.code]).toEqual([501, 'import_not_available']);
+    const out = await call(app, 'POST', '/integrations/exports', { token, body });
+    expect([out.status, out.body.code]).toEqual([501, 'export_not_available']);
+    for (const table of ['data_import', 'data_export']) {
+      expect((await data.owner.query(`SELECT 1 FROM ${table} WHERE tenant_id = $1`, [T.tenantId])).rowCount).toBe(0);
+    }
   });
 
-  it('runs a queued data export', async () => {
-    const res = await call(app, 'POST', '/integrations/exports', {
-      token, body: { type: 'TRIAL_BALANCE', format: 'JSON', legalEntityId: T.entityId, idempotencyKey: randomUUID() },
-    });
-    expect(res.status).toBe(202);
-    expect(res.body.status).toBe('QUEUED');
-    expect((await completed('data_export', res.body.id)).status).toBe('COMPLETED');
+  it('fails an import left in the queue saying no importer is built, rather than claiming it ran', async () => {
+    const id = (await data.owner.query(
+      `INSERT INTO data_import (tenant_id, legal_entity_id, import_type, source_format, status, summary, idempotency_key, created_by)
+       VALUES ($1, $2, 'JOURNALS', 'CSV', 'QUEUED', '{}', $3, $4) RETURNING id`, [T.tenantId, T.entityId, randomUUID(), userId])).rows[0].id;
+    await app.queue!.send('data_import', { importId: id, tenantId: T.tenantId });
+    const row = await completed('data_import', id);
+    expect(row).toMatchObject({ status: 'FAILED', summary: {}, error_details: [{ code: 'no_engine', message: 'No importer is built for JOURNALS from CSV' }] });
+  });
+
+  it('fails an export left in the queue saying no exporter is built', async () => {
+    const id = (await data.owner.query(
+      `INSERT INTO data_export (tenant_id, legal_entity_id, export_type, destination_format, parameters, status, idempotency_key, created_by)
+       VALUES ($1, $2, 'TRIAL_BALANCE', 'JSON', '{}', 'QUEUED', $3, $4) RETURNING id`, [T.tenantId, T.entityId, randomUUID(), userId])).rows[0].id;
+    await app.queue!.send('data_export', { exportId: id, tenantId: T.tenantId });
+    expect(await completed('data_export', id)).toMatchObject({ status: 'FAILED', error_message: 'No exporter is built for TRIAL_BALANCE to JSON' });
   });
 });

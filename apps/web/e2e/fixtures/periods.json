@@ -1,0 +1,232 @@
+{
+ "periods": [
+  {
+   "id": "00000000-0000-4000-8000-000000000006",
+   "periodNumber": 1,
+   "name": "January 2026",
+   "startDate": "2026-01-01",
+   "endDate": "2026-01-31",
+   "state": "SOFT_CLOSE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000007",
+   "periodNumber": 2,
+   "name": "February 2026",
+   "startDate": "2026-02-01",
+   "endDate": "2026-02-28",
+   "state": "SOFT_CLOSE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000008",
+   "periodNumber": 3,
+   "name": "March 2026",
+   "startDate": "2026-03-01",
+   "endDate": "2026-03-31",
+   "state": "SOFT_CLOSE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000004",
+   "periodNumber": 4,
+   "name": "April 2026",
+   "startDate": "2026-04-01",
+   "endDate": "2026-04-30",
+   "state": "SOFT_CLOSE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000009",
+   "periodNumber": 5,
+   "name": "May 2026",
+   "startDate": "2026-05-01",
+   "endDate": "2026-05-31",
+   "state": "FUTURE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000010",
+   "periodNumber": 6,
+   "name": "June 2026",
+   "startDate": "2026-06-01",
+   "endDate": "2026-06-30",
+   "state": "FUTURE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000011",
+   "periodNumber": 7,
+   "name": "July 2026",
+   "startDate": "2026-07-01",
+   "endDate": "2026-07-31",
+   "state": "FUTURE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000012",
+   "periodNumber": 8,
+   "name": "August 2026",
+   "startDate": "2026-08-01",
+   "endDate": "2026-08-31",
+   "state": "FUTURE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000013",
+   "periodNumber": 9,
+   "name": "September 2026",
+   "startDate": "2026-09-01",
+   "endDate": "2026-09-30",
+   "state": "FUTURE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000014",
+   "periodNumber": 10,
+   "name": "October 2026",
+   "startDate": "2026-10-01",
+   "endDate": "2026-10-31",
+   "state": "FUTURE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000015",
+   "periodNumber": 11,
+   "name": "November 2026",
+   "startDate": "2026-11-01",
+   "endDate": "2026-11-30",
+   "state": "FUTURE",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000016",
+   "periodNumber": 12,
+   "name": "December 2026",
+   "startDate": "2026-12-01",
+   "endDate": "2026-12-31",
+   "state": "OPEN",
+   "fiscalYear": 2026,
+   "calendarName": "FY2026",
+   "closedAt": null,
+   "lockedAt": null,
+   "reopenedAt": null,
+   "reopenReason": null,
+   "pendingJournals": {
+    "draft": 0,
+    "submitted": 0,
+    "approved": 0
+   }
+  }
+ ]
+}

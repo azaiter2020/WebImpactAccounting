@@ -24,4 +24,10 @@ describe('outputDifferences', () => {
     expect(outputDifferences({ a: 1, b: 2, c: 3 }, { a: 0, b: 0, c: 0 }, 2)).toEqual(['a', 'b']);
     expect(outputDifferences({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] })).toEqual([]);
   });
+
+  it('takes an amount saved as a number (before G-14) and the same amount as a decimal string as equal', () => {
+    const saved = { total: 1250.5, lines: [{ amount: -30, code: '1000' }], percent: 12.5 };
+    expect(outputDifferences(saved, { total: '1250.5000', lines: [{ amount: '-30.0000', code: '1000' }], percent: 12.5 })).toEqual([]);
+    expect(outputDifferences(saved, { total: '1250.5001', lines: [{ amount: '-30.0000', code: '1000' }], percent: 12.5 })).toEqual(['total']);
+  });
 });

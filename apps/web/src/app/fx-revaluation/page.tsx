@@ -1,31 +1,32 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
+import Link from 'next/link';
+import { Printer } from 'lucide-react';
+import { fxRunPrintHref } from '../../lib/fx-run-print';
 import { FormEvent, useEffect, useState } from 'react';
+import { LoadProblem } from '../../components/LoadProblem';
+import { AppLink } from '../../components/AppLink';
+import { useLocale } from '../../components/LocaleProvider';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
 import { can } from '../../lib/access';
 import {
-  MissingRatesError, RATE_TYPES, accountLabel, describeJournalStatus, formatAmount, getPolicy, listAccounts, listRuns, periodLabel,
+  MissingRatesError, RATE_TYPES, accountLabel, postableAccounts, accountName, describeJournalStatus, rateTypeLabel, formatAmount, getPolicy, listAccounts, listRuns, periodLabel,
   policyForm, policyInput, policyProblem, revaluableAccounts, revaluablePeriods, runRevaluation, savePolicy, suggestPeriod,
   getRealizedAccounts, profitAndLossAccounts, realizedProblem, saveRealizedAccounts,
   type Account, type Policy, type PolicyForm, type RateType, type RealizedAccounts, type RealizedAccountsInput, type Run,
 } from '../../lib/fx-revaluation';
-import { listPeriods, localToday, type Period } from '../../lib/periods';
+import { listPeriods, localToday, periodLabel as periodTitle, type Period } from '../../lib/periods';
+import { useLoads } from '../../lib/use-loads';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `fx-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-const RATE_TYPE_LABELS: Record<RateType, string> = {
-  CLOSING: 'Closing rate',
-  SPOT: 'Spot rate',
-  AVERAGE: 'Average rate',
-  AGREED: 'Agreed rate',
-  HISTORICAL: 'Historical rate',
-};
 
 export default function FxRevaluationPage() {
   const { token, entityId, access } = useSession();
+  const { locale, t } = useLocale();
   // What the user's current permissions allow (all while unknown; the API decides anyway).
   const allowed = { policy: can(access, 'fxPolicy'), revalue: can(access, 'fxRevalue') };
   // undefined: loading; null: no policy recorded.
@@ -43,21 +44,24 @@ export default function FxRevaluationPage() {
   // One key per run attempt: retrying after a lost reply returns the same run, not a second journal.
   const [runKey, setRunKey] = useState(newKey);
 
+  const loads = useLoads();
+  const { watch } = loads;
+
   useEffect(() => {
     if (!entityId) return;
     let current = true;
     getPolicy(token, entityId).then(
       (loaded) => { if (current) setPolicy(loaded); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the FX revaluation policy')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fx.loadPolicyFailed'))); },
     );
     listRuns(token, entityId).then(
       (loaded) => { if (current) setRuns(loaded); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the revaluation runs')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fx.loadRunsFailed'))); },
     );
-    listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, () => { if (current) setAccounts([]); });
-    listPeriods(token, entityId).then((loaded) => { if (current) setPeriods(loaded); }, () => { if (current) setPeriods([]); });
+    watch('listAccounts', listAccounts(token, entityId).then((loaded) => { if (current) setAccounts(loaded); }, (e: unknown) => { if (current) setAccounts([]); throw e; }));
+    watch('listPeriods', listPeriods(token, entityId).then((loaded) => { if (current) setPeriods(loaded); }, (e: unknown) => { if (current) setPeriods([]); throw e; }));
     return () => { current = false; };
-  }, [entityId, token]);
+  }, [entityId, token, t, watch]);
 
   useEffect(() => {
     if (periods && !periodId) setPeriodId(suggestPeriod(periods, localToday(new Date())));
@@ -65,7 +69,7 @@ export default function FxRevaluationPage() {
 
   const periodName = (id: string) => {
     const found = periods?.find((p) => p.id === id);
-    return found ? (found.name ?? `Period ${found.periodNumber}`) : id;
+    return found ? periodTitle(found, locale) : id;
   };
   const openPeriods = periods ? revaluablePeriods(periods) : [];
 
@@ -76,9 +80,9 @@ export default function FxRevaluationPage() {
     try {
       setPolicy(await savePolicy(token, entityId, policyInput(form)));
       setEditing(false);
-      setNotice('Policy saved. The next revaluation uses it.');
+      setNotice(t('fx.saved'));
     } catch (e) {
-      setError(message(e, 'Unable to save the FX revaluation policy'));
+      setError(errorText(e, t, t('fx.saveFailed')));
     } finally {
       setBusy(false);
     }
@@ -98,17 +102,15 @@ export default function FxRevaluationPage() {
         setNotice(outcome.message);
       } else {
         const { run } = outcome;
-        setNotice(
-          `${outcome.created ? 'Revaluation drafted' : 'This revaluation was already drafted'} at ${run.revaluationDate}:`
-          + ` gain ${formatAmount(run.totalGain)}, loss ${formatAmount(run.totalLoss)}. The journal is a draft: submit it for approval, then post it.`,
-        );
+        setNotice(t(outcome.created ? 'fx.drafted' : 'fx.alreadyDrafted', {
+          date: run.revaluationDate, gain: formatAmount(run.totalGain), loss: formatAmount(run.totalLoss),
+        }));
         setRuns(await listRuns(token, entityId));
       }
     } catch (e) {
-      // A refusal is final for this attempt: the next click is a new request.
-      setRunKey(newKey());
+      // The key stays: if the run was made but the reply was lost, trying again finds it.
       if (e instanceof MissingRatesError) setMissingRates(e.missingRates);
-      setError(message(e, 'Unable to run the revaluation'));
+      setError(errorText(e, t, t('fx.runFailed')));
     } finally {
       setBusy(false);
     }
@@ -118,8 +120,10 @@ export default function FxRevaluationPage() {
     <div className="shell">
       <Sidebar active="fx-revaluation" />
       <main className="main">
-        <div className="topbar"><h1>FX revaluation</h1><a className="button secondary" href="/periods">Periods</a></div>
+        <PageHeader screen="fx-revaluation" title="FX revaluation"
+          actions={<AppLink className="button secondary" href="/periods">{t('fx.periods')}</AppLink>} />
 
+        <LoadProblem loads={loads} />
         <SessionNotice />
         {error && (
           <div className="error" role="alert">
@@ -127,7 +131,7 @@ export default function FxRevaluationPage() {
             {missingRates.length > 0 && (
               <>
                 <ul>{missingRates.map((r) => <li key={r}>{r}</li>)}</ul>
-                <p>Record the missing exchange rates, then run the revaluation again.</p>
+                <p>{t('fx.missingAfter')}</p>
               </>
             )}
           </div>
@@ -135,46 +139,41 @@ export default function FxRevaluationPage() {
         {notice && <p className="success" role="status">{notice}</p>}
 
         <section className="panel">
-          <h2>Policy</h2>
-          {entityId && policy === undefined && !error && <p className="empty">Loading the policy…</p>}
+          <h2>{t('fx.policy')}</h2>
+          {entityId && policy === undefined && !error && <p className="empty">{t('fx.loadingPolicy')}</p>}
           {policy === null && (
-            <p className="empty">
-              This entity has no FX revaluation policy, so nothing is revalued. The rate type, the rate source and the accounts
-              {' '}to revalue are an accounting decision: record them here once they are signed off, with the reference of that approval.
-            </p>
+            <p className="empty">{t('fx.noPolicy')}</p>
           )}
           {policy && !editing && <PolicySummary policy={policy} accounts={accounts ?? []} />}
           {allowed.policy && policy !== undefined && !editing && (
             <div className="actions">
               <button className="button secondary" type="button" disabled={!token || busy}
                 onClick={() => { setError(''); setNotice(''); setEditing(true); }}>
-                {policy ? 'Change the policy' : 'Record the approved policy'}
+                {policy ? t('fx.changePolicy') : t('fx.recordPolicy')}
               </button>
             </div>
           )}
           {allowed.policy && editing && (
             accounts === null
-              ? <p className="empty">Loading the accounts…</p>
+              ? <p className="empty">{t('fx.loadingAccounts')}</p>
               : <PolicyEditor policy={policy ?? null} accounts={accounts} busy={busy} onSave={(form) => void save(form)} onCancel={() => setEditing(false)} />
           )}
         </section>
 
         {allowed.revalue && policy && (
           <section className="panel">
-            <h2>Revalue</h2>
+            <h2>{t('fx.revalue')}</h2>
             <p className="muted">
-              Revalues the foreign-currency balances of the policy accounts at the {RATE_TYPE_LABELS[policy.rateType].toLowerCase()} on
-              {' '}or before the period end, and drafts one journal against the unrealized gain and loss accounts. The journal still
-              {' '}needs approval before it is posted. A run each night drafts the oldest ended open period on its own.
+              {t('fx.revalueIntro', { rate: locale === 'en' ? rateTypeLabel(policy.rateType).toLowerCase() : rateTypeLabel(policy.rateType, locale) })}
             </p>
-            {periods && openPeriods.length === 0 && <p className="empty">No open or soft-closed period to revalue.</p>}
+            {periods && openPeriods.length === 0 && <p className="empty">{t('fx.noOpenPeriod')}</p>}
             {openPeriods.length > 0 && (
               <form className="inline-form" onSubmit={revalue}>
-                <label htmlFor="fx-period">Period</label>
+                <label htmlFor="fx-period">{t('fx.period')}</label>
                 <select id="fx-period" required value={periodId} onChange={(e) => { setPeriodId(e.target.value); setRunKey(newKey()); }}>
-                  {openPeriods.map((p) => <option key={p.id} value={p.id}>{periodLabel(p)}</option>)}
+                  {openPeriods.map((p) => <option key={p.id} value={p.id}>{periodLabel(p, locale)}</option>)}
                 </select>
-                <button className="button" type="submit" disabled={!token || busy || !periodId}>Run the revaluation</button>
+                <button className="button" type="submit" disabled={!token || busy || !periodId}>{t('fx.run')}</button>
               </form>
             )}
           </section>
@@ -183,36 +182,37 @@ export default function FxRevaluationPage() {
         <RealizedFxPanel token={token} entityId={entityId} accounts={accounts} canEdit={allowed.policy} />
 
         <section className="panel">
-          <h2>Runs</h2>
-          {entityId && runs && runs.length === 0 && <p className="empty">No revaluation has been run yet.</p>}
+          <h2>{t('fx.runs')}</h2>
+          {entityId && runs && runs.length === 0 && <p className="empty">{t('fx.noRuns')}</p>}
           {runs && runs.length > 0 && (
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Date</th><th>Period</th><th>Rates</th><th>Gain</th><th>Loss</th><th>Journal</th><th aria-label="Lines" /></tr>
+                  <tr><th>{t('fx.col.date')}</th><th>{t('fx.period')}</th><th>{t('fx.col.rates')}</th><th>{t('fx.col.gain')}</th><th>{t('fx.col.loss')}</th><th>{t('fx.col.journal')}</th><th aria-label={t('fx.col.lines')} /></tr>
                 </thead>
                 <tbody>
                   {runs.map((run) => (
                       <tr key={run.id}>
-                        <td>{run.revaluationDate}</td>
+                        <td className="date-range">{run.revaluationDate}</td>
                         <td>{periodName(run.periodId)}</td>
                         <td>
-                          {RATE_TYPE_LABELS[run.rateType as RateType] ?? run.rateType}
-                          {run.rateSource && `, ${run.rateSource}`}
-                          {run.officialRatesOnly && ', official only'}
+                          {[rateTypeLabel(run.rateType, locale), run.rateSource, run.officialRatesOnly && t('fx.officialOnly')].filter(Boolean).join(t('per.sep'))}
                         </td>
                         <td>{formatAmount(run.totalGain)}</td>
                         <td>{formatAmount(run.totalLoss)}</td>
                         <td>
                           {run.journalId
-                            ? <a href={`/journals?id=${encodeURIComponent(run.journalId)}`}>{describeJournalStatus(run.journalStatus)}</a>
-                            : describeJournalStatus(run.journalStatus)}
+                            ? <AppLink href={`/journals?id=${encodeURIComponent(run.journalId)}`}>{describeJournalStatus(run.journalStatus, locale)}</AppLink>
+                            : describeJournalStatus(run.journalStatus, locale)}
                         </td>
                         <td>
                           <details>
-                            <summary>{run.lines.length} line(s)</summary>
+                            <summary>{t(run.lines.length === 1 ? 'fx.linesOne' : 'fx.linesMany', { n: run.lines.length })}</summary>
                             <RunLines run={run} accounts={accounts ?? []} />
                           </details>
+                          <Link className="icon-button" href={fxRunPrintHref(run.id)} aria-label={t('fxprint.printOf', { date: run.revaluationDate })} title={t('fxprint.printOf', { date: run.revaluationDate })}>
+                            <Printer size={16} aria-hidden="true" />
+                          </Link>
                         </td>
                       </tr>
                   ))}
@@ -227,23 +227,25 @@ export default function FxRevaluationPage() {
 }
 
 function PolicySummary({ policy, accounts }: { policy: Policy; accounts: Account[] }) {
+  const { locale, t } = useLocale();
+  const rate = rateTypeLabel(policy.rateType, locale);
   return (
     <dl className="facts">
-      <dt>Rates</dt>
+      <dt>{t('fx.col.rates')}</dt>
       <dd>
-        {RATE_TYPE_LABELS[policy.rateType]}{policy.rateSource ? ` from ${policy.rateSource}` : ', any source'}
-        {policy.officialRatesOnly && ', official rates only'}
+        {policy.rateSource ? t('fx.rateFrom', { rate, source: policy.rateSource }) : t('fx.rateAny', { rate })}
+        {policy.officialRatesOnly && `${t('per.sep')}${t('fx.officialRates')}`}
       </dd>
-      <dt>Unrealized gain</dt><dd>{accountLabel(accounts, policy.unrealizedGainAccountId)}</dd>
-      <dt>Unrealized loss</dt><dd>{accountLabel(accounts, policy.unrealizedLossAccountId)}</dd>
-      <dt>Revalued accounts</dt>
+      <dt>{t('fx.gainUnrealized')}</dt><dd>{accountLabel(accounts, policy.unrealizedGainAccountId, locale)}</dd>
+      <dt>{t('fx.lossUnrealized')}</dt><dd>{accountLabel(accounts, policy.unrealizedLossAccountId, locale)}</dd>
+      <dt>{t('fx.revalued')}</dt>
       <dd>
         {policy.accountIds.length === 0
-          ? 'None: add the monetary asset and liability accounts to revalue'
-          : policy.accountIds.map((id) => accountLabel(accounts, id)).join(', ')}
+          ? t('fx.noneRevalued')
+          : policy.accountIds.map((id) => accountLabel(accounts, id, locale)).join(t('per.sep'))}
       </dd>
-      <dt>Approved in</dt><dd>{policy.approvalReference}</dd>
-      <dt>Recorded</dt><dd>{policy.updatedAt.slice(0, 10)}</dd>
+      <dt>{t('fx.approvedIn')}</dt><dd>{policy.approvalReference}</dd>
+      <dt>{t('fx.recorded')}</dt><dd>{policy.updatedAt.slice(0, 10)}</dd>
     </dl>
   );
 }
@@ -255,9 +257,10 @@ function PolicyEditor({ policy, accounts, busy, onSave, onCancel }: {
   onSave: (form: PolicyForm) => void;
   onCancel: () => void;
 }) {
+  const { locale, t } = useLocale();
   const [form, setForm] = useState<PolicyForm>(() => policyForm(policy));
   const [submitted, setSubmitted] = useState(false);
-  const problem = policyProblem(form);
+  const problem = policyProblem(form, locale);
   const candidates = revaluableAccounts(accounts);
   const set = <K extends keyof PolicyForm>(field: K, value: PolicyForm[K]) => setForm((f) => ({ ...f, [field]: value }));
   const toggle = (id: string, on: boolean) =>
@@ -266,8 +269,8 @@ function PolicyEditor({ policy, accounts, busy, onSave, onCancel }: {
   if (accounts.length === 0) {
     return (
       <div className="inline-form">
-        <span>No accounts to choose from: this entity has no active accounts, or you cannot read its chart of accounts.</span>
-        <button className="button secondary" type="button" onClick={onCancel}>Close</button>
+        <span>{t('fx.noAccounts')}</span>
+        <button className="button secondary" type="button" onClick={onCancel}>{t('fx.close')}</button>
       </div>
     );
   }
@@ -275,41 +278,41 @@ function PolicyEditor({ policy, accounts, busy, onSave, onCancel }: {
   return (
     <form className="form" onSubmit={(event) => { event.preventDefault(); setSubmitted(true); if (!problem) onSave(form); }}>
       <div className="field">
-        <label htmlFor="fx-rate-type">Rate type</label>
+        <label htmlFor="fx-rate-type">{t('fx.rateType')}</label>
         <select id="fx-rate-type" value={form.rateType} onChange={(e) => set('rateType', e.target.value as RateType)}>
-          {RATE_TYPES.map((t) => <option key={t} value={t}>{RATE_TYPE_LABELS[t]}</option>)}
+          {RATE_TYPES.map((type) => <option key={type} value={type}>{rateTypeLabel(type, locale)}</option>)}
         </select>
       </div>
       <div className="field">
-        <label htmlFor="fx-rate-source">Rate source</label>
-        <input id="fx-rate-source" maxLength={50} placeholder="Any source" value={form.rateSource}
+        <label htmlFor="fx-rate-source">{t('fx.rateSource')}</label>
+        <input id="fx-rate-source" maxLength={50} placeholder={t('fx.anySource')} value={form.rateSource}
           onChange={(e) => set('rateSource', e.target.value)} />
       </div>
       <fieldset className="field full choice">
-        <legend>Rates</legend>
+        <legend>{t('fx.col.rates')}</legend>
         <label>
           <input type="checkbox" checked={form.officialRatesOnly} onChange={(e) => set('officialRatesOnly', e.target.checked)} />
-          {' '}Use official rates only
+          {' '}{t('fx.officialOnlyCheck')}
         </label>
       </fieldset>
       <div className="field">
-        <label htmlFor="fx-gain">Unrealized gain account</label>
+        <label htmlFor="fx-gain">{t('fx.gainAccount')}</label>
         <select id="fx-gain" required value={form.unrealizedGainAccountId} onChange={(e) => set('unrealizedGainAccountId', e.target.value)}>
-          <option value="">Choose an account</option>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+          <option value="">{t('fx.chooseAccount')}</option>
+          {postableAccounts(accounts, undefined, form.unrealizedGainAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
         </select>
       </div>
       <div className="field">
-        <label htmlFor="fx-loss">Unrealized loss account</label>
+        <label htmlFor="fx-loss">{t('fx.lossAccount')}</label>
         <select id="fx-loss" required value={form.unrealizedLossAccountId} onChange={(e) => set('unrealizedLossAccountId', e.target.value)}>
-          <option value="">Choose an account</option>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+          <option value="">{t('fx.chooseAccount')}</option>
+          {postableAccounts(accounts, undefined, form.unrealizedLossAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
         </select>
       </div>
       <fieldset className="field full">
-        <legend>Accounts to revalue (monetary assets and liabilities)</legend>
+        <legend>{t('fx.toRevalue')}</legend>
         {candidates.length === 0
-          ? <p className="empty">This entity has no active asset or liability account.</p>
+          ? <p className="empty">{t('fx.noCandidates')}</p>
           : (
             <div className="account-checklist">
               {candidates.map((a) => (
@@ -317,38 +320,39 @@ function PolicyEditor({ policy, accounts, busy, onSave, onCancel }: {
                   <input type="checkbox" checked={form.accountIds.includes(a.id)}
                     disabled={a.id === form.unrealizedGainAccountId || a.id === form.unrealizedLossAccountId}
                     onChange={(e) => toggle(a.id, e.target.checked)} />
-                  {' '}{a.code} {a.nameEn} <span className="muted">{a.accountType === 'ASSET' ? 'asset' : 'liability'}</span>
+                  {' '}{accountName(a, locale)} <span className="muted">{a.accountType === 'ASSET' ? t('fx.asset') : t('fx.liability')}</span>
                 </label>
               ))}
             </div>
           )}
-        <p className="muted">{form.accountIds.length} selected. Leave out non-monetary items such as inventory, prepayments and fixed assets.</p>
+        <p className="muted">{t('fx.selected', { n: form.accountIds.length })}</p>
       </fieldset>
       <div className="field full">
-        <label htmlFor="fx-approval">Approval reference</label>
-        <input id="fx-approval" required maxLength={500} placeholder="e.g. CFO memo 2026-14, board minutes of 3 December"
+        <label htmlFor="fx-approval">{t('fx.approvalRef')}</label>
+        <input id="fx-approval" required maxLength={500} placeholder={t('fx.approvalPlaceholder')}
           value={form.approvalReference} onChange={(e) => set('approvalReference', e.target.value)} />
       </div>
-      {submitted && problem && <p className="error full-line">{problem}</p>}
+      {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
       <div className="actions">
-        <button className="button" type="submit" disabled={busy}>Save the policy</button>
-        <button className="button secondary" type="button" onClick={onCancel}>Cancel</button>
+        <button className="button" type="submit" disabled={busy}>{t('fx.savePolicy')}</button>
+        <button className="button secondary" type="button" onClick={onCancel}>{t('fx.cancel')}</button>
       </div>
     </form>
   );
 }
 
 function RunLines({ run, accounts }: { run: Run; accounts: Account[] }) {
-  if (run.lines.length === 0) return <p className="empty">No lines.</p>;
+  const { locale, t } = useLocale();
+  if (run.lines.length === 0) return <p className="empty">{t('fx.noLines')}</p>;
   return (
     <table>
       <thead>
-        <tr><th>Account</th><th>Currency</th><th>Balance</th><th>Carrying</th><th>Rate</th><th>Revalued</th><th>Difference</th></tr>
+        <tr><th>{t('fx.l.account')}</th><th>{t('fx.l.currency')}</th><th>{t('fx.l.balance')}</th><th>{t('fx.l.carrying')}</th><th>{t('fx.l.rate')}</th><th>{t('fx.l.revalued')}</th><th>{t('fx.l.difference')}</th></tr>
       </thead>
       <tbody>
         {run.lines.map((line) => (
           <tr key={`${line.accountId}-${line.currency}`}>
-            <td>{accountLabel(accounts, line.accountId)}</td>
+            <td>{accountLabel(accounts, line.accountId, locale)}</td>
             <td>{line.currency}</td>
             <td>{formatAmount(line.balanceTxn)}</td>
             <td>{formatAmount(line.carryingFunc)}</td>
@@ -371,18 +375,19 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const { locale, t } = useLocale();
 
   useEffect(() => {
     if (!entityId) return;
     let current = true;
     getRealizedAccounts(token, entityId).then(
       (loaded) => { if (current) { setSaved(loaded); setForm(loaded ?? { gainAccountId: '', lossAccountId: '' }); } },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the realized FX accounts')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('fx.r.loadFailed'))); },
     );
     return () => { current = false; };
-  }, [token, entityId]);
+  }, [token, entityId, t]);
 
-  const problem = realizedProblem(form);
+  const problem = realizedProblem(form, locale);
   const candidates = profitAndLossAccounts(accounts ?? []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -396,7 +401,7 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
       setEditing(false);
       setSubmitted(false);
     } catch (e) {
-      setError(message(e, 'Unable to save the realized FX accounts'));
+      setError(errorText(e, t, t('fx.r.saveFailed')));
     } finally {
       setBusy(false);
     }
@@ -404,48 +409,45 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
 
   return (
     <section className="panel">
-      <h2>Realized gains and losses</h2>
-      <p className="muted">
-        When a customer receipt or supplier payment settles an invoice at a different exchange rate than the invoice&apos;s, the
-        {' '}difference is a realized gain or loss, posted here. Until these accounts are set, such a settlement is refused.
-      </p>
+      <h2>{t('fx.r.title')}</h2>
+      <p className="muted">{t('fx.r.intro')}</p>
       {error && <p className="error" role="alert">{error}</p>}
-      {saved === undefined && !error && <p className="empty">Loading…</p>}
-      {saved === null && !editing && <p className="empty">No realized FX accounts are set for this entity.</p>}
+      {saved === undefined && !error && <p className="empty">{t('fx.r.loading')}</p>}
+      {saved === null && !editing && <p className="empty">{t('fx.r.none')}</p>}
       {saved && !editing && (
         <dl className="facts">
-          <dt>Realized gain</dt><dd>{accountLabel(accounts ?? [], saved.gainAccountId)}</dd>
-          <dt>Realized loss</dt><dd>{accountLabel(accounts ?? [], saved.lossAccountId)}</dd>
+          <dt>{t('fx.r.gain')}</dt><dd>{accountLabel(accounts ?? [], saved.gainAccountId, locale)}</dd>
+          <dt>{t('fx.r.loss')}</dt><dd>{accountLabel(accounts ?? [], saved.lossAccountId, locale)}</dd>
         </dl>
       )}
       {canEdit && saved !== undefined && !editing && (
         <div className="actions">
           <button className="button secondary" type="button" onClick={() => { setForm(saved ?? { gainAccountId: '', lossAccountId: '' }); setEditing(true); }}>
-            {saved ? 'Change the accounts' : 'Set the accounts'}
+            {saved ? t('fx.r.change') : t('fx.r.set')}
           </button>
         </div>
       )}
       {editing && (
         <form className="form" onSubmit={(e) => void save(e)}>
           <div className="field">
-            <label htmlFor="fx-realized-gain">Realized gain account</label>
+            <label htmlFor="fx-realized-gain">{t('fx.r.gainAccount')}</label>
             <select id="fx-realized-gain" required value={form.gainAccountId} onChange={(e) => setForm({ ...form, gainAccountId: e.target.value })}>
-              <option value="">Choose an account</option>
-              {candidates.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+              <option value="">{t('fx.chooseAccount')}</option>
+              {candidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
           </div>
           <div className="field">
-            <label htmlFor="fx-realized-loss">Realized loss account</label>
+            <label htmlFor="fx-realized-loss">{t('fx.r.lossAccount')}</label>
             <select id="fx-realized-loss" required value={form.lossAccountId} onChange={(e) => setForm({ ...form, lossAccountId: e.target.value })}>
-              <option value="">Choose an account</option>
-              {candidates.map((a) => <option key={a.id} value={a.id}>{a.code} {a.nameEn}</option>)}
+              <option value="">{t('fx.chooseAccount')}</option>
+              {candidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
           </div>
-          {accounts !== null && candidates.length === 0 && <p className="error full-line">This entity has no active revenue or expense accounts to choose.</p>}
-          {submitted && problem && <p className="error full-line">{problem}</p>}
+          {accounts !== null && candidates.length === 0 && <p className="error full-line">{t('fx.r.noCandidates')}</p>}
+          {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
           <div className="actions">
-            <button className="button" type="submit" disabled={busy}>Save</button>
-            <button className="button secondary" type="button" onClick={() => setEditing(false)}>Cancel</button>
+            <button className="button" type="submit" disabled={busy}>{t('fx.r.save')}</button>
+            <button className="button secondary" type="button" onClick={() => setEditing(false)}>{t('fx.cancel')}</button>
           </div>
         </form>
       )}

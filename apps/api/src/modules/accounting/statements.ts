@@ -1,21 +1,28 @@
 import { Money } from '@impact-erp/domain';
+import { refusal, type Refusal } from '../../utils/refusal.js';
 import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from './balance-sheet.js';
 import { buildCashFlow, type CashFlowLine } from './cash-flow.js';
 import { buildChangesInEquity, type EquityMovements } from './changes-in-equity.js';
 import { buildProfitAndLoss, type ProfitAndLossSection } from './profit-and-loss.js';
+import { dimensionConditions, type DimensionFilter } from './dimension-filter.js';
 import { YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 
 /** Runs a query: fastify.pg or a transaction client. */
 export type Query = (sql: string, params: unknown[]) => Promise<{ rows: any[] }>;
 
-const n = Money.toNumber;
+const n = (m: Parameters<typeof Money.toString>[0]) => Money.toString(m);
+/** A zero amount as the statements write it. */
+export const ZERO = n(0);
 
 // ==================== STATEMENTS ====================
-// Each returns the statement's response body (amounts as numbers) for a
+// Each returns the statement's response body (amounts as exact decimal strings) for a
 // window or a date, so a route can build it twice: for the report and for
 // its comparison.
 
-export async function profitAndLossBody(q: Query, entityId: string, fromDate: string, toDate: string) {
+/** The P&L over a window, amounts as Money (profitAndLossBody gives the response body). */
+export async function profitAndLossOf(q: Query, entityId: string, fromDate: string, toDate: string, dimensions?: DimensionFilter) {
+  const params: unknown[] = [entityId, fromDate, toDate];
+  const tagged = dimensionConditions(dimensions, params);
   // Posted journals (posted_at stays set on a REVERSED one; its reversal offsets it).
   const result = await q(
     `SELECT a.id AS account_id, a.code AS account_code, a.name_en AS account_name, a.account_type, a.pl_classification,
@@ -24,7 +31,7 @@ export async function profitAndLossBody(q: Query, entityId: string, fromDate: st
      JOIN journal_header jh ON jh.id = jl.journal_id
      JOIN account a ON a.id = jl.account_id
      WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL
-       AND jh.accounting_date BETWEEN $2::date AND $3::date
+       AND jh.accounting_date BETWEEN $2::date AND $3::date${tagged}
        AND (
          a.account_type IN ('REVENUE', 'EXPENSE')
          -- OCI: an OCI reserve's movements from journals that touch something
@@ -37,10 +44,13 @@ export async function profitAndLossBody(q: Query, entityId: string, fromDate: st
        AND jh.source <> '${YEAR_END_CLOSE_SOURCE}'
      GROUP BY a.id, a.code, a.name_en, a.account_type, a.pl_classification, a.oci_classification
      ORDER BY a.code`,
-    [entityId, fromDate, toDate]
+    params
   );
+  return buildProfitAndLoss(result.rows);
+}
 
-  const pl = buildProfitAndLoss(result.rows);
+export async function profitAndLossBody(q: Query, entityId: string, fromDate: string, toDate: string, dimensions?: DimensionFilter) {
+  const pl = await profitAndLossOf(q, entityId, fromDate, toDate, dimensions);
   const section = (sec: ProfitAndLossSection) => ({
     accounts: sec.accounts.map((l) => ({ ...l, amount: n(l.amount) })),
     total: n(sec.total),
@@ -161,7 +171,8 @@ export async function changesInEquityBody(q: Query, entityId: string, fromDate: 
   };
 }
 
-export async function balanceSheetBody(q: Query, entityId: string, asOf: string) {
+/** The balance sheet at a date, amounts as Money (balanceSheetBody gives the response body). */
+export async function balanceSheetOf(q: Query, entityId: string, asOf: string) {
   // Every journal that reached the ledger: posted_at is set on POSTED journals
   // and stays set when a journal is later REVERSED (its reversal offsets it).
   const result = await q(
@@ -175,8 +186,11 @@ export async function balanceSheetBody(q: Query, entityId: string, asOf: string)
      ORDER BY a.code`,
     [entityId, asOf]
   );
+  return buildBalanceSheet(result.rows);
+}
 
-  const sheet = buildBalanceSheet(result.rows);
+export async function balanceSheetBody(q: Query, entityId: string, asOf: string) {
+  const sheet = await balanceSheetOf(q, entityId, asOf);
   const lines = (l: Array<{ accountCode: string; accountName: string; amount: Money }>) =>
     l.map((x) => ({ ...x, amount: n(x.amount) }));
   const group = (g: StatementGroup) => ({ accounts: lines(g.accounts), total: n(g.total) });
@@ -231,7 +245,7 @@ export function yearBefore(date: string): string {
  */
 export async function comparisonWindow(
   q: Query, entityId: string, fromDate: string, toDate: string, compareTo: Comparison
-): Promise<{ fromDate: string; toDate: string } | { error: string }> {
+): Promise<{ fromDate: string; toDate: string } | Refusal> {
   if (compareTo === 'PREVIOUS_YEAR') {
     // A window ending on a month end ends on that month's end a year earlier
     // (28 Feb 2029 compares with 29 Feb 2028).
@@ -240,14 +254,15 @@ export async function comparisonWindow(
     const monthEnd = iso(new Date(Date.UTC(Number(prevTo.slice(0, 4)), Number(prevTo.slice(5, 7)), 0)));
     return { fromDate: yearBefore(fromDate), toDate: endsMonth ? monthEnd : prevTo };
   }
-  if (compareTo !== 'PREVIOUS_PERIOD') return { error: `${compareTo} only applies to the balance sheet; use PREVIOUS_YEAR or PREVIOUS_PERIOD` };
+  if (compareTo !== 'PREVIOUS_PERIOD') return refusal('comparison_balance_sheet_only', `${compareTo} only applies to the balance sheet; use PREVIOUS_YEAR or PREVIOUS_PERIOD`);
   const exact = await q(
     `SELECT 1 FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id
      WHERE fc.legal_entity_id = $1 AND p.start_date = $2::date AND p.end_date = $3::date`,
     [entityId, fromDate, toDate]
   );
   if (exact.rows.length === 0) {
-    return { error: `PREVIOUS_PERIOD compares a whole fiscal period, and ${fromDate} to ${toDate} is not one; use PREVIOUS_YEAR` };
+    return refusal('comparison_not_whole_period',
+      `PREVIOUS_PERIOD compares a whole fiscal period, and ${fromDate} to ${toDate} is not one; use PREVIOUS_YEAR`, { from: fromDate, to: toDate });
   }
   const previous = await q(
     `SELECT p.start_date::text AS start_date, p.end_date::text AS end_date
@@ -256,7 +271,7 @@ export async function comparisonWindow(
      ORDER BY p.start_date DESC LIMIT 1`,
     [entityId, dayBefore(fromDate)]
   );
-  if (previous.rows.length === 0) return { error: `No fiscal period ends on ${dayBefore(fromDate)}, the day before this one starts` };
+  if (previous.rows.length === 0) return refusal('comparison_no_period_before', `No fiscal period ends on ${dayBefore(fromDate)}, the day before this one starts`, { day: dayBefore(fromDate) });
   return { fromDate: previous.rows[0].start_date, toDate: previous.rows[0].end_date };
 }
 
@@ -268,7 +283,7 @@ export async function comparisonWindow(
  */
 export async function comparisonDate(
   q: Query, entityId: string, asOf: string, compareTo: Comparison
-): Promise<{ date: string } | { error: string }> {
+): Promise<{ date: string } | Refusal> {
   if (compareTo === 'PREVIOUS_YEAR') return { date: yearBefore(asOf) };
   if (compareTo === 'PREVIOUS_YEAR_END') {
     const year = await q(
@@ -277,7 +292,7 @@ export async function comparisonDate(
        ORDER BY start_date DESC LIMIT 1`,
       [entityId, asOf]
     );
-    if (year.rows.length === 0) return { error: `No fiscal year covers ${asOf}, so there is no previous year end` };
+    if (year.rows.length === 0) return refusal('comparison_no_year', `No fiscal year covers ${asOf}, so there is no previous year end`, { day: asOf });
     return { date: dayBefore(year.rows[0].start_date) };
   }
   const period = await q(
@@ -287,13 +302,13 @@ export async function comparisonDate(
      ORDER BY p.start_date DESC LIMIT 1`,
     [entityId, asOf]
   );
-  if (period.rows.length === 0) return { error: `No fiscal period covers ${asOf}, so there is no previous period` };
+  if (period.rows.length === 0) return refusal('comparison_no_period', `No fiscal period covers ${asOf}, so there is no previous period`, { day: asOf });
   return { date: dayBefore(period.rows[0].start_date) };
 }
 
 export interface Variance {
   /** current - comparative */
-  amount: number;
+  amount: string;
   /** The change as a percentage of the comparative's size (2 decimals); null when the comparative is zero. */
   percent: number | null;
   /** P&L only: whether the change raises profit; null when there is no change. */
@@ -301,7 +316,7 @@ export interface Variance {
 }
 
 /** current - comparative, and that as a percentage of |comparative|: positive is an increase. */
-export function varianceOf(current: number, comparative: number): Variance {
+export function varianceOf(current: string | number, comparative: string | number): Variance {
   const amount = Money.sub(current, comparative);
   const base = Money.abs(comparative);
   return {
@@ -311,8 +326,8 @@ export function varianceOf(current: number, comparative: number): Variance {
 }
 
 type Line = {
-  accountId?: string | null; accountCode: string; amount: number;
-  comparativeAmount?: number; variance?: number; variancePercent?: number | null;
+  accountId?: string | null; accountCode: string; amount: string;
+  comparativeAmount?: string; variance?: string; variancePercent?: number | null;
 };
 const isLine = (x: unknown): x is Line => !!x && typeof x === 'object' && 'accountCode' in x && 'amount' in x;
 
@@ -344,13 +359,13 @@ function merge(cur: unknown, prev: unknown): unknown {
     const key = (l: Line) => l.accountId ?? l.accountCode;
     const before = new Map((prev as Line[]).map((l) => [key(l), l]));
     const now = new Set((cur as Line[]).map(key));
-    const withColumns = (l: Line, amount: number, comparativeAmount: number): Line => {
+    const withColumns = (l: Line, amount: string, comparativeAmount: string): Line => {
       const v = varianceOf(amount, comparativeAmount);
       return { ...l, amount, comparativeAmount, variance: v.amount, variancePercent: v.percent };
     };
     const lines = [
-      ...(cur as Line[]).map((l) => withColumns(l, l.amount, before.get(key(l))?.amount ?? 0)),
-      ...(prev as Line[]).filter((l) => !now.has(key(l))).map((l) => withColumns(l, 0, l.amount)),
+      ...(cur as Line[]).map((l) => withColumns(l, l.amount, before.get(key(l))?.amount ?? ZERO)),
+      ...(prev as Line[]).filter((l) => !now.has(key(l))).map((l) => withColumns(l, ZERO, l.amount)),
     ];
     return lines.sort((a, b) => (a.accountCode < b.accountCode ? -1 : a.accountCode > b.accountCode ? 1 : 0));
   }
@@ -363,15 +378,15 @@ function merge(cur: unknown, prev: unknown): unknown {
 function mergeComponents(cur: Component[], prev: Component[]): Component[] {
   const key = (c: Component) => c.accountId ?? c.name;
   const movements = (c: Component) =>
-    Object.fromEntries(Object.entries(c).filter(([k, v]) => !COMPONENT_LABELS.includes(k) && typeof v === 'number')) as Record<string, number>;
-  const zeroed = (m: Record<string, number>) => Object.fromEntries(Object.keys(m).map((k) => [k, 0])) as Record<string, number>;
+    Object.fromEntries(Object.entries(c).filter(([k, v]) => !COMPONENT_LABELS.includes(k) && typeof v === 'string')) as Record<string, string>;
+  const zeroed = (m: Record<string, string>) => Object.fromEntries(Object.keys(m).map((k) => [k, ZERO])) as Record<string, string>;
   const before = new Map(prev.map((c) => [key(c), c]));
   const now = new Set(cur.map(key));
-  const withColumns = (c: Component, current: Record<string, number>, comparative: Record<string, number>) => ({
+  const withColumns = (c: Component, current: Record<string, string>, comparative: Record<string, string>) => ({
     ...c,
     ...current,
     comparative,
-    variance: Object.fromEntries(Object.keys(current).map((k) => [k, varianceOf(current[k] ?? 0, comparative[k] ?? 0)])),
+    variance: Object.fromEntries(Object.keys(current).map((k) => [k, varianceOf(current[k] ?? ZERO, comparative[k] ?? ZERO)])),
   });
   const shape = cur[0] ?? prev[0];
   const empty = shape ? zeroed(movements(shape)) : {};
@@ -388,8 +403,8 @@ function mergeComponents(cur: Component[], prev: Component[]): Component[] {
 /** P&L sections whose amounts are expenses: an increase lowers profit. */
 const PL_EXPENSE_SECTIONS = ['costOfSales', 'distributionCosts', 'administrativeExpenses', 'otherExpenses', 'unclassifiedExpenses', 'financeCosts', 'incomeTax'];
 
-const favourable = (variance: number, expense: boolean): boolean | null =>
-  variance === 0 ? null : expense ? variance < 0 : variance > 0;
+const favourable = (variance: string, expense: boolean): boolean | null =>
+  Money.isZero(variance) ? null : expense ? Money.isNegative(variance) : Money.isPositive(variance);
 
 /**
  * Marks each P&L variance favourable or not, by its effect on profit: more
@@ -404,7 +419,7 @@ export function markProfitAndLossFavourable<T extends object>(merged: T, varianc
       if (!section || typeof section !== 'object' || Array.isArray(section)) return [k, v];
       const mark = (s: { accounts?: Line[] }) =>
         Array.isArray(s.accounts)
-          ? { ...s, accounts: s.accounts.map((l) => ({ ...l, varianceFavourable: favourable(l.variance ?? 0, isExpense(k)) })) }
+          ? { ...s, accounts: s.accounts.map((l) => ({ ...l, varianceFavourable: favourable(l.variance ?? '0', isExpense(k)) })) }
           : s;
       // OCI nests its two sections one level down.
       const nested = Object.fromEntries(Object.entries(mark(section)).map(([nk, nv]) =>
@@ -419,14 +434,17 @@ export function markProfitAndLossFavourable<T extends object>(merged: T, varianc
 }
 
 /**
- * The variance of every total and subtotal of a statement (every number
+ * The variance of every total and subtotal of a statement (every amount
  * outside the account lines), keyed by its path: "netProfit",
  * "revenue.total", "assets.current.total", "total.closing"...
  */
+/** An amount in a statement body: an exact decimal string (dates, codes and names are not). */
+const isAmount = (x: unknown): x is string => typeof x === 'string' && /^-?\d+(\.\d+)?$/.test(x);
+
 export function totalsVariance(current: unknown, comparative: unknown): Record<string, Variance> {
   const out: Record<string, Variance> = {};
   const walk = (cur: unknown, prev: unknown, path: string) => {
-    if (typeof cur === 'number' && typeof prev === 'number') {
+    if (isAmount(cur) && isAmount(prev)) {
       out[path] = varianceOf(cur, prev);
     } else if (cur && prev && typeof cur === 'object' && typeof prev === 'object' && !Array.isArray(cur) && !Array.isArray(prev)) {
       for (const [k, v] of Object.entries(cur)) walk(v, (prev as Record<string, unknown>)[k], path ? `${path}.${k}` : k);

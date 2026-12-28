@@ -128,6 +128,32 @@ describe.skipIf(!integrationEnabled)('removing a user from the company', () => {
     expect((await remove(second.id, token)).status).toBe(409);
   });
 
+  it('keeps the administrator role with the only administrator', async () => {
+    const V = await data.tenant('rmuser-role');
+    const solo = await data.user('rmuser-role-admin', { tenant: V, role: 'tenant_admin' });
+    const token = (await login(app, solo.email)).accessToken;
+    const roleId = async (name: string) => (await data.owner.query('SELECT id FROM role WHERE name = $1 AND tenant_id IS NULL', [name])).rows[0].id;
+    const [adminRole, cashier] = [await roleId('tenant_admin'), await roleId('cashier')];
+    const patch = (id: string, body: object) => call(app, 'PATCH', `/users/${id}`, { token, body });
+
+    for (const roles of [[], [cashier]]) {
+      const refused = await patch(solo.id, { roles, firstName: 'Changed' });
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('remove_last_admin');
+    }
+    // Nothing of a refused change is kept.
+    const after = await call(app, 'GET', `/users/${solo.id}`, { token });
+    expect(after.body.roles).toEqual(['tenant_admin']);
+    expect(after.body.firstName).not.toBe('Changed');
+
+    // Another role beside it is fine, and so is giving it up once someone else has it.
+    expect((await patch(solo.id, { roles: [adminRole, cashier] })).status).toBe(200);
+    const second = await data.user('rmuser-role-second', { tenant: V, role: 'tenant_admin' });
+    // Both at once: one of them stays.
+    const answers = await Promise.all([patch(solo.id, { roles: [cashier] }), patch(second.id, { roles: [cashier] })]);
+    expect(answers.filter((a) => a.status === 200)).toHaveLength(1);
+  });
+
   it('lists removed people and re-adds one with new roles', async () => {
     const user = await data.user('rmuser-back', { tenant: T, role: 'ap_clerk' });
     expect((await remove(user.id)).status).toBe(204);

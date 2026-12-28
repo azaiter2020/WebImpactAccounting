@@ -103,3 +103,10 @@ describe('API calls', () => {
     ]);
   });
 });
+
+describe('parseRatesFile in Arabic', () => {
+  it('explains a bad line', () => {
+    const { problems } = parseRatesFile('EUR,EUR,CLOSING,1,2026-11-30', 'ar');
+    expect(problems).toEqual([{ line: 1, error: 'السعر يكون بين عملتين مختلفتين' }]);
+  });
+});

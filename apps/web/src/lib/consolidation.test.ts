@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addMemberRequest, groupForm, groupFormProblem, groupLockReason, groupUpdateRequest, listGroups, listMembers, memberForm, memberFormProblem,
-  memberUpdateRequest, newMemberForm, removeMember, updateGroup, type Group, type Member,
+  memberUpdateRequest, methodLabel, newMemberForm, removeMember, updateGroup, type Group, type Member,
 } from './consolidation';
 
 const group = (over: Partial<Group> = {}): Group => ({
@@ -71,5 +71,17 @@ describe('consolidation group members', () => {
     await removeMember('tok', 'g1', 'm1', fetcher);
     expect(fetcher).toHaveBeenLastCalledWith('/api/v1/consolidation/groups/g1/members/m1', expect.objectContaining({ method: 'DELETE' }));
     await expect(removeMember('tok', 'g1', 'm1', fetcher)).rejects.toThrow('Subsidiary stays a member');
+  });
+});
+
+describe('in Arabic', () => {
+  it('names methods and explains locks and form problems', () => {
+    expect(methodLabel('EQUITY')).toBe('Equity');
+    expect(methodLabel('EQUITY', 'ar')).toBe('حقوق الملكية');
+    expect(methodLabel('ODD', 'ar')).toBe('ODD');
+    expect(groupLockReason(group({ runs: 1 }), 'ar')).toMatch(/^تستخدم عملية توحيد واحدة/);
+    expect(groupLockReason(group({ runs: 3 }), 'ar')).toContain('3');
+    expect(groupFormProblem({ ...groupForm(group()), name: ' ' }, 'ar')).toBe('أدخل اسماً للمجموعة.');
+    expect(memberFormProblem(newMemberForm(), true, 'ar')).toBe('اختر الكيان.');
   });
 });

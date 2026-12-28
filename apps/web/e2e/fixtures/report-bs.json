@@ -1,0 +1,92 @@
+{
+ "reportDate": "2026-12-11",
+ "currency": "LBP",
+ "assets": {
+  "current": {
+   "accounts": [
+    {
+     "accountCode": "1110",
+     "accountName": "Cash on hand",
+     "amount": 33000000
+    },
+    {
+     "accountCode": "1120",
+     "accountName": "Bank – current account",
+     "amount": 4444500000
+    },
+    {
+     "accountCode": "1300",
+     "accountName": "Inventory",
+     "amount": 400000000
+    },
+    {
+     "accountCode": "1400",
+     "accountName": "Prepayments",
+     "amount": 96000000
+    },
+    {
+     "accountCode": "1450",
+     "accountName": "VAT recoverable",
+     "amount": 121000000
+    }
+   ],
+   "total": 5094500000
+  },
+  "nonCurrent": {
+   "accounts": [
+    {
+     "accountCode": "1510",
+     "accountName": "Property and equipment",
+     "amount": 1350000000
+    }
+   ],
+   "total": 1350000000
+  },
+  "unclassified": {
+   "accounts": [],
+   "total": 0
+  },
+  "total": 6444500000
+ },
+ "liabilities": {
+  "current": {
+   "accounts": [
+    {
+     "accountCode": "2130",
+     "accountName": "VAT payable",
+     "amount": 198000000
+    }
+   ],
+   "total": 198000000
+  },
+  "nonCurrent": {
+   "accounts": [
+    {
+     "accountCode": "2510",
+     "accountName": "Bank loans",
+     "amount": 900000000
+    }
+   ],
+   "total": 900000000
+  },
+  "unclassified": {
+   "accounts": [],
+   "total": 0
+  },
+  "total": 1098000000
+ },
+ "equity": {
+  "accounts": [
+   {
+    "accountCode": "3100",
+    "accountName": "Share capital",
+    "amount": 4500000000
+   }
+  ],
+  "currentEarnings": 846500000,
+  "total": 5346500000
+ },
+ "totalLiabilitiesAndEquity": 6444500000,
+ "difference": 0,
+ "balanced": true
+}

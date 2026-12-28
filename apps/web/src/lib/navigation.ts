@@ -1,0 +1,272 @@
+/**
+ * The app's screens, grouped by area, and what the shell does with them: the
+ * links the user may open, the breadcrumb of the current screen and the
+ * screens a search in the command menu finds.
+ */
+import {
+  ArrowLeftRight, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartColumn,
+  ChartLine, ChartPie, ClipboardList, ClipboardPen, Coins, Contact, Factory, FileInput, FileOutput, FileSignature, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, ListChecks, LayoutDashboard, LayoutList, ListTree, Network, Receipt,
+  Gauge, Hash, Package, Percent, Repeat, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Tags, TrendingUp, Truck, Users, Wallet, Waves, Webhook, Mail, Paperclip, WalletMinimal, type LucideIcon,
+} from 'lucide-react';
+import { canOpen, type Access } from './access';
+import type { Locale } from './i18n';
+
+export interface NavLink { key: string; href: string; label: string; icon: LucideIcon; platform?: true; keywords?: string }
+/**
+ * A group of the menu. Its English title is its stable name (kept in the
+ * browser to remember which groups are closed); `icon` stands for the group
+ * when the menu is narrowed to icons. A pinned section has no header and
+ * never folds.
+ */
+export interface NavSection { title: string; icon: LucideIcon; pinned?: true; links: readonly NavLink[] }
+
+export const SECTIONS: readonly NavSection[] = [
+  {
+    title: 'Workspace',
+    icon: LayoutDashboard,
+    pinned: true,
+    links: [
+      { key: 'overview', href: '/overview', label: 'Overview', icon: LayoutDashboard, keywords: 'dashboard home kpi summary' },
+      { key: 'approvals', href: '/approvals', label: 'Approvals', icon: ClipboardCheck, keywords: 'inbox approve post review queue waiting' },
+    ],
+  },
+  {
+    title: 'Sales',
+    icon: BadgeDollarSign,
+    links: [
+      { key: 'ar', href: '/ar', label: 'Customers', icon: Contact, keywords: 'receivables ar clients' },
+      { key: 'ar-quotations', href: '/ar/quotations', label: 'Quotations', icon: FileSignature, keywords: 'quote quotation offer estimate proposal price' },
+      { key: 'ar-price-lists', href: '/ar/price-lists', label: 'Price lists', icon: Tags, keywords: 'price list prices selling tariff rate card customer pricing' },
+      { key: 'ar-orders', href: '/ar/orders', label: 'Sales orders', icon: ClipboardList, keywords: 'so sales orders customer orders' },
+      { key: 'ar-invoices', href: '/ar/invoices', label: 'Customer invoices', icon: FileOutput, keywords: 'sales invoices billing ar' },
+      { key: 'ar-recurring', href: '/ar/recurring', label: 'Recurring invoices', icon: Repeat, keywords: 'recurring invoices subscription retainer monthly billing template schedule' },
+      { key: 'ar-receipts', href: '/ar/receipts', label: 'Receipts', icon: HandCoins, keywords: 'collections ar payments received' },
+      { key: 'ar-ageing', href: '/ar/ageing', label: 'Receivables ageing', icon: Hourglass, keywords: 'aging overdue late debtors owed collections' },
+      { key: 'ar-sales', href: '/ar/sales', label: 'Sales by customer', icon: TrendingUp, keywords: 'sales analysis revenue turnover top customers period compare' },
+      { key: 'ar-reminders', href: '/ar/reminders', label: 'Payment reminders', icon: BellRing, keywords: 'dunning overdue reminder letter collections chase late' },
+    ],
+  },
+  {
+    title: 'Purchases',
+    icon: ShoppingCart,
+    links: [
+      { key: 'ap', href: '/ap', label: 'Suppliers', icon: Truck, keywords: 'payables ap vendors' },
+      { key: 'ap-requisitions', href: '/ap/requisitions', label: 'Requisitions', icon: ClipboardPen, keywords: 'requisition request purchase need approve buy' },
+      { key: 'ap-orders', href: '/ap/orders', label: 'Purchase orders', icon: ClipboardList, keywords: 'po purchase orders procurement buy' },
+      { key: 'ap-invoices', href: '/ap/invoices', label: 'Supplier invoices', icon: FileInput, keywords: 'bills purchase invoices ap' },
+      { key: 'ap-recurring', href: '/ap/recurring', label: 'Recurring supplier invoices', icon: Repeat, keywords: 'recurring bills rent utilities subscription monthly template schedule' },
+      { key: 'ap-payments', href: '/ap/payments', label: 'Payments', icon: Wallet, keywords: 'ap pay suppliers' },
+      { key: 'ap-payment-runs', href: '/ap/payment-runs', label: 'Payment runs', icon: Banknote, keywords: 'payment run batch pay suppliers due release bulk' },
+      { key: 'ap-expense-claims', href: '/ap/expense-claims', label: 'Expense claims', icon: Receipt, keywords: 'expense claim employee staff reimburse reimbursement out of pocket travel mileage' },
+      { key: 'ap-employee-advances', href: '/ap/employee-advances', label: 'Employee advances', icon: WalletMinimal, keywords: 'advance employee staff float imprest cash advance travel' },
+      { key: 'ap-ageing', href: '/ap/ageing', label: 'Payables ageing', icon: Hourglass, keywords: 'aging overdue creditors owe due' },
+      { key: 'ap-purchases', href: '/ap/purchases', label: 'Purchases by supplier', icon: TrendingUp, keywords: 'purchase analysis spend top suppliers period compare' },
+    ],
+  },
+  {
+    title: 'Accounting',
+    icon: Calculator,
+    links: [
+      { key: 'accounts', href: '/accounts', label: 'Chart of accounts', icon: ListTree, keywords: 'coa ledger accounts gl' },
+      { key: 'journals', href: '/journals', label: 'Journals', icon: BookOpen, keywords: 'journal entries je gl' },
+      { key: 'recurring-journals', href: '/journals/recurring', label: 'Recurring journals', icon: Repeat, keywords: 'recurring template schedule monthly accrual rent standing' },
+      { key: 'amortization', href: '/journals/prepayments', label: 'Prepayments & deferrals', icon: CalendarRange, keywords: 'prepaid prepayment deferred income amortization amortisation insurance spread release' },
+      { key: 'fx-revaluation', href: '/fx-revaluation', label: 'FX revaluation', icon: TrendingUp, keywords: 'foreign exchange unrealized' },
+      { key: 'phase5', href: '/phase5', label: 'Consolidation', icon: Network, keywords: 'group eliminations integrations' },
+    ],
+  },
+  {
+    title: 'Reports',
+    icon: ChartPie,
+    links: [
+      { key: 'trial-balance', href: '/reports/trial-balance', label: 'Trial balance', icon: Scale, keywords: 'tb' },
+      { key: 'general-ledger', href: '/reports/general-ledger', label: 'General ledger', icon: BookOpenText, keywords: 'gl ledger postings account lines running balance' },
+      { key: 'balance-sheet', href: '/reports/balance-sheet', label: 'Balance sheet', icon: Layers, keywords: 'financial position' },
+      { key: 'profit-and-loss', href: '/reports/profit-and-loss', label: 'Profit and loss', icon: ChartColumn, keywords: 'income statement p&l pnl' },
+      { key: 'cash-flow', href: '/reports/cash-flow', label: 'Cash flow', icon: Waves, keywords: 'cash flows statement' },
+      { key: 'changes-in-equity', href: '/reports/changes-in-equity', label: 'Changes in equity', icon: ChartLine, keywords: 'equity statement' },
+      { key: 'kpis', href: '/reports/kpis', label: 'Key ratios', icon: Gauge, keywords: 'kpi ratios current quick margin liquidity leverage dso dpo' },
+      { key: 'custom-statements', href: '/reports/custom', label: 'Custom statements', icon: LayoutList, keywords: 'layout designer presentation runs reproduce' },
+      { key: 'scheduled-reports', href: '/reports/scheduled', label: 'Scheduled reports', icon: CalendarClock, keywords: 'schedule cron email recurring automatic' },
+    ],
+  },
+  {
+    title: 'Operations',
+    icon: Package,
+    links: [
+      { key: 'cash', href: '/cash', label: 'Cash', icon: Landmark, keywords: 'bank cash accounts reconciliation' },
+      { key: 'bank-reconciliation', href: '/cash/bank', label: 'Bank reconciliation', icon: ListChecks, keywords: 'bank statement match reconcile cleared' },
+      { key: 'cash-forecast', href: '/cash/forecast', label: 'Cash forecast', icon: TrendingUp, keywords: 'cash flow forecast projection liquidity expected receipts payments weekly' },
+      { key: 'inventory', href: '/inventory', label: 'Inventory', icon: Boxes, keywords: 'stock items warehouse' },
+      { key: 'manufacturing', href: '/manufacturing', label: 'Manufacturing', icon: Factory, keywords: 'production bill of materials bom work in progress wip raw materials finished goods' },
+      { key: 'phase4', href: '/phase4', label: 'Assets, payroll & projects', icon: Briefcase, keywords: 'operations payroll assets projects fixed' },
+    ],
+  },
+  {
+    title: 'Period close',
+    icon: CalendarCheck,
+    links: [
+      { key: 'periods', href: '/periods', label: 'Periods', icon: CalendarDays, keywords: 'close open lock checklist' },
+      { key: 'fiscal-years', href: '/fiscal-years', label: 'Fiscal years', icon: CalendarRange, keywords: 'financial year calendar' },
+    ],
+  },
+  {
+    title: 'Settings',
+    icon: Settings,
+    links: [
+      { key: 'currencies', href: '/currencies', label: 'Currencies', icon: Coins, keywords: 'fx' },
+      { key: 'exchange-rates', href: '/exchange-rates', label: 'Exchange rates', icon: ArrowLeftRight, keywords: 'fx rates' },
+      { key: 'tax-codes', href: '/tax-codes', label: 'Tax codes', icon: Percent, keywords: 'vat wht withholding income tax rates' },
+      { key: 'numbering', href: '/settings/numbering', label: 'Document numbering', icon: Hash, keywords: 'invoice number series sequence credit note prefix' },
+      { key: 'entities', href: '/entities', label: 'Legal entities', icon: Building, keywords: 'companies company deactivate inactive registration tax id' },
+      { key: 'structure', href: '/structure', label: 'Company structure', icon: Building2, keywords: 'branches departments cost centres centers profit dimensions' },
+      { key: 'users', href: '/users', label: 'Users', icon: Users, keywords: 'people roles permissions team' },
+      { key: 'external-auditors', href: '/external-auditors', label: 'External auditors', icon: ShieldCheck, keywords: 'audit engagement' },
+      { key: 'sod-rules', href: '/settings/sod-rules', label: 'Duty separation', icon: ShieldAlert, keywords: 'segregation of duties sod conflicts permissions roles controls' },
+      { key: 'audit', href: '/audit', label: 'Audit trail', icon: History, keywords: 'audit log history changes who sign-ins events evidence' },
+      { key: 'files', href: '/settings/files', label: 'Attached files', icon: Paperclip, keywords: 'attachments documents evidence uploads scans contracts pdf register' },
+      { key: 'webhooks', href: '/settings/webhooks', label: 'Webhooks', icon: Webhook, keywords: 'integrations events api endpoint signing' },
+      { key: 'emails', href: '/settings/emails', label: 'Emails sent', icon: Mail, keywords: 'email outbox mail sent failed bounced delivery retry' },
+    ],
+  },
+  {
+    // Platform screens: shown only once the user's access is known to open them.
+    title: 'Platform',
+    icon: Globe,
+    links: [
+      { key: 'platform-rates', href: '/platform/exchange-rates', label: 'Shared rates', icon: Globe, platform: true, keywords: 'ecb feed exchange rates' },
+      { key: 'platform-currencies', href: '/platform/currencies', label: 'Currency catalogue', icon: Coins, platform: true, keywords: 'currencies iso' },
+      { key: 'platform-tenants', href: '/platform/tenants', label: 'Tenants', icon: Building, platform: true, keywords: 'customers subscriptions plans suspend cancel' },
+    ],
+  },
+];
+
+export type SidebarKey =
+  | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-sales' | 'ap-purchases' | 'ar-orders' | 'ar-quotations' | 'ar-price-lists' | 'ap-orders' | 'ap-requisitions' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ap-expense-claims' | 'ap-employee-advances' | 'ar-reminders' | 'cash-forecast'
+  | 'accounts' | 'journals' | 'recurring-journals' | 'amortization' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'phase4'
+  | 'trial-balance' | 'general-ledger' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
+  | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'external-auditors' | 'sod-rules' | 'audit' | 'files' | 'webhooks' | 'emails' | 'numbering'
+  | 'platform-rates' | 'platform-currencies' | 'platform-tenants' | 'notifications' | 'account' | 'security';
+
+/** Screens outside the menu: reached from the header instead. */
+const OTHER_SCREENS: Record<string, { section: string; label: string }> = {
+  notifications: { section: 'Workspace', label: 'Notifications' },
+  account: { section: 'My account', label: 'Change password' },
+  security: { section: 'My account', label: 'Two-step sign-in' },
+};
+
+/** The menu in Arabic: section titles and screen labels by key (a first draft, see lib/i18n.ts). */
+const SECTION_AR: Record<string, string> = {
+  Workspace: 'مساحة العمل', Sales: 'المبيعات', Purchases: 'المشتريات', Accounting: 'المحاسبة', Reports: 'التقارير', Operations: 'العمليات',
+  'Period close': 'إقفال الفترات', Settings: 'الإعدادات', Platform: 'المنصة', 'My account': 'حسابي',
+};
+const LABEL_AR: Record<string, string> = {
+  overview: 'نظرة عامة', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
+  'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-sales': 'المبيعات حسب العميل', 'ap-purchases': 'المشتريات حسب المورّد', 'ar-orders': 'أوامر البيع', 'ar-quotations': 'عروض الأسعار', 'ar-price-lists': 'قوائم الأسعار', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-requisitions': 'طلبات الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', 'ap-payment-runs': 'الدفعات الجماعية', 'ap-expense-claims': 'مطالبات المصاريف', 'ap-employee-advances': 'سلف الموظفين', 'ar-reminders': 'تذكيرات الدفع', 'cash-forecast': 'توقعات النقدية', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', amortization: 'المصاريف المدفوعة مقدماً والإيرادات المؤجلة', approvals: 'الموافقات',
+  'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'general-ledger': 'دفتر الأستاذ العام', 'balance-sheet': 'الميزانية العمومية',
+  'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
+  'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
+  'fiscal-years': 'السنوات المالية', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', numbering: 'ترقيم المستندات', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', 'sod-rules': 'فصل المهام', audit: 'سجل التدقيق', files: 'الملفات المرفقة', webhooks: 'خطافات الويب', emails: 'الرسائل المرسلة',
+  'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', 'platform-tenants': 'الجهات المشتركة', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
+};
+
+/** A screen's label in the locale. */
+export const screenLabel = (key: string, english: string, locale: Locale = 'en') => (locale === 'ar' ? LABEL_AR[key] ?? english : english);
+/** A menu section's title in the locale. */
+export const sectionTitle = (title: string, locale: Locale = 'en') => (locale === 'ar' ? SECTION_AR[title] ?? title : title);
+
+/**
+ * The sections and links the user's access opens (all of them until it is
+ * known; platform screens only once it is), plus the one being shown.
+ */
+export function visibleSections(active: string, access: Access | null): NavSection[] {
+  const visible = (link: NavLink) => link.key === active || (canOpen(link.href, access) && (!link.platform || access !== null));
+  return SECTIONS
+    .map((section) => ({ ...section, links: section.links.filter(visible) }))
+    .filter((section) => section.links.length > 0);
+}
+
+/** The address of a screen in the menu, or null for screens outside it. */
+export function screenHref(key: string): string | null {
+  return SECTIONS.flatMap((s) => s.links).find((l) => l.key === key)?.href ?? null;
+}
+
+/** The screen's menu icon (screens outside the menu have their own). */
+export function screenIcon(key: SidebarKey): LucideIcon {
+  if (key === 'notifications') return Bell;
+  if (key === 'account') return KeyRound;
+  if (key === 'security') return Fingerprint;
+  return SECTIONS.flatMap((s) => s.links).find((l) => l.key === key)?.icon ?? LayoutDashboard;
+}
+
+/** Where the current screen sits, for the header's breadcrumb. */
+export function breadcrumb(active: string, locale: Locale = 'en'): { section: string; label: string } | null {
+  for (const section of SECTIONS) {
+    const link = section.links.find((l) => l.key === active);
+    if (link) return { section: sectionTitle(section.title, locale), label: screenLabel(link.key, link.label, locale) };
+  }
+  const other = OTHER_SCREENS[active];
+  return other ? { section: sectionTitle(other.section, locale), label: screenLabel(active, other.label, locale) } : null;
+}
+
+/** A screen found by the search, with its label and section in the locale. */
+export interface ScreenMatch { link: NavLink; section: string; label: string }
+
+/**
+ * The screens a command-menu search finds, best first: a label starting with
+ * the query, then a word of the label starting with it, then a match in the
+ * section's name or the screen's keywords, in either language. Every word of
+ * the query must match. An empty query lists every screen in menu order.
+ */
+export function searchScreens(sections: readonly NavSection[], query: string, locale: Locale = 'en'): ScreenMatch[] {
+  const all = sections.flatMap((section) => section.links.map((link) => ({
+    link, section: sectionTitle(section.title, locale), label: screenLabel(link.key, link.label, locale),
+  })));
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return all;
+  const scored = all.flatMap((match, index) => {
+    const label = match.label.toLowerCase();
+    const labelWords = [...label.split(/\s+/), ...match.link.label.toLowerCase().split(/\s+/)];
+    const haystack = [label, match.link.label.toLowerCase(), match.section.toLowerCase(), LABEL_AR[match.link.key] ?? '', match.link.keywords ?? ''].join(' ');
+    if (!words.every((w) => haystack.includes(w))) return [];
+    const first = words[0]!;
+    const score = label.startsWith(first) ? 0 : labelWords.some((w) => w.startsWith(first)) ? 1 : 2;
+    return [{ match, score, index }];
+  });
+  return scored.sort((a, b) => a.score - b.score || a.index - b.index).map((s) => s.match);
+}
+
+/** Where the browser keeps whether the menu is collapsed to icons. */
+export const SIDEBAR_COLLAPSED_KEY = 'impact.sidebarCollapsed';
+
+/** Where the browser keeps which menu groups are closed (their English titles, as JSON). */
+export const SIDEBAR_GROUPS_KEY = 'impact.sidebarGroups';
+
+/** The closed groups kept in the browser: anything unreadable means none. */
+export function parseClosedGroups(raw: string | null | undefined): Set<string> {
+  if (!raw) return new Set();
+  try {
+    const value: unknown = JSON.parse(raw);
+    return new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** The closed groups as kept in the browser, in menu order. */
+export function serializeClosedGroups(closed: ReadonlySet<string>): string {
+  return JSON.stringify(SECTIONS.map((s) => s.title).filter((title) => closed.has(title)));
+}
+
+/** The title of the menu group that holds a screen, or null for a screen outside the menu. */
+export function sectionOf(key: string): string | null {
+  return SECTIONS.find((s) => s.links.some((l) => l.key === key))?.title ?? null;
+}
+
+/** The closed groups with the current screen's group opened: the screen being shown is always in view. */
+export function withActiveOpen(closed: ReadonlySet<string>, active: string): Set<string> {
+  const next = new Set(closed);
+  const title = sectionOf(active);
+  if (title) next.delete(title);
+  return next;
+}

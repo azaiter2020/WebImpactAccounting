@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  canTakePostings, postableAccounts,
   MissingRatesError, describeJournalStatus, formatAmount, getPolicy, listAccounts, listRuns, policyForm, policyInput, policyProblem,
   revaluableAccounts, revaluablePeriods, runRevaluation, savePolicy, suggestPeriod,
-  getRealizedAccounts, profitAndLossAccounts, realizedProblem, saveRealizedAccounts,
+  getRealizedAccounts, profitAndLossAccounts, realizedProblem, saveRealizedAccounts, accountLabel, periodLabel, rateTypeLabel,
   type Account, type Policy, type PolicyForm, type Run,
 } from './fx-revaluation';
 import type { Period, PeriodState } from './periods';
@@ -162,5 +163,64 @@ describe('realized FX accounts', () => {
     expect(realizedProblem({ gainAccountId: '', lossAccountId: 'x' })).toMatch(/gain/);
     expect(realizedProblem({ gainAccountId: 'r', lossAccountId: '' })).toMatch(/loss/);
     expect(realizedProblem({ gainAccountId: 'r', lossAccountId: 'r' })).toBeNull();
+  });
+});
+
+describe('in Arabic', () => {
+  const account: Account = { id: 'a1', code: '1110', nameEn: 'Cash', nameAr: 'الصندوق', accountType: 'ASSET', isActive: true };
+
+  it('names rate types, journal states and accounts', () => {
+    expect(rateTypeLabel('CLOSING')).toBe('Closing rate');
+    expect(rateTypeLabel('CLOSING', 'ar')).toBe('سعر الإقفال');
+    expect(rateTypeLabel('ODD', 'ar')).toBe('ODD');
+    expect(describeJournalStatus('POSTED', 'ar')).toBe('مرحّل');
+    expect(describeJournalStatus(null, 'ar')).toBe('لا قيد');
+    expect(accountLabel([account], 'a1')).toBe('1110 Cash');
+    expect(accountLabel([account], 'a1', 'ar')).toBe('1110 الصندوق');
+    expect(accountLabel([{ ...account, nameAr: '' }], 'a1', 'ar')).toBe('1110 Cash');
+  });
+
+  it('labels a period with its year and end date', () => {
+    const period = { name: 'December 2026', periodNumber: 12, fiscalYear: 2026, startDate: '2026-12-01', endDate: '2026-12-31' } as Period;
+    expect(periodLabel(period)).toBe('December 2026 (FY2026, ends 2026-12-31)');
+    expect(periodLabel(period, 'ar')).toMatch(/^كانون الأول 2026 \(السنة المالية 2026، تنتهي في .*2026-12-31/);
+  });
+
+  it('explains form problems', () => {
+    expect(policyProblem({ ...policyForm(null), unrealizedGainAccountId: '' }, 'ar')).toBe('اختر حساب الأرباح غير المحققة.');
+    expect(realizedProblem({ gainAccountId: 'r', lossAccountId: '' }, 'ar')).toBe('اختر حساب الخسائر المحققة.');
+  });
+});
+
+describe('accounts a posting form offers', () => {
+  const base = { code: '6000', nameEn: 'Rent', accountType: 'EXPENSE', isActive: true, blockedForPosting: false, activeFrom: '2026-01-01', activeTo: null };
+  const open = { ...base, id: 'open' };
+  const blocked = { ...base, id: 'blocked', blockedForPosting: true };
+  const inactive = { ...base, id: 'inactive', isActive: false };
+  const ended = { ...base, id: 'ended', activeTo: '2026-06-30' };
+  const later = { ...base, id: 'later', activeFrom: '2027-01-01' };
+  const chart = [open, blocked, inactive, ended, later];
+
+  it('leaves out blocked and inactive accounts', () => {
+    expect(canTakePostings(blocked)).toBe(false);
+    expect(canTakePostings(inactive)).toBe(false);
+    expect(postableAccounts(chart).map((a) => a.id)).toEqual(['open', 'ended', 'later']);
+  });
+
+  it('on a date, leaves out accounts not open for posting then; both ends count', () => {
+    expect(postableAccounts(chart, '2026-12-14').map((a) => a.id)).toEqual(['open']);
+    expect(postableAccounts(chart, '2026-06-30').map((a) => a.id)).toEqual(['open', 'ended']);
+    expect(postableAccounts(chart, '2027-01-01').map((a) => a.id)).toEqual(['open', 'later']);
+    expect(canTakePostings(open, '2025-12-31')).toBe(false);
+  });
+
+  it('keeps the account already chosen, so the form never shows another', () => {
+    expect(postableAccounts(chart, '2026-12-14', 'blocked').map((a) => a.id)).toEqual(['open', 'blocked']);
+    expect(postableAccounts(chart, '2026-12-14', '').map((a) => a.id)).toEqual(['open']);
+  });
+
+  it('reads timestamps as their day, and accounts without dates as always open', () => {
+    expect(canTakePostings({ ...base, id: 'x', activeTo: '2026-06-30T00:00:00.000Z' }, '2026-06-30')).toBe(true);
+    expect(canTakePostings({ id: 'y', code: '1', nameEn: 'Old fixture', accountType: 'ASSET', isActive: true }, '2026-06-30')).toBe(true);
   });
 });

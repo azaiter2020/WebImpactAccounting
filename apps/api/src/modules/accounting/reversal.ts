@@ -1,4 +1,5 @@
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import { refusal, type Refusal } from '../../utils/refusal.js';
 
 /** journal_line columns a reversal line copies unchanged from the original. */
 export interface LineDimensions {
@@ -37,8 +38,8 @@ export interface OriginalLine extends LineDimensions {
  */
 export interface PartialLineRequest {
   lineId: string;
-  debitFunc?: number | undefined;
-  creditFunc?: number | undefined;
+  debitFunc?: number | string | undefined;
+  creditFunc?: number | string | undefined;
 }
 
 export interface ReversalLine extends LineDimensions {
@@ -53,6 +54,25 @@ export interface ReversalLine extends LineDimensions {
 }
 
 const TXN_SCALE = 6;
+
+/**
+ * Sources of journals the reverse route takes: entered by hand, or FX revaluations
+ * (no record keeps a balance behind either). A journal an invoice, receipt, payment,
+ * stock movement, asset, depreciation run or payroll run posted is refused: reversing
+ * it would leave that record standing with its ledger entry undone.
+ */
+export const REVERSIBLE_SOURCES: readonly string[] = ['MANUAL', 'FX_REVALUATION'];
+
+/** Why a posted journal from `source` can't be reversed here, or null when it can. */
+export function reversalSourceProblem(source: string): Refusal | null {
+  if (REVERSIBLE_SOURCES.includes(source)) return null;
+  if (source === 'REVERSAL') return refusal('reversal_of_reversal', "A reversal can't itself be reversed; post the entry again as a new journal");
+  // The statements treat closing journals specially; a reversal of one would read as income and expenses.
+  if (source === 'YEAR_END_CLOSE') {
+    return refusal('reversal_of_year_end', "A year-end closing journal can't be reversed; post the adjustment and close the year again");
+  }
+  return refusal('reversal_of_document', `A ${source} journal was posted by its document and can't be reversed here: the document would still stand. Correct the document, or post an adjusting manual journal`, { source });
+}
 
 export const NOTHING_LEFT = 'Nothing left to reverse: the journal is fully reversed, or reversals of the rest are in progress';
 
@@ -97,13 +117,13 @@ export function buildReversalLines(
   reversalType: 'FULL' | 'PARTIAL' | 'ADJUSTMENT',
   requested: PartialLineRequest[] | undefined,
   alreadyReversed: ReadonlyMap<string, MoneyInput> = new Map()
-): { lines: ReversalLine[] } | { error: string } {
-  if (originalLines.length === 0) return { error: 'Journal has no lines to reverse' };
+): { lines: ReversalLine[] } | Refusal {
+  if (originalLines.length === 0) return refusal('reversal_no_lines', 'Journal has no lines to reverse');
   const remaining = (line: OriginalLine) => Money.sub(lineAmount(line), Money.orZero(alreadyReversed.get(line.id)));
 
   if (reversalType !== 'PARTIAL') {
     if (requested && requested.length > 0) {
-      return { error: `Line amounts are only accepted for a PARTIAL reversal, not ${reversalType}` };
+      return refusal('reversal_amounts_partial_only', `Line amounts are only accepted for a PARTIAL reversal, not ${reversalType}`);
     }
     const lines: ReversalLine[] = [];
     for (const line of originalLines) {
@@ -116,12 +136,12 @@ export function buildReversalLines(
         ? reversedLine(line, ratio, Money.ZERO, left)
         : reversedLine(line, ratio, left, Money.ZERO));
     }
-    if (lines.length === 0) return { error: NOTHING_LEFT };
+    if (lines.length === 0) return refusal('reversal_nothing_left', NOTHING_LEFT);
     return { lines };
   }
 
   if (!requested || requested.length === 0) {
-    return { error: 'A PARTIAL reversal needs at least one line' };
+    return refusal('reversal_partial_needs_lines', 'A PARTIAL reversal needs at least one line');
   }
 
   const byId = new Map(originalLines.map((line) => [line.id, line]));
@@ -130,8 +150,8 @@ export function buildReversalLines(
 
   for (const request of requested) {
     const original = byId.get(request.lineId);
-    if (!original) return { error: `Line ${request.lineId} is not part of this journal` };
-    if (seen.has(request.lineId)) return { error: `Line ${request.lineId} is listed more than once` };
+    if (!original) return refusal('reversal_line_not_in_journal', `Line ${request.lineId} is not part of this journal`, { lineId: request.lineId });
+    if (seen.has(request.lineId)) return refusal('reversal_line_repeated', `Line ${request.lineId} is listed more than once`, { lineId: request.lineId });
     seen.add(request.lineId);
 
     const debit = Money.round(request.debitFunc ?? 0);
@@ -148,17 +168,18 @@ export function buildReversalLines(
     const side = isDebitLine ? 'debit' : 'credit';
 
     if (!Money.isZero(otherSide)) {
-      return { error: `Line ${request.lineId} is a ${side} line; give the amount to reverse as ${side}Func` };
+      return refusal(`reversal_${side}_line`, `Line ${request.lineId} is a ${side} line; give the amount to reverse as ${side}Func`, { lineId: request.lineId });
     }
     if (!Money.isPositive(amount)) {
-      return { error: `Line ${request.lineId}: amount to reverse must be greater than zero` };
+      return refusal('reversal_amount_positive', `Line ${request.lineId}: amount to reverse must be greater than zero`, { lineId: request.lineId });
     }
     if (Money.gt(amount, left)) {
-      return {
-        error: Money.eq(left, originalAmount)
-          ? `Line ${request.lineId}: cannot reverse ${Money.toString(amount)}, the line is ${Money.toString(originalAmount)}`
-          : `Line ${request.lineId}: cannot reverse ${Money.toString(amount)}, only ${Money.toString(left)} of ${Money.toString(originalAmount)} is not already reversed`,
-      };
+      const amounts = { lineId: request.lineId, amount: Money.toString(amount), total: Money.toString(originalAmount) };
+      return Money.eq(left, originalAmount)
+        ? refusal('reversal_more_than_line', `Line ${request.lineId}: cannot reverse ${Money.toString(amount)}, the line is ${Money.toString(originalAmount)}`, amounts)
+        : refusal('reversal_more_than_left',
+          `Line ${request.lineId}: cannot reverse ${Money.toString(amount)}, only ${Money.toString(left)} of ${Money.toString(originalAmount)} is not already reversed`,
+          { ...amounts, left: Money.toString(left) });
     }
 
     // Exactly 1 when the whole line is reversed, so no rounding creeps in.
@@ -171,9 +192,8 @@ export function buildReversalLines(
   const totalDebit = Money.sum(lines.map((l) => l.debit_func));
   const totalCredit = Money.sum(lines.map((l) => l.credit_func));
   if (!Money.eq(totalDebit, totalCredit)) {
-    return {
-      error: `Partial reversal unbalanced: DR ${Money.toString(totalDebit)} ≠ CR ${Money.toString(totalCredit)}`,
-    };
+    return refusal('reversal_unbalanced', `Partial reversal unbalanced: DR ${Money.toString(totalDebit)} ≠ CR ${Money.toString(totalCredit)}`,
+      { debit: Money.toString(totalDebit), credit: Money.toString(totalCredit) });
   }
   return { lines };
 }

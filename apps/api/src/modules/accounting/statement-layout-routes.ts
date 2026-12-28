@@ -1,5 +1,7 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RefusalSchema, refusal, refusalOf, type Refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext, requireTenantContext } from '../../middleware/tenant-context.js';
 import { resolveAsOf, resolveStatementWindow } from './report-windows.js';
@@ -9,8 +11,9 @@ import {
   EQUITY_MOVEMENTS, LAYOUT_LINE_KINDS, LAYOUT_STATEMENTS, type LayoutStatementKind, type StatementLayoutLine,
 } from './statement-layout.js';
 import { comparisonDate, comparisonWindow, POINT_COMPARISONS, type Query } from './statements.js';
+import { isoDate } from '../../utils/request-validation.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 const FRAMEWORKS = ['IFRS', 'IFRS_SMES', 'LOCAL_GAAP'] as const;
 
 const LayoutLineSchema = z.object({
@@ -45,14 +48,14 @@ const LayoutSummarySchema = z.object({
   effectiveTo: z.string().nullable(),
   // An entity layout copied from a template: the template version it came from.
   copiedFromTemplateId: z.string().uuid().nullable(),
-  createdBy: z.string().uuid(),
+  createdBy: z.guid(),
   createdAt: z.string(),
 });
 const LayoutSchema = LayoutSummarySchema.extend({ lines: z.array(LayoutLineSchema) });
 
 const ComparisonColumns = {
-  comparativeAmount: z.number().optional(),
-  variance: z.number().optional(),
+  comparativeAmount: z.string().optional(),
+  variance: z.string().optional(),
   variancePercent: z.number().nullable().optional(),
 };
 const ReportLineSchema = z.object({
@@ -62,10 +65,10 @@ const ReportLineSchema = z.object({
   kind: z.enum(LAYOUT_LINE_KINDS),
   level: z.number().int(),
   // Null on a heading.
-  amount: z.number().nullable(),
+  amount: z.string().nullable(),
   ...ComparisonColumns,
   accounts: z.array(z.object({
-    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.number(), ...ComparisonColumns,
+    accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), amount: z.string(), ...ComparisonColumns,
   })).optional(),
 });
 const LayoutReportBodySchema = z.object({
@@ -74,17 +77,17 @@ const LayoutReportBodySchema = z.object({
   toDate: z.string().optional(),
   lines: z.array(ReportLineSchema),
   // Accounts with a balance that no line picks up (balance: debit - credit).
-  unmappedAccounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), balance: z.number() })),
+  unmappedAccounts: z.array(z.object({ accountId: z.string().uuid(), accountCode: z.string(), accountName: z.string(), balance: z.string() })),
   complete: z.boolean(),
   // Cash flow: the cash effect of every non-cash account against the change in cash.
   cash: z.object({
-    opening: z.number(), netChange: z.number(), closing: z.number(), difference: z.number(), balanced: z.boolean(),
+    opening: z.string(), netChange: z.string(), closing: z.string(), difference: z.string(), balanced: z.boolean(),
   }).optional(),
 });
 
 // Changes in equity: the layout's lines are columns, each with the statement's movements.
-const MovementsShape = Object.fromEntries(EQUITY_MOVEMENTS.map((k) => [k, z.number()])) as Record<(typeof EQUITY_MOVEMENTS)[number], z.ZodNumber>;
-const VarianceSchema = z.object({ amount: z.number(), percent: z.number().nullable() });
+const MovementsShape = Object.fromEntries(EQUITY_MOVEMENTS.map((k) => [k, z.string()])) as Record<(typeof EQUITY_MOVEMENTS)[number], z.ZodString>;
+const VarianceSchema = z.object({ amount: z.string(), percent: z.number().nullable() });
 const EquityComponentSchema = z.object({
   accountId: z.string().uuid().nullable(),
   accountCode: z.string().nullable(),
@@ -114,7 +117,7 @@ const EquityLayoutBodySchema = z.object({
   total: z.object(MovementsShape),
 });
 
-export const ErrorSchema = z.object({ error: z.string() });
+export const ErrorSchema = RefusalSchema;
 
 export type LayoutRow = {
   id: string; legal_entity_id: string | null; code: string; version: number; statement: LayoutStatementKind; name: string; name_ar: string | null;
@@ -143,8 +146,8 @@ const SaveLayoutSchema = z.object({
   lines: z.array(LayoutLineSchema).min(1).max(500),
 });
 type SaveLayout = {
-  code: string; statement: LayoutStatementKind; name: string; nameAr?: string | null; framework?: string | null;
-  effectiveFrom?: string | null; effectiveTo?: string | null; lines: StatementLayoutLine[];
+  code: string; statement: LayoutStatementKind; name: string; nameAr?: string | null | undefined; framework?: string | null | undefined;
+  effectiveFrom?: string | null | undefined; effectiveTo?: string | null | undefined; lines: StatementLayoutLine[];
 };
 
 /**
@@ -157,8 +160,8 @@ const APPLICABLE = `tenant_id = $1 AND code = $3 AND legal_entity_id IS NOT DIST
 
 export type Window = { fromDate?: string; toDate: string };
 export type Options = {
-  version?: number; periodId?: string; accountingDate?: string; yearToDate?: boolean;
-  fromDate?: string; toDate?: string; currency?: string; compareTo?: (typeof POINT_COMPARISONS)[number];
+  version?: number | undefined; periodId?: string | undefined; accountingDate?: string | undefined; yearToDate?: boolean | undefined;
+  fromDate?: string | undefined; toDate?: string | undefined; currency?: string | undefined; compareTo?: (typeof POINT_COMPARISONS)[number] | undefined;
 };
 export type Prepared = {
   layout: LayoutRow & { lines: StatementLayoutLine[] };
@@ -179,32 +182,32 @@ export type Prepared = {
  */
 export async function prepareLayoutReport(
   fastify: FastifyInstance, tenantId: string, entityId: string, code: string, o: Options
-): Promise<Prepared | { status: 400 | 404; error: string }> {
+): Promise<Prepared | ({ status: 400 | 404 } & Refusal)> {
   const kind = await fastify.pg.query(
     `SELECT statement FROM statement_layout
      WHERE tenant_id = $1 AND code = $2 AND (legal_entity_id = $3 OR legal_entity_id IS NULL) LIMIT 1`,
     [tenantId, code, entityId]
   );
-  if (kind.rows.length === 0) return { status: 404, error: `No statement layout ${code}` };
+  if (kind.rows.length === 0) return { status: 404, ...refusal('statement_layout_not_found', `No statement layout ${code}`, { code }) };
   const statement = kind.rows[0].statement as LayoutStatementKind;
 
   const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
   const baseCurrency = entity.rows[0].base_currency as string;
   if (o.currency && o.currency !== baseCurrency) {
-    return { status: 400, error: `Statements are only available in the entity's functional currency (${baseCurrency})` };
+    return { status: 400, ...refusal('statement_functional_currency', `Statements are only available in the entity's functional currency (${baseCurrency})`, { currency: baseCurrency }) };
   }
 
   let window: Window;
   if (statement === 'BALANCE_SHEET') {
     if (o.yearToDate || o.fromDate || o.toDate) {
-      return { status: 400, error: 'A balance sheet layout reports as of a date: pass periodId or accountingDate' };
+      return { status: 400, ...refusal('balance_sheet_as_of', 'A balance sheet layout reports as of a date: pass periodId or accountingDate') };
     }
     const resolved = await resolveAsOf(fastify, entityId, o.periodId, o.accountingDate);
-    if ('error' in resolved) return { status: 400, error: resolved.error };
+    if ('error' in resolved) return { status: 400, ...refusalOf(resolved) };
     window = { toDate: resolved.asOf };
   } else {
     const resolved = await resolveStatementWindow(fastify, entityId, o);
-    if ('error' in resolved) return { status: 400, error: resolved.error };
+    if ('error' in resolved) return { status: 400, ...refusalOf(resolved) };
     window = resolved;
   }
 
@@ -221,7 +224,12 @@ export async function prepareLayoutReport(
        ORDER BY legal_entity_id IS NULL, version DESC LIMIT 1`,
       [tenantId, entityId, code, window.toDate]);
   if (found.rows.length === 0) {
-    return { status: 404, error: o.version ? `Layout ${code} has no version ${o.version}` : `No version of layout ${code} is in force on ${window.toDate}` };
+    return {
+      status: 404,
+      ...(o.version
+        ? refusal('layout_version_missing', `Layout ${code} has no version ${o.version}`, { code, version: o.version })
+        : refusal('layout_not_in_force', `No version of layout ${code} is in force on ${window.toDate}`, { code, day: window.toDate })),
+    };
   }
 
   let comparison: Window | null = null;
@@ -230,7 +238,7 @@ export async function prepareLayoutReport(
     const other = statement === 'BALANCE_SHEET'
       ? await comparisonDate(q, entityId, window.toDate, o.compareTo)
       : await comparisonWindow(q, entityId, window.fromDate!, window.toDate, o.compareTo);
-    if ('error' in other) return { status: 400, error: other.error };
+    if ('error' in other) return { status: 400, ...refusalOf(other) };
     comparison = 'date' in other ? { toDate: other.date } : other;
   }
   return { layout: found.rows[0], statement, baseCurrency, window, comparison };
@@ -289,14 +297,15 @@ export const ReportOptionsShape = {
  * entity can run (an entity's layout under the same code takes its place),
  * versioned, and the statement run on one.
  */
-export async function statementLayoutRoutes(fastify: FastifyInstance) {
+export async function statementLayoutRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   /**
    * Saves a layout as the next version of its code: an entity's (entityId) or
    * the tenant's template (entityId null). A code stays on one statement
    * across the template and the entities' layouts, since an entity's layout
    * takes the template's place. `copiedFrom`: the template it was copied from.
    */
-  async function saveLayout(request: any, reply: any, entityId: string | null, body: SaveLayout, copiedFrom: string | null = null) {
+  async function saveLayout(request: FastifyRequest, reply: FastifyReply, entityId: string | null, body: SaveLayout, copiedFrom: string | null = null) {
     const tenantId = request.tenantContext!.tenantId as string;
 
     const known = entityId === null ? null : new Set<string>((await fastify.pg.query(
@@ -308,7 +317,10 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       problems.push(`effectiveTo ${body.effectiveTo} is before effectiveFrom ${body.effectiveFrom}`);
     }
     if (problems.length > 0) {
-      reply.code(400).send({ error: `The layout has ${problems.length} problem${problems.length === 1 ? '' : 's'}: ${problems.join('; ')}`, problems });
+      reply.code(400).send({
+        ...refusal('layout_problems', `The layout has ${problems.length} problem${problems.length === 1 ? '' : 's'}: ${problems.join('; ')}`, { count: problems.length }),
+        problems,
+      });
       return;
     }
 
@@ -321,7 +333,8 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       [tenantId, body.code, entityId, body.statement]
     );
     if (clash.rows.length > 0) {
-      reply.code(400).send({ error: `Layout ${body.code} is a ${clash.rows[0].statement} layout; its versions cannot change statement` });
+      reply.code(400).send(refusal('layout_statement_fixed', `Layout ${body.code} is a ${clash.rows[0].statement} layout; its versions cannot change statement`,
+        { code: body.code, statement: clash.rows[0].statement }));
       return;
     }
 
@@ -335,15 +348,15 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
          RETURNING ${LAYOUT_COLUMNS}, lines`,
         [
           tenantId, entityId, body.code, body.statement, body.name, body.nameAr ?? null,
-          body.framework ?? null, JSON.stringify(body.lines), request.user.userId,
+          body.framework ?? null, JSON.stringify(body.lines), request.user!.userId,
           body.effectiveFrom ?? null, body.effectiveTo ?? null, copiedFrom,
         ]
       );
       const row = saved.rows[0] as LayoutRow;
       reply.code(201).send({ ...summary(row), lines: row.lines });
-    } catch (err: any) {
-      if (err?.code === '23505') {
-        reply.code(409).send({ error: `Another version of layout ${body.code} was saved at the same time; save again` });
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code === '23505') {
+        reply.code(409).send(refusal('layout_saved_meanwhile', `Another version of layout ${body.code} was saved at the same time; save again`, { code: body.code }));
         return;
       }
       throw err;
@@ -362,7 +375,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
   fastify.post('/statement-layout-templates', {
     schema: { body: SaveLayoutSchema, response: SaveResponses, tags: ['Reporting'], security: [{ bearerAuth: [] }] },
     preHandler: [requireTenantContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => saveLayout(request, reply, null, request.body));
+  }, async (request, reply) => saveLayout(request, reply, null, request.body));
 
   // The latest version of each template, or every version of one code.
   fastify.get('/statement-layout-templates', {
@@ -373,7 +386,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireTenantContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { code, statement } = request.query;
     const result = await fastify.pg.query(
       `SELECT ${code ? '' : 'DISTINCT ON (code)'} ${LAYOUT_COLUMNS} FROM statement_layout
@@ -392,17 +405,17 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireTenantContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const result = await fastify.pg.query(
       `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE id = $1 AND tenant_id = $2 AND legal_entity_id IS NULL`,
       [request.params.templateId, request.tenantContext!.tenantId]
     );
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Statement layout template not found' });
+      reply.code(404).send(refusal('layout_template_not_found', 'Statement layout template not found'));
       return;
     }
     const row = result.rows[0] as LayoutRow;
-    reply.send({ ...summary(row), lines: row.lines });
+    reply.send({ ...summary(row), lines: row.lines! });
   });
 
   // ---- Entity layouts ----
@@ -418,7 +431,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => saveLayout(request, reply, request.params.entityId, request.body));
+  }, async (request, reply) => saveLayout(request, reply, request.params.entityId, request.body));
 
   // Copies a tenant template into the entity's own layout, to adapt it: its
   // lines, statement, names and framework, as the entity's next version of
@@ -441,14 +454,14 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.coa.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { templateId, code, name, nameAr, effectiveFrom, effectiveTo } = request.body;
     const found = await fastify.pg.query(
       `SELECT ${LAYOUT_COLUMNS}, lines FROM statement_layout WHERE id = $1 AND tenant_id = $2 AND legal_entity_id IS NULL`,
       [templateId, request.tenantContext!.tenantId]
     );
     if (found.rows.length === 0) {
-      reply.code(404).send({ error: 'Statement layout template not found' });
+      reply.code(404).send(refusal('layout_template_not_found', 'Statement layout template not found'));
       return;
     }
     const t = found.rows[0] as LayoutRow & { lines: StatementLayoutLine[] };
@@ -477,7 +490,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId } = request.params;
     const { code, statement } = request.query;
     const tenantId = request.tenantContext!.tenantId;
@@ -504,7 +517,7 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId, layoutId } = request.params;
     // The entity's own layouts and the tenant's templates.
     const result = await fastify.pg.query(
@@ -513,11 +526,11 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       [layoutId, entityId, request.tenantContext!.tenantId]
     );
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Statement layout not found' });
+      reply.code(404).send(refusal('statement_layout_missing', 'Statement layout not found'));
       return;
     }
     const row = result.rows[0] as LayoutRow;
-    reply.send({ ...summary(row), lines: row.lines });
+    reply.send({ ...summary(row), lines: row.lines! });
   });
 
   // A statement on a layout (see prepareLayoutReport for the version it runs). A
@@ -538,13 +551,14 @@ export async function statementLayoutRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId, code } = request.params;
     const prepared = await prepareLayoutReport(fastify, request.tenantContext!.tenantId, entityId, code, request.query);
     if ('error' in prepared) {
-      reply.code(prepared.status).send({ error: prepared.error });
+      reply.code(prepared.status).send(refusalOf(prepared));
       return;
     }
-    reply.send(await buildLayoutReport(fastify, entityId, prepared));
+    // Amounts are strings by now (statement-layout.ts formats them); its declared type still allows the unformatted ones.
+    reply.send(await buildLayoutReport(fastify, entityId, prepared) as z.infer<typeof LayoutReportSchema>);
   });
 }

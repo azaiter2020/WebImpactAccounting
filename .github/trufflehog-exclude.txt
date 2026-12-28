@@ -1,0 +1,2 @@
+^scripts/support-bundle\.test\.mjs$
+^scripts/check-images\.sh$

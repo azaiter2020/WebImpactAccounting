@@ -1,22 +1,28 @@
 'use client';
 
+import { Printer } from 'lucide-react';
+import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { AppLink } from '../../components/AppLink';
+import { useLocale } from '../../components/LocaleProvider';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { can } from '../../lib/access';
 import { SessionNotice } from '../../components/SessionNotice';
 import {
   ENDING_SOON_DAYS, defaultEndDate, describeEngagement, displayName, eligibleMembers, endEngagement, endingSoon, engage,
-  engagementEndProblem, latestEngagementEnd, listEngagements, listMembers, sortEngagements, type Engagement, type Member,
+  endDateProblem, latestEngagementEnd, listEngagements, listMembers, sortEngagements, type Engagement, type Member,
 } from '../../lib/external-auditors';
 import { localToday } from '../../lib/periods';
+import { statusLabel } from '../../lib/users';
 
 type Row = { userId: string; kind: 'renew' | 'confirm-end' };
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function ExternalAuditorsPage() {
   const { token, access } = useSession();
+  const { locale, t } = useLocale();
   // Engaging, renewing and ending need identity.role.assign; others only see the list.
   const mayEngage = can(access, 'engageAuditor');
   const today = localToday(new Date());
@@ -39,14 +45,14 @@ export default function ExternalAuditorsPage() {
     let current = true;
     Promise.all([listEngagements(token), listMembers(token)]).then(
       ([loaded, people]) => { if (current) { setEngagements(loaded); setMembers(people); } },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load external auditors')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('ea.err.load'))); },
     );
     return () => { current = false; };
-  }, [token]);
+  }, [token, t]);
 
   const eligible = members && engagements ? eligibleMembers(members, engagements) : [];
   const withRoles = members ? members.filter((m) => m.status === 'ACTIVE' && m.roles.length > 0).length : 0;
-  const formProblem = form.userId ? engagementEndProblem(form.endDate, today) : null;
+  const formProblem = form.userId ? endDateProblem(form.endDate, today, locale) : null;
 
   async function run(work: () => Promise<string>, fallback: string) {
     setBusy(true);
@@ -57,7 +63,7 @@ export default function ExternalAuditorsPage() {
       setRow(null);
       await reload();
     } catch (e) {
-      setError(message(e, fallback));
+      setError(errorText(e, t, fallback));
     } finally {
       setBusy(false);
     }
@@ -69,26 +75,26 @@ export default function ExternalAuditorsPage() {
     void run(async () => {
       const created = await engage(token, form.userId, form.endDate);
       setForm({ userId: '', endDate: defaultEndDate(today) });
-      return `${displayName(created.user)} is the external auditor through ${created.endDate}.`;
-    }, 'Unable to engage the external auditor');
+      return t('ea.engagedThrough', { name: displayName(created.user), date: created.endDate });
+    }, t('ea.err.engage'));
   }
 
   function submitRenew(engagement: Engagement, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const endDate = String(new FormData(event.currentTarget).get('endDate') ?? '');
-    const problem = engagementEndProblem(endDate, today);
+    const problem = endDateProblem(endDate, today, locale);
     if (problem) { setError(problem); return; }
     void run(async () => {
       const renewed = await engage(token, engagement.user.id, endDate);
-      return `${displayName(renewed.user)} is the external auditor through ${renewed.endDate}.`;
-    }, 'Unable to renew the engagement');
+      return t('ea.engagedThrough', { name: displayName(renewed.user), date: renewed.endDate });
+    }, t('ea.err.renew'));
   }
 
   function end(engagement: Engagement) {
     void run(async () => {
       await endEngagement(token, engagement.user.id);
-      return `${displayName(engagement.user)} is no longer an external auditor. Their access ended now.`;
-    }, 'Unable to end the engagement');
+      return t('ea.endedNow', { name: displayName(engagement.user) });
+    }, t('ea.err.end'));
   }
 
   const open = (userId: string, kind: Row['kind']) => { setError(''); setNotice(''); setRow({ userId, kind }); };
@@ -97,101 +103,106 @@ export default function ExternalAuditorsPage() {
     <div className="shell">
       <Sidebar active="external-auditors" />
       <main className="main">
-        <div className="topbar"><h1>External auditors</h1><a className="button secondary" href="/periods">Periods</a></div>
+        <PageHeader screen="external-auditors" title="External auditors" actionsClassName="no-print"
+          actions={<>
+            <button type="button" className="button secondary" disabled={!engagements || engagements.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {t('report.print')}
+            </button>
+            <AppLink className="button secondary" href="/periods">{t('ea.periods')}</AppLink>
+          </>} />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
-        {mayEngage && <section className="panel">
-          <h2>Engage an external auditor</h2>
-          <p className="explain">
-            An external auditor can read the books and export audit evidence. Together with the CFO, they approve unlocking a
-            locked period. Each engagement ends on a date at most a year ahead; renew it to extend. To stay independent, an
-            external auditor holds no other role in this company.
-          </p>
+        {mayEngage && <section className="panel no-print">
+          <h2>{t('ea.engageTitle')}</h2>
+          <p className="explain">{t('ea.explain')}</p>
           <form className="form" onSubmit={submitNew}>
             <div className="field">
-              <label htmlFor="ea-user">Member</label>
+              <label htmlFor="ea-user">{t('ea.member')}</label>
               <select id="ea-user" required value={form.userId} disabled={!members || eligible.length === 0}
                 onChange={(e) => setForm((f) => ({ ...f, userId: e.target.value }))}>
-                <option value="">{members && eligible.length === 0 ? 'No member can be engaged' : 'Choose a member'}</option>
+                <option value="">{members && eligible.length === 0 ? t('ea.noneEligible') : t('ea.chooseMember')}</option>
                 {eligible.map((m) => <option key={m.id} value={m.id}>{displayName(m)} ({m.email})</option>)}
               </select>
             </div>
             <div className="field">
-              <label htmlFor="ea-end">Last day of access</label>
+              <label htmlFor="ea-end">{t('ea.lastDay')}</label>
               <input id="ea-end" type="date" required min={today} max={latestEngagementEnd(today)} value={form.endDate}
                 onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
             </div>
             <div className="field full" aria-live="polite">
-              {formProblem && <p className="error">{formProblem}</p>}
+              {formProblem && <p className="error" role="alert">{formProblem}</p>}
               {members && (
                 <p className="muted">
-                  Only active members with no role are listed.
-                  {withRoles > 0 && ` ${withRoles} member(s) hold roles and must give them up first.`}
-                  {' '}Invite the auditor as a user without roles if they are not a member yet.
+                  {t('ea.onlyNoRole')}
+                  {withRoles > 0 && t('ea.withRoles', { n: withRoles })}
+                  {' '}{t('ea.invite')}
                 </p>
               )}
             </div>
             <div className="actions">
-              <button className="button" type="submit" disabled={!token || busy || !form.userId || Boolean(formProblem)}>Engage</button>
+              <button className="button" type="submit" disabled={!token || busy || !form.userId || Boolean(formProblem)}>{t('ea.engage')}</button>
             </div>
           </form>
         </section>}
 
         <section className="panel">
-          <h2>Engagements</h2>
-          {engagements && engagements.length === 0 && <p className="empty">No external auditor has been engaged.</p>}
+          <h2>{t('ea.engagements')}</h2>
+          {engagements && engagements.length > 0 && (
+            <p className="print-only muted">{t('ea.printSummary', { date: today, count: String(engagements.length), active: String(engagements.filter((e) => e.active).length) })}</p>
+          )}
+          {engagements && engagements.length === 0 && <p className="empty">{t('ea.none')}</p>}
           {engagements && engagements.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Auditor</th><th>Access</th><th>Engaged by</th><th aria-label="Actions" /></tr></thead>
+                <thead><tr><th>{t('ea.col.auditor')}</th><th>{t('ea.col.access')}</th><th>{t('ea.col.engagedBy')}</th><th className="no-print" aria-label={t('ea.col.actions')} /></tr></thead>
                 <tbody>
                   {sortEngagements(engagements).map((e) => (
                     <Fragment key={e.user.id}>
                       <tr className={e.active ? undefined : 'muted'}>
                         <td><strong>{displayName(e.user)}</strong><br /><span className="muted">{e.user.email}</span></td>
                         <td>
-                          Through {e.endDate}: {describeEngagement(e, today)}
-                          {endingSoon(e, today) && <span className="status warning" title={`Ends within ${ENDING_SOON_DAYS} days`}>Renew soon</span>}
-                          {e.user.status !== 'ACTIVE' && <span className="status warning">User {e.user.status.toLowerCase()}</span>}
+                          {t('ea.through', { date: e.endDate, status: describeEngagement(e, today, locale) })}
+                          {endingSoon(e, today) && <span className="status warning" title={t('ea.endsWithin', { n: ENDING_SOON_DAYS })}>{t('ea.renewSoon')}</span>}
+                          {e.user.status !== 'ACTIVE' && <span className="status warning">{t('ea.userStatus', { status: statusLabel(e.user.status, locale).toLowerCase() })}</span>}
                         </td>
-                        <td>{e.grantedBy.email ?? 'Unknown'}<br /><span className="muted">{e.grantedAt.slice(0, 10)}</span></td>
-                        <td className="row-actions">
+                        <td>{e.grantedBy.email ?? t('ea.unknown')}<br /><span className="muted">{e.grantedAt.slice(0, 10)}</span></td>
+                        <td className="row-actions no-print">
                           {mayEngage && (
                             <>
                               <button className="button secondary" type="button" disabled={!token || busy} onClick={() => open(e.user.id, 'renew')}>
-                                {e.active ? 'Renew' : 'Engage again'}
+                                {e.active ? t('ea.renew') : t('ea.engageAgain')}
                               </button>
                               <button className="button secondary" type="button" disabled={!token || busy} onClick={() => open(e.user.id, 'confirm-end')}>
-                                {e.active ? 'End now' : 'Remove'}
+                                {e.active ? t('ea.endNow') : t('ea.remove')}
                               </button>
                             </>
                           )}
                         </td>
                       </tr>
                       {row?.userId === e.user.id && row.kind === 'renew' && (
-                        <tr className="inline-row"><td colSpan={4}>
+                        <tr className="inline-row no-print"><td colSpan={4}>
                           <form className="inline-form" onSubmit={(event) => submitRenew(e, event)}>
-                            <label htmlFor={`renew-${e.user.id}`}>Last day of access</label>
+                            <label htmlFor={`renew-${e.user.id}`}>{t('ea.lastDay')}</label>
                             <input id={`renew-${e.user.id}`} name="endDate" type="date" required min={today} max={latestEngagementEnd(today)}
                               defaultValue={defaultEndDate(today)} />
-                            <button className="button" type="submit" disabled={busy}>{e.active ? 'Renew' : 'Engage again'}</button>
-                            <button className="button secondary" type="button" onClick={() => setRow(null)}>Cancel</button>
+                            <button className="button" type="submit" disabled={busy}>{e.active ? t('ea.renew') : t('ea.engageAgain')}</button>
+                            <button className="button secondary" type="button" onClick={() => setRow(null)}>{t('ea.cancel')}</button>
                           </form>
                         </td></tr>
                       )}
                       {row?.userId === e.user.id && row.kind === 'confirm-end' && (
-                        <tr className="inline-row"><td colSpan={4}>
+                        <tr className="inline-row no-print"><td colSpan={4}>
                           <div className="inline-form">
                             <span>
                               {e.active
-                                ? <>End <strong>{displayName(e.user)}</strong>&apos;s engagement now? They lose access at once, and can no longer approve unlocking a period.</>
-                                : <>Remove <strong>{displayName(e.user)}</strong>&apos;s ended engagement from the list?</>}
+                                ? <><strong>{t('ea.endAsk', { name: displayName(e.user) })}</strong> {t('ea.endExplain')}</>
+                                : t('ea.removeAsk', { name: displayName(e.user) })}
                             </span>
-                            <button className="button danger" type="button" disabled={busy} onClick={() => end(e)}>{e.active ? 'End now' : 'Remove'}</button>
-                            <button className="button secondary" type="button" onClick={() => setRow(null)}>Cancel</button>
+                            <button className="button danger" type="button" disabled={busy} onClick={() => end(e)}>{e.active ? t('ea.endNow') : t('ea.remove')}</button>
+                            <button className="button secondary" type="button" onClick={() => setRow(null)}>{t('ea.cancel')}</button>
                           </div>
                         </td></tr>
                       )}

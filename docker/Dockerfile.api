@@ -2,6 +2,10 @@
 #   docker build -f docker/Dockerfile.api -t impact-erp/api .
 # Runtime configuration (DATABASE_URL, DATABASE_APP_URL, REDIS_URL, JWT_SECRET,
 # ENCRYPTION_KEK, ...) comes from the environment; see .env.example.
+# Run it with the seccomp profile next to this file, so the browser that prints PDFs
+# keeps its sandbox (see below):
+#   docker run --security-opt seccomp=docker/seccomp-chromium.json ... impact-erp/api
+#   (compose: security_opt: ["seccomp=./seccomp-chromium.json"])
 
 # Build stage: install the whole workspace, build the shared packages and the API.
 FROM node:22-slim AS builder
@@ -16,7 +20,6 @@ COPY packages/domain/package.json packages/domain/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/testing/package.json packages/testing/
 COPY packages/tsconfig/package.json packages/tsconfig/
-COPY packages/ui/package.json packages/ui/
 # Install scripts are skipped: the root "prepare" hook needs .git, and argon2
 # ships prebuilt binaries.
 RUN npm ci --ignore-scripts
@@ -36,7 +39,6 @@ COPY --from=builder /app/packages/domain/package.json packages/domain/
 COPY --from=builder /app/packages/eslint-config/package.json packages/eslint-config/
 COPY --from=builder /app/packages/testing/package.json packages/testing/
 COPY --from=builder /app/packages/tsconfig/package.json packages/tsconfig/
-COPY --from=builder /app/packages/ui/package.json packages/ui/
 # npm still runs the root "prepare" hook (husky, a dev dependency) for a
 # workspace install, even with --ignore-scripts; git hooks don't belong here.
 RUN npm pkg delete scripts.prepare && npm ci --omit=dev --ignore-scripts -w @impact-erp/api
@@ -51,9 +53,24 @@ ENV NODE_ENV=production
 # CA (e.g. a TLS-inspecting proxy), add its .crt to
 # /usr/local/share/ca-certificates and run update-ca-certificates in an image
 # built from this one.
+#
+# Chromium prints the PDFs (services/pdf.ts: invoices), with the Noto fonts for Latin
+# and Arabic text (fonts-noto-core has Noto Sans and Noto Naskh Arabic). It runs in its
+# sandbox (decided 2026-12-27), which needs user namespaces: Docker's default seccomp
+# profile allows clone/unshare/setns for them only with CAP_SYS_ADMIN, so the browser
+# would not start and PDFs would fail with 503 pdf_unavailable. seccomp-chromium.json is
+# Docker's default (moby/profiles seccomp/v0.3.0 default.json) with one rule added that
+# allows those three calls without the capability; the container gets no extra
+# capabilities. To rebase it on a newer default, take that file and append the same rule
+# (its comment says what it is for). PDF_BROWSER_NO_SANDBOX=true remains only for a host
+# that cannot use the profile.
+# (Checked 2026-12-27 as the api user: the default profile refuses the sandbox; with
+# seccomp-chromium.json the sandboxed browser prints the Arabic invoice correctly.)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates chromium chromium-sandbox fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
+# The api user has no home: Chromium keeps its settings and crash reports under /tmp.
+ENV PDF_BROWSER_PATH=/usr/bin/chromium XDG_CONFIG_HOME=/tmp/.chromium XDG_CACHE_HOME=/tmp/.chromium
 
 RUN addgroup --system --gid 1001 nodejs \
     && adduser --system --uid 1001 --ingroup nodejs api
@@ -64,6 +81,9 @@ COPY --from=deps /app/package.json ./
 COPY --from=builder /app/packages ./packages
 COPY --from=builder /app/apps/api/package.json ./apps/api/
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
+
+# Attached files go here unless ATTACHMENT_DIR or S3 is set: mount a volume, or they are lost with the container.
+RUN mkdir -p storage/attachments && chown -R api:nodejs storage
 
 USER api
 EXPOSE 3001

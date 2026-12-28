@@ -1,6 +1,8 @@
+import { RequestAnswered } from '../../middleware/answered.js';
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 
@@ -47,7 +49,7 @@ const CatalogueCurrency = z.object({
   entities: z.number().int(),
 });
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = RefusalSchema;
 
 const SELECT = `
   SELECT c.code, c.name_en, c.name_ar, c.symbol, c.minor_units, c.precision, c.is_active,
@@ -56,7 +58,11 @@ const SELECT = `
             UNION SELECT tenant_id FROM legal_entity WHERE base_currency = c.code) users)::int AS companies,
          (SELECT count(*) FROM legal_entity WHERE base_currency = c.code)::int AS entities
   FROM currency c`;
-const out = (c: any) => ({
+type CurrencyRow = {
+  code: string; name_en: string; name_ar: string | null; symbol: string | null; minor_units: number; precision: number;
+  is_active: boolean; companies: number; entities: number;
+};
+const out = (c: CurrencyRow) => ({
   code: c.code.trim(),
   nameEn: c.name_en,
   nameAr: c.name_ar,
@@ -74,9 +80,9 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);
-    if (!(request as any).user.roles.includes('platform_operator')) {
-      reply.code(403).send({ error: 'Platform operator access required' });
-      throw new Error('Forbidden');
+    if (!request.user!.roles.includes('platform_operator')) {
+      reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
+      throw new RequestAnswered('Forbidden');
     }
   });
 
@@ -88,7 +94,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.currency.manage')],
-  }, async (_request: any, reply: any) => {
+  }, async (_request, reply) => {
     reply.send({ currencies: (await fastify.pg.system.query(`${SELECT} ORDER BY c.code`)).rows.map(out) });
   });
 
@@ -100,7 +106,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.currency.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { code, nameEn, nameAr, symbol, minorUnits, precision, isActive } = request.body as z.infer<typeof CreateSchema>;
     const created = await fastify.pg.system.transaction(async (client) => {
       const inserted = await client.query(
@@ -113,7 +119,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
       return (await client.query(`${SELECT} WHERE c.code = $1`, [code])).rows[0];
     });
     if (!created) {
-      reply.code(409).send({ error: `${code} is already in the catalogue` });
+      reply.code(409).send(refusal('currency_in_catalogue', `${code} is already in the catalogue`, { currency: code }));
       return;
     }
     reply.code(201).send(out(created));
@@ -134,7 +140,7 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.currency.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { code } = request.params;
     const body = request.body as z.infer<typeof UpdateSchema>;
     const fields: Array<[string, unknown]> = [];
@@ -145,28 +151,28 @@ export async function platformCurrencyRoutes(app: FastifyInstance) {
     if (body.precision !== undefined) fields.push(['precision', body.precision]);
     if (body.isActive !== undefined) fields.push(['is_active', body.isActive]);
     if (fields.length === 0) {
-      reply.code(400).send({ error: 'Nothing to change' });
+      reply.code(400).send(refusal('no_fields_to_update', 'Nothing to change'));
       return;
     }
 
     const outcome = await fastify.pg.system.transaction(async (client) => {
       const current = (await client.query(`${SELECT} WHERE c.code = $1 FOR UPDATE OF c`, [code])).rows[0];
-      if (!current) return { status: 404, error: 'Currency not found' } as const;
+      if (!current) return { status: 404, refused: refusal('currency_not_found', 'Currency not found') } as const;
       if (body.isActive === false && current.is_active) {
         const base = await client.query('SELECT 1 FROM legal_entity WHERE base_currency = $1 LIMIT 1', [code]);
-        if (base.rows.length > 0) return { status: 409, error: `${code} is the base currency of a legal entity: it stays active` } as const;
+        if (base.rows.length > 0) return { status: 409, refused: refusal('currency_is_base', `${code} is the base currency of a legal entity: it stays active`, { currency: code }) } as const;
       }
       const decimalsChange = (body.minorUnits !== undefined && body.minorUnits !== current.minor_units)
         || (body.precision !== undefined && body.precision !== current.precision);
       if (decimalsChange && current.companies > 0) {
-        return { status: 409, error: `${code} is in use by ${current.companies} company(ies): its decimals stay as they are` } as const;
+        return { status: 409, refused: refusal('currency_decimals_fixed', `${code} is in use by ${current.companies} company(ies): its decimals stay as they are`, { currency: code, companies: Number(current.companies) }) } as const;
       }
       const sets = fields.map(([column], i) => `${column} = $${i + 2}`);
       await client.query(`UPDATE currency SET ${sets.join(', ')}, updated_at = NOW() WHERE code = $1`, [code, ...fields.map(([, v]) => v)]);
       return { status: 200, row: (await client.query(`${SELECT} WHERE c.code = $1`, [code])).rows[0] } as const;
     });
     if (outcome.status !== 200) {
-      reply.code(outcome.status).send({ error: outcome.error });
+      reply.code(outcome.status).send(outcome.refused);
       return;
     }
     reply.send(out(outcome.row));

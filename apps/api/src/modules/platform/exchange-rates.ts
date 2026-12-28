@@ -1,10 +1,13 @@
+import { RequestAnswered } from '../../middleware/answered.js';
 import { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { RATE_USED_SQL } from '../masterdata/rate-usage.js';
 import { insertSharedRates, sharedRateProblems } from './shared-rates.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireCurrentAccess } from '../../middleware/tenant-context.js';
+import { RATE_LIMIT, SMALLEST_RATE } from '../../utils/decimal.js';
 
 /**
  * The shared exchange rates (exchange_rate.tenant_id NULL): market data every
@@ -21,7 +24,7 @@ const RateRow = z.object({
   fromCurrency: z.string().length(3).toUpperCase(),
   toCurrency: z.string().length(3).toUpperCase(),
   rateType: z.enum(RATE_TYPES),
-  rate: z.number().positive(),
+  rate: z.number().min(SMALLEST_RATE).lt(RATE_LIMIT),
   effectiveAt: z.string().datetime(),
 });
 
@@ -46,11 +49,15 @@ const SharedRate = z.object({
   createdAt: z.string(),
 });
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = RefusalSchema;
 const Problem = z.object({ index: z.number().int(), error: z.string() });
 
 const COLUMNS = 'id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at';
-const rateOut = (r: any) => ({
+type RateRow = {
+  id: string; from_currency: string; to_currency: string; rate_type: string; rate: string; effective_at: Date | string;
+  source: string; source_reference: string | null; is_official: boolean; created_at: Date | string;
+};
+const rateOut = (r: RateRow) => ({
   id: r.id,
   fromCurrency: r.from_currency.trim(),
   toCurrency: r.to_currency.trim(),
@@ -64,8 +71,8 @@ const rateOut = (r: any) => ({
 });
 
 class Refused extends Error {
-  constructor(readonly status: number, readonly body: Record<string, unknown>) {
-    super(String(body['error']));
+  constructor(readonly status: 409, readonly body: z.infer<typeof RefusalSchema> & { problems: z.infer<typeof Problem>[] }) {
+    super(body.error);
   }
 }
 
@@ -75,9 +82,9 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);
-    if (!(request as any).user.roles.includes('platform_operator')) {
-      reply.code(403).send({ error: 'Platform operator access required' });
-      throw new Error('Forbidden');
+    if (!request.user!.roles.includes('platform_operator')) {
+      reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
+      throw new RequestAnswered('Forbidden');
     }
   });
 
@@ -92,29 +99,30 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       body: LoadSchema,
       response: {
         201: z.object({ created: z.number().int(), unchanged: z.number().int(), rates: z.array(SharedRate) }),
-        400: z.object({ error: z.string(), problems: z.array(Problem) }),
-        409: z.object({ error: z.string(), problems: z.array(Problem) }),
+        // A request that fails the body schema gets the validation reply, with no problems.
+        400: RefusalSchema.extend({ problems: z.array(Problem).optional() }),
+        409: RefusalSchema.extend({ problems: z.array(Problem) }),
       },
       tags: ['Platform'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.exchangerate.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { rates, source, sourceReference, isOfficial } = request.body as z.infer<typeof LoadSchema>;
 
     const problems = await sharedRateProblems(fastify.pg.system, rates);
     if (problems.length > 0) {
-      reply.code(400).send({ error: `${problems.length} row(s) cannot be loaded; nothing was loaded`, problems });
+      reply.code(400).send({ ...refusal('shared_rates_rows_invalid', `${problems.length} row(s) cannot be loaded; nothing was loaded`, { count: problems.length }), problems });
       return;
     }
 
     try {
       const outcome = await fastify.pg.system.transaction(async (client) => {
         const { created, unchanged, conflicts } = await insertSharedRates(client, rates, {
-          source, sourceReference: sourceReference || null, isOfficial, createdBy: request.user.userId,
+          source, sourceReference: sourceReference || null, isOfficial, createdBy: request.user!.userId,
         });
         if (conflicts.length > 0) {
-          throw new Refused(409, { error: `${conflicts.length} rate(s) differ from the shared rates on file; nothing was loaded`, problems: conflicts });
+          throw new Refused(409, { ...refusal('shared_rates_conflict', `${conflicts.length} rate(s) differ from the shared rates on file; nothing was loaded`, { count: conflicts.length }), problems: conflicts });
         }
         return { created, unchanged };
       });
@@ -142,7 +150,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.exchangerate.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { fromCurrency, toCurrency, rateType, limit, cursor } = request.query;
     const params: unknown[] = [];
     let sql = `SELECT ${COLUMNS} FROM exchange_rate WHERE tenant_id IS NULL`;
@@ -170,7 +178,7 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('platform.exchangerate.manage')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { id } = request.params;
     const outcome = await fastify.pg.system.transaction(async (client) => {
       const found = await client.query('SELECT id FROM exchange_rate WHERE id = $1 AND tenant_id IS NULL FOR UPDATE', [id]);
@@ -181,11 +189,11 @@ export async function platformExchangeRateRoutes(app: FastifyInstance) {
       return 'deleted';
     });
     if (outcome === 'missing') {
-      reply.code(404).send({ error: 'Shared exchange rate not found' });
+      reply.code(404).send(refusal('shared_rate_not_found', 'Shared exchange rate not found'));
       return;
     }
     if (outcome === 'used') {
-      reply.code(409).send({ error: "A company's FX revaluation or document used this rate: it is kept as their record" });
+      reply.code(409).send(refusal('shared_rate_used', "A company's FX revaluation or document used this rate: it is kept as their record"));
       return;
     }
     reply.code(204).send(null);

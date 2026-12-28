@@ -45,6 +45,18 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
     [id]
   )).rows[0];
 
+  it('shows a journal whose preparer has a seeded, non-RFC user id', async () => {
+    // Like the seeded users' ids: version and variant nibbles 0, so z.uuid() refuses them.
+    const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    const seeded = await data.user('js-seeded', { tenant: T, role: 'general_accountant', id: `${hex(8)}-${hex(4)}-0${hex(3)}-0${hex(3)}-${hex(12)}` });
+    const id = await data.journal(T, seeded.id, 'DRAFT');
+    await data.owner.query(`UPDATE journal_header SET status = 'SUBMITTED', submitted_by = $2, submitted_at = now() WHERE id = $1`, [id, seeded.id]);
+
+    const got = await call(app, 'GET', `/journals/${id}`, { token: reviewer.token });
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({ createdBy: seeded.id, submittedBy: seeded.id });
+  });
+
   describe('reject', () => {
     it('sends a submitted journal back; the preparer can resubmit and it can then be approved', async () => {
       const id = await journal('DRAFT');
@@ -175,6 +187,7 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
       expect(res.status).toBe(409);
       expect(res.body).toEqual({
         error: 'The journal has changed since you loaded it (you have version 1, it is now at 2). Reload it and try again.',
+        code: 'journal_changed', details: { expected: 1, current: 2 },
         currentVersion: 2,
       });
       expect((await row(id)).status).toBe(status);
@@ -197,6 +210,11 @@ describe.skipIf(!integrationEnabled)('journal reject and cancel', () => {
       const posted = await send(id, 'post', reviewer.token, approved.body.version);
       expect(posted.status).toBe(200);
       expect(posted.body).toMatchObject({ status: 'POSTED', version: 4 });
+      // The journal names everyone on it (here by email: they have no profile name), for the printed voucher.
+      const got = await call(app, 'GET', `/journals/${id}`, { token: preparer.token });
+      expect(got.body).toMatchObject({ submittedBy: preparer.id, approvedBy: reviewer.id, postedBy: reviewer.id });
+      expect(Object.keys(got.body.people).sort()).toEqual([got.body.createdBy, preparer.id, reviewer.id].filter((u, i, all) => all.indexOf(u) === i).sort());
+      expect(got.body.people[reviewer.id]).toMatch(/js-reviewer.*@/);
     });
 
     it('stops a reviewer approving figures they have not seen', async () => {

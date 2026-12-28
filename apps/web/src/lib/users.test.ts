@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CreateUserError, assignableRoles, createUser, listRemovedUsers, restoreUser, displayName, filterUsers, listRoles, listUsers, newUserProblem, removeBlocker, removeUser, resetBlocker, resetPassword, roleIds, roleLabel,
-  selfLockoutWarning,
+  emailUnconfirmed, invitationPending, resendInvitation, selfLockoutWarning, statusLabel,
   updateUser, type Role, type User,
 } from './users';
 
@@ -118,6 +118,29 @@ describe('password reset', () => {
   });
 });
 
+describe('invitations', () => {
+  it('are offered again only to an active member without a password', () => {
+    expect(invitationPending(user({ passwordSet: false }))).toBe(true);
+    expect(invitationPending(user({ passwordSet: true }))).toBe(false);
+    expect(invitationPending(user({}))).toBe(false);
+    expect(invitationPending(user({ passwordSet: false, status: 'SUSPENDED' }))).toBe(false);
+    expect(emailUnconfirmed(user({ passwordSet: true, emailVerified: false }))).toBe(true);
+    expect(emailUnconfirmed(user({ passwordSet: true, emailVerified: true }))).toBe(false);
+    // An invitation pending already says the address is not proven; no second marker.
+    expect(emailUnconfirmed(user({ passwordSet: false, emailVerified: false }))).toBe(false);
+    expect(emailUnconfirmed(user({ passwordSet: true, emailVerified: false, status: 'SUSPENDED' }))).toBe(false);
+  });
+
+  it('are sent again by POST, and a refusal says why', async () => {
+    const fetcher = vi.fn().mockImplementationOnce(async () => reply(200, { sent: true }))
+      .mockImplementationOnce(async () => reply(409, { error: 'They have already chosen a password' }));
+    await resendInvitation('tok', 'u 1', fetcher);
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/users/u%201/invitation');
+    expect(fetcher.mock.calls[0]![1].method).toBe('POST');
+    await expect(resendInvitation('tok', 'u1', fetcher)).rejects.toThrow('already chosen');
+  });
+});
+
 describe('removing a user', () => {
   it('removes a user from the company with DELETE', async () => {
     const fetcher = vi.fn().mockImplementationOnce(async () => reply(204));
@@ -166,5 +189,17 @@ describe('re-adding a removed user', () => {
     const other = await createUser('tok', { email: 'a@x.test', firstName: 'A', lastName: 'B', roles: [] }, taken).catch((e: unknown) => e);
     expect((other as CreateUserError).message).toBe('Email already registered');
     expect((other as CreateUserError).removedUserId).toBeNull();
+  });
+});
+
+describe('users in Arabic', () => {
+  it('names statuses, roles, blockers and form problems in Arabic', () => {
+    expect(statusLabel('SUSPENDED', 'ar')).toBe('موقوف');
+    expect(statusLabel('ODD', 'ar')).toBe('ODD');
+    expect(roleLabel({ name: 'tenant_admin', description: 'Tenant administration: everything' }, 'ar')).toBe('مدير النظام');
+    expect(roleLabel({ name: 'my_custom', description: 'My role: things' }, 'ar')).toBe('My role');
+    expect(resetBlocker({ id: 'u', roles: [] }, 'u', 'ar')).toBe('هذا حسابك: غيّر كلمة مرورك بنفسك بدلاً من ذلك.');
+    expect(newUserProblem({ email: 'a@b.co', firstName: 'A', lastName: 'B', password: 'short' }, 'ar')).toBe('يجب ألا تقل كلمة المرور عن 12 حرفاً.');
+    expect(selfLockoutWarning({ id: 'u' }, 'u', { status: 'LOCKED' }, 'ar')).toContain('هذا حسابك');
   });
 });

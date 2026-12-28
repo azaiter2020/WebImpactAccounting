@@ -198,6 +198,7 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
       expect(res.status).toBe(409);
       expect(res.body).toEqual({
         error: 'The journal has changed since you loaded it (you have version 1, it is now at 2). Reload it and try again.',
+        code: 'journal_changed', details: { expected: 1, current: 2 },
         currentVersion: 2,
       });
       expect(await header(id)).toMatchObject({ description: 'first save', last_edited_by: preparer.id });
@@ -246,7 +247,22 @@ describe.skipIf(!integrationEnabled)('PUT /journals/:id', () => {
 
       const res = await step(id, 'approve', admin.token);
       expect(res.status).toBe(403);
-      expect(res.body.error).toBe('Segregation of duties: you cannot approve a journal you edited');
+      expect(res.body).toEqual({ error: 'Segregation of duties: you cannot approve a journal you edited', code: 'sod_edited_journal' });
+      expect((await step(id, 'approve', reviewer.token)).status).toBe(200);
+    });
+
+    it('keeps refusing them after someone else edits it last, in the API and the database', async () => {
+      const { id } = await created();
+      await edit(id, draft([[cash, 70, 0], [revenue, 0, 70]]), admin.token);
+      expect((await edit(id, draft([[cash, 71, 0], [revenue, 0, 71]]), preparer.token)).status).toBe(200);
+      const read = await call(app, 'GET', `/journals/${id}`, { token: admin.token });
+      expect(read.body).toMatchObject({ lastEditedBy: preparer.id, editedByIds: [admin.id, preparer.id] });
+      expect((await step(id, 'submit', preparer.token)).status).toBe(200);
+
+      expect((await step(id, 'approve', admin.token)).body.code).toBe('sod_edited_journal');
+      await expect(data.owner.query(
+        "UPDATE journal_header SET status = 'APPROVED', approved_by = $1 WHERE id = $2", [admin.id, id]
+      )).rejects.toMatchObject({ code: 'SOD01' });
       expect((await step(id, 'approve', reviewer.token)).status).toBe(200);
     });
 

@@ -5,8 +5,11 @@
  * journal is undone only by a reversal journal.
  */
 
+import { ApiError, readApiError } from './api-error';
 import { can, type Access } from './access';
-import { RATE_SCALE, SCALE, amountString, convert, parseAmount, parseRate, rateString } from './amounts';
+import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
+import { itemLabel, type TagKind, type TagLists } from './structure';
+import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
@@ -15,6 +18,19 @@ export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
 export const MANUAL_SOURCE = 'MANUAL';
 /** Year-end closing journals cannot be reversed: the year is closed again instead. */
 export const YEAR_END_CLOSE_SOURCE = 'YEAR_END_CLOSE';
+/**
+ * The journals the API reverses: entered by hand, or FX revaluations. One an invoice,
+ * receipt, payment, stock movement, asset, depreciation or payroll run posted is
+ * corrected through its document; a reversal is not reversed again.
+ */
+export const REVERSIBLE_SOURCES: readonly string[] = [MANUAL_SOURCE, 'FX_REVALUATION'];
+
+/** Why a posted journal from this source can't be reversed, or null when it can. */
+export function reverseBlockedBy(source: string): 'reversal' | 'yearEnd' | 'document' | null {
+  if (REVERSIBLE_SOURCES.includes(source)) return null;
+  if (source === 'REVERSAL') return 'reversal';
+  return source === YEAR_END_CLOSE_SOURCE ? 'yearEnd' : 'document';
+}
 
 export type JournalSummary = {
   id: string;
@@ -25,10 +41,21 @@ export type JournalSummary = {
   source: string;
   description: string;
   transactionCurrency: string;
-  exchangeRate: number;
-  totalDebitFunc: number;
-  totalCreditFunc: number;
+  /** Decimal strings, exact (gap G-14). */
+  exchangeRate: string;
+  totalDebitFunc: string;
+  totalCreditFunc: string;
   createdAt: string;
+  /** Who prepared, submitted and edited it (a reviewer can't approve those), and its version. */
+  createdBy?: string;
+  createdByEmail?: string | null;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+  lastEditedBy?: string | null;
+  editedByIds?: string[];
+  version?: number;
+  /** How many files are attached to it (older APIs leave it out). */
+  fileCount?: number;
 };
 
 export type JournalLine = {
@@ -37,13 +64,24 @@ export type JournalLine = {
   accountId: string;
   accountCode: string;
   accountNameEn: string;
-  debitTxn: number | null;
-  creditTxn: number | null;
-  debitFunc: number;
-  creditFunc: number;
+  /** Decimal strings, exact (gap G-14). */
+  debitTxn: string | null;
+  creditTxn: string | null;
+  debitFunc: string;
+  creditFunc: string;
   currency: string;
-  exchangeRate: number;
-  description: string;
+  exchangeRate: string;
+  /** Null on lines a document posted without one. */
+  description: string | null;
+  /** The branch, department, cost and profit centre the line is tagged with, if any. */
+  branchId?: string | null;
+  departmentId?: string | null;
+  costCenterId?: string | null;
+  profitCenterId?: string | null;
+  projectId?: string | null;
+  /** The customer or supplier whose balance the line moves, if any. */
+  customerId?: string | null;
+  supplierId?: string | null;
 };
 
 export type Journal = {
@@ -53,7 +91,7 @@ export type Journal = {
   documentDate: string;
   periodId: string;
   transactionCurrency: string;
-  exchangeRate: number;
+  exchangeRate: string;
   functionalCurrency: string;
   description: string;
   status: string;
@@ -70,27 +108,67 @@ export type Journal = {
   reversalJournalId: string | null;
   reversalReason: string | null;
   reversesJournalId: string | null;
+  /** An accrual: the day its full reversal is posted by itself, and why that is not done yet when it is due (older replies leave them out). */
+  reverseOn?: string | null;
+  autoReversalProblem?: { error: string; code?: string; details?: Record<string, unknown> } | null;
+  /** The recurring journal it was made from (lib/recurring-journals.ts); absent from older replies. */
+  recurringJournal?: { id: string; code: string; occurrence: string } | null;
+  journalImport?: { id: string; fileName: string; reference: string } | null;
   rejectedBy: string | null;
   rejectedAt: string | null;
   rejectionReason: string | null;
   cancelledAt: string | null;
   cancellationReason: string | null;
   lastEditedBy: string | null;
+  editedByIds?: string[];
   lastEditedAt: string | null;
   version: number;
+  /** The name of each person on the journal, by user id (absent from older replies). */
+  people?: Record<string, string>;
   lines: JournalLine[];
 };
 
-export type JournalFilter = { status?: string | undefined; from?: string | undefined; to?: string | undefined };
+/** files: only journals with attached files, or only those still without. */
+export type JournalFilter = {
+  status?: string | undefined; from?: string | undefined; to?: string | undefined; files?: 'with' | 'without' | undefined;
+  /** Only journals from one source (MANUAL: entered by hand). */
+  source?: string | undefined;
+};
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The journals screen showing a filter, for links from other screens (the close checklist). */
+export function journalsHref(filter: JournalFilter): string {
+  const q = new globalThis.URLSearchParams();
+  if (filter.status) q.set('status', filter.status);
+  if (filter.from) q.set('from', filter.from);
+  if (filter.to) q.set('to', filter.to);
+  if (filter.files) q.set('files', filter.files);
+  if (filter.source) q.set('source', filter.source);
+  return `/journals${q.size ? `?${q}` : ''}`;
+}
+
+/** The filter a journals address asks for (what journalsHref wrote); anything not understood is left out. */
+export function filterFromAddress(search: string): JournalFilter {
+  const p = new globalThis.URLSearchParams(search);
+  const status = p.get('status'); const from = p.get('from'); const to = p.get('to'); const files = p.get('files'); const source = p.get('source');
+  return {
+    ...(status && (JOURNAL_STATUSES as readonly string[]).includes(status) ? { status } : {}),
+    ...(from && DAY.test(from) ? { from } : {}),
+    ...(to && DAY.test(to) ? { to } : {}),
+    ...(files === 'with' || files === 'without' ? { files } : {}),
+    ...(source && /^[A-Z_]{1,40}$/.test(source) ? { source } : {}),
+  };
+}
 export type JournalPage = { journals: JournalSummary[]; nextCursor: string | null };
 
 /** The workflow steps; edit and reverse have their own calls. */
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'cancel' | 'post';
 
 /** Someone changed the journal since it was loaded: reload it before trying again. */
-export class VersionConflictError extends Error {
-  constructor(message: string, readonly currentVersion: number) {
-    super(message);
+export class VersionConflictError extends ApiError {
+  constructor(message: string, readonly currentVersion: number, details: Record<string, string | number> = {}) {
+    super(message, 'journal_changed', details);
     this.name = 'VersionConflictError';
   }
 }
@@ -102,17 +180,17 @@ function headers(token: string, json = false): Record<string, string> {
 }
 
 async function failure(response: Response, fallback: string): Promise<Error> {
+  let currentVersion: unknown;
   try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (response.status === 409 && typeof body?.currentVersion === 'number') {
-      return new VersionConflictError(typeof message === 'string' ? message : fallback, body.currentVersion);
-    }
-    if (typeof message === 'string') return new Error(message);
+    currentVersion = (await response.clone().json())?.currentVersion;
   } catch {
-    // Not JSON: use the fallback.
+    // Not JSON: readApiError uses the fallback.
   }
-  return new Error(fallback);
+  const error = await readApiError(response, fallback);
+  if (response.status === 409 && typeof currentVersion === 'number') {
+    return new VersionConflictError(error.message, currentVersion, error.details);
+  }
+  return error;
 }
 
 const entityBase = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
@@ -126,6 +204,8 @@ export async function listJournals(
   if (filter.status) query.set('status', filter.status);
   if (filter.from) query.set('accountingDateFrom', filter.from);
   if (filter.to) query.set('accountingDateTo', filter.to);
+  if (filter.files) query.set('files', filter.files);
+  if (filter.source) query.set('source', filter.source);
   if (cursor) query.set('cursor', cursor);
   const response = await fetcher(`${entityBase(entityId)}/journals?${query}`, { headers: headers(token), cache: 'no-store' });
   if (!response.ok) throw await failure(response, 'Unable to load the journals');
@@ -175,13 +255,16 @@ const ACTION_FALLBACK: Record<WorkflowAction, string> = {
 };
 
 /** Submits, approves, rejects (with a reason), cancels (reason optional) or posts the journal at the version loaded. */
+/** Moves the journal on; returns its new version (null if the answer has none). */
 export async function journalAction(
   token: string, id: string, action: WorkflowAction, expectedVersion: number, reason?: string, fetcher: Fetch = fetch
-): Promise<void> {
+): Promise<number | null> {
   const body: Record<string, unknown> = { expectedVersion };
   if ((action === 'reject' || action === 'cancel') && reason?.trim()) body['reason'] = reason.trim();
   const response = await fetcher(`${journalUrl(id)}/${action}`, { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
   if (!response.ok) throw await failure(response, ACTION_FALLBACK[action]);
+  const answer: { version?: unknown } = await response.json().catch(() => ({}));
+  return typeof answer.version === 'number' ? answer.version : null;
 }
 
 /** Drafts a full reversal of a posted journal, dated `reversalDate`. It still needs approval and posting. */
@@ -207,18 +290,22 @@ export type JournalActions = {
   reverse: boolean;
   /** Why approve is hidden although the user may approve journals, if that is the reason. */
   approveBlocked: string | null;
+  /** Why reverse is hidden from someone who may reverse this posted journal: what posted it. */
+  reverseBlocked: 'reversal' | 'yearEnd' | 'document' | null;
 };
 
 /**
  * What can be done to the journal. `userId` (null when unknown) hides approve on a
- * journal the user created, submitted or last edited: the API refuses those
+ * journal the user created, submitted or edited: the API refuses those
  * (segregation of duties). Unknown access shows everything the status allows.
  */
 export function journalActions(journal: Journal, access: Access | null, userId: string | null): JournalActions {
   const status = journal.status;
   const manual = journal.source === MANUAL_SOURCE;
-  const ownWork = userId !== null && [journal.createdBy, journal.submittedBy, journal.lastEditedBy].includes(userId);
+  const ownWork = userId !== null && [journal.createdBy, journal.submittedBy, journal.lastEditedBy, ...(journal.editedByIds ?? [])].includes(userId);
   const mayApprove = status === 'SUBMITTED' && can(access, 'approveJournal');
+  const mayReverse = status === 'POSTED' && !journal.reversedAt && !journal.reversalJournalId && can(access, 'reverseJournal');
+  const blockedBy = reverseBlockedBy(journal.source);
   return {
     edit: manual && (status === 'DRAFT' || status === 'REJECTED') && can(access, 'editJournal'),
     submit: (status === 'DRAFT' || status === 'REJECTED') && can(access, 'submitJournal'),
@@ -226,43 +313,24 @@ export function journalActions(journal: Journal, access: Access | null, userId: 
     reject: (status === 'SUBMITTED' || status === 'APPROVED') && can(access, 'approveJournal'),
     cancel: ['DRAFT', 'SUBMITTED', 'REJECTED'].includes(status) && can(access, 'cancelJournal'),
     post: status === 'APPROVED' && can(access, 'postJournal'),
-    reverse: status === 'POSTED' && !journal.reversedAt && !journal.reversalJournalId
-      && journal.source !== YEAR_END_CLOSE_SOURCE && can(access, 'reverseJournal'),
+    reverse: mayReverse && blockedBy === null,
     approveBlocked: mayApprove && ownWork
       ? 'You prepared, submitted or edited this journal, so someone else must approve it.'
       : null,
+    reverseBlocked: mayReverse ? blockedBy : null,
   };
 }
 
-const STATUS_TEXT: Record<string, string> = {
-  DRAFT: 'Draft',
-  SUBMITTED: 'Waiting for approval',
-  APPROVED: 'Approved, not posted',
-  POSTED: 'Posted',
-  REJECTED: 'Sent back',
-  CANCELLED: 'Cancelled',
-  REVERSED: 'Reversed',
-};
-
-export function describeStatus(status: string): string {
-  return Object.hasOwn(STATUS_TEXT, status) ? STATUS_TEXT[status]! : status;
+/** A status in words (the code itself when unknown). */
+export function describeStatus(status: string, locale: Locale = 'en'): string {
+  const key = `jstatus.${status}`;
+  return Object.hasOwn(MESSAGES.en, key) ? translate(locale, key as MessageKey) : status;
 }
 
-const SOURCE_TEXT: Record<string, string> = {
-  MANUAL: 'Manual',
-  REVERSAL: 'Reversal',
-  FX_REVALUATION: 'FX revaluation',
-  YEAR_END_CLOSE: 'Year-end close',
-  DEPRECIATION: 'Depreciation',
-  AR_INVOICE: 'Customer invoice',
-  AR_RECEIPT: 'Customer receipt',
-  AP_INVOICE: 'Supplier invoice',
-  AP_PAYMENT: 'Supplier payment',
-};
-
 /** A source as words: known ones by name, others from their code (ASSET_ACQUISITION -> Asset acquisition). */
-export function describeSource(source: string): string {
-  if (Object.hasOwn(SOURCE_TEXT, source)) return SOURCE_TEXT[source]!;
+export function describeSource(source: string, locale: Locale = 'en'): string {
+  const key = `jsource.${source}`;
+  if (Object.hasOwn(MESSAGES.en, key)) return translate(locale, key as MessageKey);
   const words = source.toLowerCase().replace(/_/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -274,43 +342,120 @@ export function describeSource(source: string): string {
  * `base` puts a line in the entity's own currency instead (rate 1), e.g. for a
  * rounding difference or a cost booked in the entity's currency.
  */
-export type LineForm = { key: string; accountId: string; debit: string; credit: string; description: string; base: boolean };
+export type LineForm = { key: string; accountId: string; debit: string; credit: string; description: string; base: boolean; dimensions: LineDimensions;
+  /** The customer (supplier) the line names, or '': asked for on a receivables (payables) control account. */
+  customerId: string; supplierId: string };
+
+/** The customers' and suppliers' control accounts: the accounts each posts to (Party.account_id). */
+export type ControlParties = {
+  customers: Array<{ id: string; code: string; name: string; account_id: string | null; is_active: boolean }>;
+  suppliers: Array<{ id: string; code: string; name: string; account_id: string | null; is_active: boolean }>;
+};
+
+/**
+ * Which party a line on the account must name: a customer, a supplier, either ('party', an account
+ * both post to), or null when it is no control account. The API refuses the line without it.
+ */
+export function controlKind(accountId: string, parties: ControlParties | null | undefined): 'customer' | 'supplier' | 'party' | null {
+  if (!accountId || !parties) return null;
+  const receivable = parties.customers.some((p) => p.account_id === accountId);
+  const payable = parties.suppliers.some((p) => p.account_id === accountId);
+  return receivable && payable ? 'party' : receivable ? 'customer' : payable ? 'supplier' : null;
+}
+
+/** The dimensions a line can be tagged with, in the order the form shows them, and the structure list each comes from. */
+export const LINE_DIMENSIONS = [
+  { field: 'branchId', kind: 'branches' },
+  { field: 'departmentId', kind: 'departments' },
+  { field: 'costCenterId', kind: 'cost_centers' },
+  { field: 'profitCenterId', kind: 'profit_centers' },
+  { field: 'projectId', kind: 'projects' },
+] as const satisfies ReadonlyArray<{ field: string; kind: TagKind }>;
+export type DimensionField = (typeof LINE_DIMENSIONS)[number]['field'];
+/** A line's dimensions as chosen: an id, or '' for none. */
+export type LineDimensions = Record<DimensionField, string>;
+export const noDimensions = (): LineDimensions => ({ branchId: '', departmentId: '', costCenterId: '', profitCenterId: '', projectId: '' });
+
+/** The dimensions a stored line carries, as the form holds them. */
+export function lineDimensions(line: Pick<JournalLine, DimensionField>): LineDimensions {
+  return { branchId: line.branchId ?? '', departmentId: line.departmentId ?? '', costCenterId: line.costCenterId ?? '', profitCenterId: line.profitCenterId ?? '', projectId: line.projectId ?? '' };
+}
+
+/**
+ * "Branch: Beirut · Cost centre: CC-100 Finance desk" for the tags given ('' when none), naming each
+ * from the lists (… for one not loaded). `label` names a kind, e.g. t(`jr.dim.${kind}`).
+ */
+export function describeTags(
+  tags: Partial<Record<DimensionField, string | null | undefined>>, lists: TagLists | null, locale: Locale, label: (kind: TagKind) => string,
+): string {
+  return LINE_DIMENSIONS.flatMap(({ field, kind }) => {
+    const id = tags[field];
+    if (!id) return [];
+    const found = lists?.[kind]?.find((i) => i.id === id);
+    return [`${label(kind)}: ${found ? itemLabel(found, locale) : '…'}`];
+  }).join(' · ');
+}
+
+/** Whether any line of the journal is tagged with a dimension. */
+export const hasDimensions = (lines: Array<Pick<JournalLine, DimensionField>>) =>
+  lines.some((l) => LINE_DIMENSIONS.some(({ field }) => Boolean(l[field])));
 
 /** The journal as typed. `currency` is the journal's currency; `rate` is ignored when it is the entity's own. */
-export type JournalForm = { accountingDate: string; description: string; currency: string; rate: string; lines: LineForm[] };
+export type JournalForm = { accountingDate: string; description: string; currency: string; rate: string; lines: LineForm[];
+  /** An accrual: the day it reverses itself ('' or absent: never). */
+  reverseOn?: string };
 
 /** The body of a create or edit. */
 export type JournalRequest = {
   accountingDate: string;
   transactionCurrency: string;
-  exchangeRate: number;
+  /** Amounts and rates go as decimal strings, so large LBP amounts keep every digit. */
+  exchangeRate: string;
   description: string;
+  reverseOn?: string;
   lines: Array<{
     accountId: string;
-    debitTxn?: number;
-    creditTxn?: number;
-    debitFunc?: number;
-    creditFunc?: number;
+    debitTxn?: string;
+    creditTxn?: string;
+    debitFunc?: string;
+    creditFunc?: string;
     currency: string;
-    exchangeRate: number;
+    exchangeRate: string;
     description: string;
+    branchId?: string;
+    departmentId?: string;
+    costCenterId?: string;
+    profitCenterId?: string;
+    projectId?: string;
+    customerId?: string;
+    supplierId?: string;
   }>;
 };
 
 let lineKey = 0;
 export function emptyLine(base = false): LineForm {
   lineKey += 1;
-  return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '', base };
+  return { key: `line-${lineKey}`, accountId: '', debit: '', credit: '', description: '', base, dimensions: noDimensions(), customerId: '', supplierId: '' };
+}
+
+/** The usual day an accrual reverses: the first day of the month after `date` (YYYY-MM-DD). */
+export function firstOfNextMonth(date: string): string {
+  const [y, m] = date.split('-').map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 }
 
 export function newJournalForm(today: string, functionalCurrency: string): JournalForm {
   return { accountingDate: today, description: '', currency: functionalCurrency, rate: '', lines: [emptyLine(), emptyLine()] };
 }
 
-/** A stored number (at most `places` decimals) as typed text. */
-function numberText(value: number, places: number): string {
-  return value.toFixed(places).replace(/\.?0+$/, '');
+/** A stored decimal string as typed text: no trailing zeros. */
+function numberText(value: string): string {
+  const text = value.trim();
+  return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
 }
+
+/** A stored amount, or null when it is missing or zero. */
+const nonZero = (value: string | null | undefined) => (value && /[1-9]/.test(value) ? value : null);
 
 /**
  * Whether the screen can edit the journal: every line either in the journal's
@@ -320,8 +465,8 @@ function numberText(value: number, places: number): string {
 export function editableHere(journal: Journal): boolean {
   const foreign = journal.transactionCurrency !== journal.functionalCurrency;
   return journal.lines.every((l) =>
-    (l.currency === journal.functionalCurrency && l.exchangeRate === 1)
-    || (foreign && l.currency === journal.transactionCurrency && l.exchangeRate === journal.exchangeRate));
+    (l.currency === journal.functionalCurrency && parseRate(l.exchangeRate) === parseRate('1'))
+    || (foreign && l.currency === journal.transactionCurrency && parseRate(l.exchangeRate) === parseRate(journal.exchangeRate)));
 }
 
 /** The form for editing a journal (one editableHere accepts): its amounts as typed in each line's currency. */
@@ -331,18 +476,22 @@ export function journalForm(journal: Journal): JournalForm {
     accountingDate: journal.accountingDate.slice(0, 10),
     description: journal.description,
     currency: journal.transactionCurrency,
-    rate: foreign ? numberText(journal.exchangeRate, RATE_SCALE) : '',
+    rate: foreign ? numberText(journal.exchangeRate) : '',
+    reverseOn: journal.reverseOn ?? '',
     lines: journal.lines.map((l) => {
       const base = foreign && l.currency === journal.functionalCurrency;
       const inJournalCurrency = foreign && !base;
-      const debit = inJournalCurrency ? (l.debitTxn ?? 0) : l.debitFunc;
-      const credit = inJournalCurrency ? (l.creditTxn ?? 0) : l.creditFunc;
+      const debit = nonZero(inJournalCurrency ? l.debitTxn : l.debitFunc);
+      const credit = nonZero(inJournalCurrency ? l.creditTxn : l.creditFunc);
       return {
         ...emptyLine(base),
         accountId: l.accountId,
-        debit: debit ? numberText(debit, SCALE) : '',
-        credit: credit ? numberText(credit, SCALE) : '',
-        description: l.description,
+        debit: debit ? numberText(debit) : '',
+        credit: credit ? numberText(credit) : '',
+        description: l.description ?? '',
+        dimensions: lineDimensions(l),
+        customerId: l.customerId ?? '',
+        supplierId: l.supplierId ?? '',
       };
     }),
   };
@@ -390,39 +539,40 @@ export function formTotals(form: JournalForm, functionalCurrency: string): FormT
 const abs = (n: bigint) => (n < BigInt(0) ? -n : n);
 
 /** What stops the form being saved (the API checks the same and more), or null. */
-export function journalFormProblem(form: JournalForm, functionalCurrency: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return 'Give the accounting date.';
-  if (!form.description.trim()) return 'Give the journal a description.';
-  if (form.description.trim().length > 500) return 'The description is at most 500 characters.';
-  if (!/^[A-Z]{3}$/.test(form.currency)) return 'Choose the journal currency.';
+export function journalFormProblem(form: JournalForm, functionalCurrency: string, locale: Locale = 'en', parties?: ControlParties | null): string | null {
+  const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, { base: functionalCurrency, currency: form.currency, ...vars });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return T('jf.date');
+  if (form.reverseOn && !/^\d{4}-\d{2}-\d{2}$/.test(form.reverseOn)) return T('jf.reverseOn');
+  if (form.reverseOn && form.reverseOn <= form.accountingDate) return T('jf.reverseOnAfter');
+  if (!form.description.trim()) return T('jf.description');
+  if (form.description.trim().length > 500) return T('jf.descriptionLong');
+  if (!/^[A-Z]{3}$/.test(form.currency)) return T('jf.currency');
   const foreign = form.currency !== functionalCurrency;
-  if (foreign && formRate(form, functionalCurrency) === null) {
-    return `Give the rate: how many ${functionalCurrency} one ${form.currency} is worth (at most eight decimals).`;
-  }
-  if (form.lines.length < 2) return 'A journal needs at least two lines.';
+  if (foreign && formRate(form, functionalCurrency) === null) return T('jf.rate');
+  if (form.lines.length < 2) return T('jf.twoLines');
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
-    if (!line.accountId) return `Line ${n}: choose an account.`;
+    if (!line.accountId) return T('jf.lineAccount', { n });
     const debit = parseAmount(line.debit);
     const credit = parseAmount(line.credit);
-    if (debit === null || credit === null) return `Line ${n}: amounts are positive numbers with at most four decimals.`;
-    if (debit > BigInt(0) && credit > BigInt(0)) return `Line ${n}: give a debit or a credit, not both.`;
-    if (debit === BigInt(0) && credit === BigInt(0)) return `Line ${n}: give a debit or a credit amount.`;
+    if (debit === null || credit === null) return T('jf.lineAmounts', { n });
+    if (debit > BigInt(0) && credit > BigInt(0)) return T('jf.lineBoth', { n });
+    if (debit === BigInt(0) && credit === BigInt(0)) return T('jf.lineNone', { n });
     const a = lineAmounts(line, form, functionalCurrency);
-    if (a.foreign && a.debitFunc === BigInt(0) && a.creditFunc === BigInt(0)) {
-      return `Line ${n}: the amount is less than 0.0001 ${functionalCurrency} at this rate.`;
-    }
-    if (line.description.trim().length > 500) return `Line ${n}: the description is at most 500 characters.`;
+    if (a.foreign && a.debitFunc === BigInt(0) && a.creditFunc === BigInt(0)) return T('jf.lineTiny', { n });
+    if (line.description.trim().length > 500) return T('jf.lineDescriptionLong', { n });
+    const kind = controlKind(line.accountId, parties);
+    const named = (kind === 'customer' && line.customerId) || (kind === 'supplier' && line.supplierId)
+      || (kind === 'party' && (line.customerId || line.supplierId));
+    if (kind && !named) return T(`jf.line_${kind}`, { n });
   }
   const totals = formTotals(form, functionalCurrency);
   if (totals.difference !== BigInt(0)) {
     const hasBaseLine = form.lines.some((l) => l.base);
     const foreignOnly = foreign && !hasBaseLine;
-    if (foreignOnly && totals.foreignDebit === totals.foreignCredit) {
-      return `The ${form.currency} amounts balance, but rounding to ${functionalCurrency} leaves ${amountString(abs(totals.difference))} `
-        + `${functionalCurrency}: add a ${functionalCurrency} line for it.`;
-    }
-    return `Debits and credits differ by ${amountString(abs(totals.difference))} ${functionalCurrency}.`;
+    const amount = amountString(abs(totals.difference));
+    if (foreignOnly && totals.foreignDebit === totals.foreignCredit) return T('jf.rounding', { amount });
+    return T('jf.unbalanced', { amount });
   }
   return null;
 }
@@ -435,22 +585,26 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
   return {
     accountingDate: form.accountingDate,
     transactionCurrency: form.currency,
-    exchangeRate: Number(rateString(rate)),
+    exchangeRate: rateString(rate),
     description,
+    ...(form.reverseOn ? { reverseOn: form.reverseOn } : {}),
     lines: form.lines.map((line) => {
       const a = lineAmounts(line, form, functionalCurrency);
       const side = a.debit > BigInt(0) ? 'debit' : 'credit';
       const typed = side === 'debit' ? a.debit : a.credit;
       const func = side === 'debit' ? a.debitFunc : a.creditFunc;
       const amounts = side === 'debit'
-        ? { ...(a.foreign ? { debitTxn: Number(amountString(typed)) } : {}), debitFunc: Number(amountString(func)) }
-        : { ...(a.foreign ? { creditTxn: Number(amountString(typed)) } : {}), creditFunc: Number(amountString(func)) };
+        ? { ...(a.foreign ? { debitTxn: amountString(typed) } : {}), debitFunc: amountString(func) }
+        : { ...(a.foreign ? { creditTxn: amountString(typed) } : {}), creditFunc: amountString(func) };
       return {
         accountId: line.accountId,
         ...amounts,
         currency: a.foreign ? form.currency : functionalCurrency,
-        exchangeRate: a.foreign && foreignJournal ? Number(rateString(rate)) : 1,
+        exchangeRate: a.foreign && foreignJournal ? rateString(rate) : '1',
         description: line.description.trim() || description,
+        ...Object.fromEntries(LINE_DIMENSIONS.filter(({ field }) => line.dimensions[field]).map(({ field }) => [field, line.dimensions[field]])),
+        ...(line.customerId ? { customerId: line.customerId } : {}),
+        ...(line.supplierId ? { supplierId: line.supplierId } : {}),
       };
     }),
   };

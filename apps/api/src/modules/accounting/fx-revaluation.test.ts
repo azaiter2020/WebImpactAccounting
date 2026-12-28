@@ -76,13 +76,15 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
       [T.tenantId, T.entityId, number, date, periodId, randomUUID()]
     )).rows[0].id;
     let n = 0;
-    for (const [code, currency, debitTxn, creditTxn, debitFunc, creditFunc] of lines) {
-      await data.owner.query(
+    await data.transaction(async (db) => {
+      for (const [code, currency, debitTxn, creditTxn, debitFunc, creditFunc] of lines) {
+        await db.query(
         `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)`,
         [id, ++n, accounts[code], debitTxn, creditTxn, debitFunc, creditFunc, currency]
-      );
-    }
+        );
+      }
+    });
   }
   /** Submits (as the director), approves and posts (as the controller) through the legal status steps. */
   async function post(journalId: string) {
@@ -197,13 +199,18 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
     expect(res.status).toBe(422);
     expect(res.body).toEqual({
       error: `No CLOSING (source ${source}) rate to USD on or before 2026-12-31 for LBP`, missingRates: ['LBP'],
+      code: 'fx_rates_missing',
+      details: { rateType: `CLOSING (source ${source})`, currency: 'USD', day: '2026-12-31', currencies: 'LBP' },
     });
   });
 
   it('books only what changed since the last revaluation, with the rate used on each line', async () => {
     await rate('LBP', '0.00001111', '2026-12-31T16:00:00Z');
-    const res = await run(T.periodId, director.token, { idempotencyKey: 'december-1' });
-    expect(res.status).toBe(201);
+    // Asked for three times at the same moment: one drafts it, the others find it pending.
+    const all = await Promise.all([1, 2, 3].map((n) => run(T.periodId, director.token, { idempotencyKey: `december-${n}` })));
+    expect(all.map((a) => a.status).sort()).toEqual([201, 409, 409]);
+    const won = all.findIndex((a) => a.status === 201);
+    const [res, key] = [all[won]!, `december-${won + 1}`];
     const { run: december } = res.body;
     expect(december).toMatchObject({ revaluationDate: '2026-12-31', journalStatus: 'DRAFT', totalGain: '30.5700', totalLoss: '0.0000' });
     expect(december.lines.map((l: any) => [l.currency, l.carryingFunc, l.revaluedFunc, l.difference])).toEqual([
@@ -227,10 +234,14 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
     ]);
 
     // The same key gives the same run back.
-    const again = await run(T.periodId, director.token, { idempotencyKey: 'december-1' });
+    const again = await run(T.periodId, director.token, { idempotencyKey: key });
     expect(again.status).toBe(200);
     expect(again.body.run.id).toBe(december.id);
-    expect((await call(app, 'GET', `/entities/${T.entityId}/fx-revaluation-runs/${december.id}`, { token: director.token })).body.id).toBe(december.id);
+    const single = (await call(app, 'GET', `/entities/${T.entityId}/fx-revaluation-runs/${december.id}`, { token: director.token })).body;
+    expect(single.id).toBe(december.id);
+    // The printable working paper names who ran it and the journal drafted.
+    const journalNumber = (await data.owner.query('SELECT journal_number FROM journal_header WHERE id = $1', [december.journalId])).rows[0].journal_number;
+    expect(single).toMatchObject({ journalNumber, createdByName: expect.any(String) });
 
     // Once posted, a new run finds nothing left to book.
     await post(december.journalId);

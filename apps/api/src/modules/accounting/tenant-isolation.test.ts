@@ -145,6 +145,44 @@ describe.skipIf(!integrationEnabled)('tenant isolation', () => {
       await expect(db.query('UPDATE journal_header SET tenant_id = $1 WHERE id = $2', [B.tenantId, mine])).rejects.toThrow(/row-level security/);
     });
 
+    /**
+     * Tables without row-level security, and why. Every other table must have it, with at
+     * least one policy. A new table lands here only with a reason and with the API role
+     * kept to what the reason allows.
+     */
+    const WITHOUT_RLS: Record<string, { reason: string; apiReads: number; apiWrites: boolean }> = {
+      permission: { reason: 'the shared list of permissions', apiReads: 5, apiWrites: false },
+      plan: { reason: 'the shared list of subscription plans', apiReads: 8, apiWrites: false },
+      schema_migrations: { reason: 'the migration log', apiReads: 6, apiWrites: false },
+      user_session: { reason: 'sessions are checked before a tenant is known; the API role reads only four columns', apiReads: 4, apiWrites: false },
+      email_confirmation: { reason: 'sign-up links, handled by the system pool only', apiReads: 0, apiWrites: false },
+      password_reset_request: { reason: 'reset links, handled by the system pool only', apiReads: 0, apiWrites: false },
+      webauthn_challenge: { reason: 'passkey challenges, handled by the system pool only', apiReads: 0, apiWrites: false },
+      exchange_rate_feed_run: { reason: 'the shared rate feed log, platform only', apiReads: 0, apiWrites: false },
+    };
+
+    it('has row-level security, with a policy, on every table but the listed ones', async () => {
+      const tables = (await data.owner.query(
+        `SELECT c.relname AS name, c.relrowsecurity AS rls, EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid) AS policy
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+         WHERE c.relkind IN ('r', 'p') ORDER BY 1`
+      )).rows as Array<{ name: string; rls: boolean; policy: boolean }>;
+      expect(tables.length).toBeGreaterThan(100);
+      expect(tables.filter((t) => !t.rls).map((t) => t.name).sort()).toEqual(Object.keys(WITHOUT_RLS).sort());
+      expect(tables.filter((t) => t.rls && !t.policy).map((t) => t.name)).toEqual([]);
+    });
+
+    it.each(Object.entries(WITHOUT_RLS))('limits the API role on %s (%s)', async (table, rule) => {
+      const access = (await db.query(
+        `SELECT (SELECT count(*)::int FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped
+                  AND has_column_privilege(current_user, $1::regclass, a.attname, 'SELECT')) AS reads,
+                has_table_privilege(current_user, $1::regclass, 'INSERT') OR has_table_privilege(current_user, $1::regclass, 'UPDATE')
+                  OR has_table_privilege(current_user, $1::regclass, 'DELETE') AS writes`,
+        [`public.${table}`]
+      )).rows[0];
+      expect(access).toEqual({ reads: rule.apiReads, writes: rule.apiWrites });
+    });
+
     it('can read but not modify system roles or their permissions', async () => {
       await setTenant(A.tenantId);
       const clerk = (await db.query(`SELECT id FROM role WHERE name = 'ap_clerk' AND tenant_id IS NULL`)).rows[0];

@@ -84,7 +84,10 @@ describe.skipIf(!integrationEnabled)('consolidation ownership checks', () => {
   });
 
   it("eliminates only in the tenant's runs, against the run's own group", async () => {
-    const runA = (await run(tokenA, groupA)).body.id;
+    const made = await run(tokenA, groupA);
+    // Nothing is consolidated yet: the run does not claim to be complete.
+    expect(made.body).toMatchObject({ status: 'DRAFT', source_journal_count: 0 });
+    const runA = made.body.id;
     expect((await eliminate(tokenA, runB)).status).toBe(404);
     expect((await eliminate(tokenA, 'not-a-uuid')).status).toBe(400);
     expect((await eliminate(tokenA, runA, intercompanyB)).status).toBe(400);

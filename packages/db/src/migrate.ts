@@ -2,7 +2,7 @@
 import type { Pool } from 'pg';
 import pg from 'pg';
 const { Pool: PoolClass } = pg;
-import { readFileSync, readdirSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join, extname, basename, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -93,6 +93,24 @@ export function parseMigration(fileName: string, content: string): Migration {
     estimatedDurationMs: 0,
     affectedTables: [],
   };
+}
+
+/** One run at a time: a second one waits, then finds what is left to do. Held by its own connection, so it goes if the run dies. */
+const RUN_LOCK = 'impact-erp:migrations';
+
+async function oneRunAtATime<T>(pool: Pool, run: () => Promise<T>): Promise<T> {
+  const holder = await pool.connect();
+  try {
+    const free = await holder.query<{ locked: boolean }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked', [RUN_LOCK]);
+    if (!free.rows[0]!.locked) {
+      console.log('⏳ Another migration run is in progress: waiting for it to finish');
+      await holder.query('SELECT pg_advisory_lock(hashtext($1))', [RUN_LOCK]);
+    }
+    return await run();
+  } finally {
+    // Closing the connection lets the lock go.
+    holder.release(true);
+  }
 }
 
 async function ensureMigrationsTable(pool: Pool): Promise<void> {
@@ -205,29 +223,33 @@ export async function migrateUp(): Promise<void> {
   console.log('🔄 Starting migration up...');
 
   try {
-    await ensureMigrationsTable(pool);
-    const migrations = await loadMigrations();
-    const applied = await getAppliedMigrations(pool);
-
-    const appliedVersions = new Set(applied.map(m => m.version));
-    const pending = migrations.filter(m => !appliedVersions.has(m.version));
-
-    if (pending.length === 0) {
-      console.log('✅ No pending migrations');
-      return;
-    }
-
-    console.log(`📋 Found ${pending.length} pending migrations`);
-
-    for (const migration of pending) {
-      await applyMigration(pool, migration);
-      await verifyMigration(pool, migration);
-    }
-
-    console.log('✅ All migrations applied successfully');
+    await oneRunAtATime(pool, () => applyPending(pool));
   } finally {
     await pool.end();
   }
+}
+
+async function applyPending(pool: Pool): Promise<void> {
+  await ensureMigrationsTable(pool);
+  const migrations = await loadMigrations();
+  const applied = await getAppliedMigrations(pool);
+
+  const appliedVersions = new Set(applied.map(m => m.version));
+  const pending = migrations.filter(m => !appliedVersions.has(m.version));
+
+  if (pending.length === 0) {
+    console.log('✅ No pending migrations');
+    return;
+  }
+
+  console.log(`📋 Found ${pending.length} pending migrations`);
+
+  for (const migration of pending) {
+    await applyMigration(pool, migration);
+    await verifyMigration(pool, migration);
+  }
+
+  console.log('✅ All migrations applied successfully');
 }
 
 export async function migrateDown(version?: string): Promise<void> {
@@ -235,38 +257,42 @@ export async function migrateDown(version?: string): Promise<void> {
   console.log('🔄 Starting migration down...');
 
   try {
-    await ensureMigrationsTable(pool);
-    const migrations = await loadMigrations();
-    const applied = await getAppliedMigrations(pool);
-
-    if (applied.length === 0) {
-      console.log('✅ No migrations to rollback');
-      return;
-    }
-
-    const lastAppliedIndex = applied.length - 1;
-    const lastApplied = applied[lastAppliedIndex]!;
-    const targetVersion = version || lastApplied.version;
-    const targetIndex = migrations.findIndex(m => m.version === targetVersion);
-
-    if (targetIndex === -1) {
-      throw new Error(`Migration version ${targetVersion} not found`);
-    }
-
-    // Rollback in reverse order
-    for (let i = lastAppliedIndex; i >= targetIndex; i--) {
-      const appliedRecord = applied[i]!;
-      const migration = migrations.find(m => m.version === appliedRecord.version);
-      if (!migration) {
-        throw new Error(`Migration ${appliedRecord.version} not found in migration files`);
-      }
-      await rollbackMigration(pool, migration);
-    }
-
-    console.log('✅ Rollback completed successfully');
+    await oneRunAtATime(pool, () => rollBackTo(pool, version));
   } finally {
     await pool.end();
   }
+}
+
+async function rollBackTo(pool: Pool, version?: string): Promise<void> {
+  await ensureMigrationsTable(pool);
+  const migrations = await loadMigrations();
+  const applied = await getAppliedMigrations(pool);
+
+  if (applied.length === 0) {
+    console.log('✅ No migrations to rollback');
+    return;
+  }
+
+  const lastAppliedIndex = applied.length - 1;
+  const lastApplied = applied[lastAppliedIndex]!;
+  const targetVersion = version || lastApplied.version;
+  const targetIndex = migrations.findIndex(m => m.version === targetVersion);
+
+  if (targetIndex === -1) {
+    throw new Error(`Migration version ${targetVersion} not found`);
+  }
+
+  // Rollback in reverse order
+  for (let i = lastAppliedIndex; i >= targetIndex; i--) {
+    const appliedRecord = applied[i]!;
+    const migration = migrations.find(m => m.version === appliedRecord.version);
+    if (!migration) {
+      throw new Error(`Migration ${appliedRecord.version} not found in migration files`);
+    }
+    await rollbackMigration(pool, migration);
+  }
+
+  console.log('✅ Rollback completed successfully');
 }
 
 export async function migrateStatus(): Promise<void> {
@@ -302,25 +328,29 @@ export async function migrateStatus(): Promise<void> {
 export async function migrateBaseline(version: string): Promise<void> {
   const pool = getPool();
   try {
-    await ensureMigrationsTable(pool);
-    const migrations = await loadMigrations();
-    if (!migrations.some(m => m.version === version)) {
-      throw new Error(`Migration version ${version} not found`);
-    }
-    let recorded = 0;
-    for (const m of migrations.filter(m => m.version <= version)) {
-      const result = await pool.query(
-        `INSERT INTO schema_migrations (version, name, checksum, execution_time_ms, success)
-         VALUES ($1, $2, $3, 0, true)
-         ON CONFLICT (version) DO NOTHING`,
-        [m.version, m.name, m.checksum]
-      );
-      recorded += result.rowCount ?? 0;
-    }
-    console.log(`✅ Baseline at ${version}: recorded ${recorded} migration(s) as applied`);
+    await oneRunAtATime(pool, () => recordBaseline(pool, version));
   } finally {
     await pool.end();
   }
+}
+
+async function recordBaseline(pool: Pool, version: string): Promise<void> {
+  await ensureMigrationsTable(pool);
+  const migrations = await loadMigrations();
+  if (!migrations.some(m => m.version === version)) {
+    throw new Error(`Migration version ${version} not found`);
+  }
+  let recorded = 0;
+  for (const m of migrations.filter(m => m.version <= version)) {
+    const result = await pool.query(
+      `INSERT INTO schema_migrations (version, name, checksum, execution_time_ms, success)
+       VALUES ($1, $2, $3, 0, true)
+       ON CONFLICT (version) DO NOTHING`,
+      [m.version, m.name, m.checksum]
+    );
+    recorded += result.rowCount ?? 0;
+  }
+  console.log(`✅ Baseline at ${version}: recorded ${recorded} migration(s) as applied`);
 }
 
 export async function migrateCreate(name: string): Promise<void> {
@@ -349,11 +379,11 @@ export async function migrateCreate(name: string): Promise<void> {
 -- DROP TABLE IF EXISTS example;
 `;
 
-  if (require('fs').existsSync(filePath)) {
+  if (existsSync(filePath)) {
     throw new Error(`Migration file already exists: ${filePath}`);
   }
 
-  require('fs').writeFileSync(filePath, template);
+  writeFileSync(filePath, template);
   console.log(`✅ Created migration: ${filePath}`);
 }
 

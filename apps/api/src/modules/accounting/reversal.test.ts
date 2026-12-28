@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, journalAction, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { NOTHING_LEFT, buildReversalLines, isFullyReversed, type OriginalLine } from './reversal.js';
+import { NOTHING_LEFT, buildReversalLines, isFullyReversed, reversalSourceProblem, type OriginalLine } from './reversal.js';
 
 const line = (id: string, debit: string, credit: string, extra: Partial<OriginalLine> = {}): OriginalLine => ({
   id,
@@ -86,15 +86,15 @@ describe('buildReversalLines', () => {
     ['the same line twice', [{ lineId: 'a', debitFunc: 20 }, { lineId: 'a', debitFunc: 20 }, { lineId: 'c', creditFunc: 40 }], 'Line a is listed more than once'],
     ['no lines', [], 'A PARTIAL reversal needs at least one line'],
   ])('rejects a partial reversal with %s', (_label, requested, error) => {
-    expect(buildReversalLines(original, 'PARTIAL', requested)).toEqual({ error });
+    expect(buildReversalLines(original, 'PARTIAL', requested)).toMatchObject({ error });
   });
 
   it('rejects a partial reversal with no lines given', () => {
-    expect(buildReversalLines(original, 'PARTIAL', undefined)).toEqual({ error: 'A PARTIAL reversal needs at least one line' });
+    expect(buildReversalLines(original, 'PARTIAL', undefined)).toMatchObject({ error: 'A PARTIAL reversal needs at least one line' });
   });
 
   it('rejects line amounts on a full reversal', () => {
-    expect(buildReversalLines(original, 'FULL', [{ lineId: 'a', debitFunc: 1 }])).toEqual({
+    expect(buildReversalLines(original, 'FULL', [{ lineId: 'a', debitFunc: 1 }])).toMatchObject({
       error: 'Line amounts are only accepted for a PARTIAL reversal, not FULL',
     });
   });
@@ -118,7 +118,7 @@ describe('buildReversalLines', () => {
 
     it('rejects a PARTIAL amount above what is left', () => {
       expect(buildReversalLines(original, 'PARTIAL', [{ lineId: 'a', debitFunc: 60.0001 }, { lineId: 'c', creditFunc: 60.0001 }], taken))
-        .toEqual({ error: 'Line a: cannot reverse 60.0001, only 60.0000 of 100.0000 is not already reversed' });
+        .toMatchObject({ error: 'Line a: cannot reverse 60.0001, only 60.0000 of 100.0000 is not already reversed' });
     });
 
     it('accepts a PARTIAL amount equal to what is left', () => {
@@ -128,7 +128,7 @@ describe('buildReversalLines', () => {
 
     it('has nothing to reverse once every line is taken', () => {
       const all = new Map([['a', '100'], ['b', '50'], ['c', '150']]);
-      expect(buildReversalLines(original, 'FULL', undefined, all)).toEqual({ error: NOTHING_LEFT });
+      expect(buildReversalLines(original, 'FULL', undefined, all)).toMatchObject({ error: NOTHING_LEFT });
     });
   });
 
@@ -140,7 +140,19 @@ describe('buildReversalLines', () => {
   });
 
   it('rejects a journal with no lines', () => {
-    expect(buildReversalLines([], 'FULL', undefined)).toEqual({ error: 'Journal has no lines to reverse' });
+    expect(buildReversalLines([], 'FULL', undefined)).toMatchObject({ error: 'Journal has no lines to reverse' });
+  });
+});
+
+describe('which journals can be reversed', () => {
+  it('takes manual journals and FX revaluations only', () => {
+    expect(reversalSourceProblem('MANUAL')).toBeNull();
+    expect(reversalSourceProblem('FX_REVALUATION')).toBeNull();
+    for (const source of ['AR_INVOICE', 'AP_INVOICE', 'AR_RECEIPT', 'AP_PAYMENT', 'INVENTORY', 'ASSET_ACQUISITION', 'ASSET_DISPOSAL', 'DEPRECIATION', 'PAYROLL', 'PAYROLL_PAYMENT']) {
+      expect(reversalSourceProblem(source)?.error).toBe(`A ${source} journal was posted by its document and can't be reversed here: the document would still stand. Correct the document, or post an adjusting manual journal`);
+    }
+    expect(reversalSourceProblem('REVERSAL')?.error).toMatch(/A reversal can't itself be reversed/);
+    expect(reversalSourceProblem('YEAR_END_CLOSE')?.error).toMatch(/close the year again/);
   });
 });
 
@@ -233,6 +245,122 @@ describe.skipIf(!integrationEnabled)('POST /journals/:id/reverse', () => {
     [id]
   )).rows[0];
   const untouched = { status: 'POSTED', reversed: false, reversal_journal_id: null, reversal_reason: null, reversals: 0 };
+
+  it('refuses a journal a document posted, and a reversal; takes an FX revaluation', async () => {
+    const document = await postedJournal();
+    await data.owner.query(`UPDATE journal_header SET source = 'AP_INVOICE' WHERE id = $1`, [document.id]);
+    const refused = await reverse(document.id, { reversalType: 'FULL' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/^A AP_INVOICE journal was posted by its document/);
+    expect(await state(document.id)).toEqual(untouched);
+    // Documents post lines without a description; the journal still opens.
+    await data.owner.query('UPDATE journal_line SET description = NULL WHERE journal_id = $1', [document.id]);
+    const opened = await call(app, 'GET', `/journals/${document.id}`, { token: alice });
+    expect(opened.status).toBe(200);
+    expect(opened.body.lines[0].description).toBeNull();
+
+    const partly = await postedJournal();
+    const reversal = await reverse(partly.id, { reversalType: 'PARTIAL', lines: [{ lineId: partly.lineIds[0], debitFunc: 100 }, { lineId: partly.lineIds[2], creditFunc: 100 }] });
+    expect(reversal.status).toBe(201);
+    await postJournal(reversal.body.id);
+    const twice = await reverse(reversal.body.id, { reversalType: 'FULL' });
+    expect(twice.status).toBe(400);
+    expect(twice.body.error).toBe("A reversal can't itself be reversed; post the entry again as a new journal");
+
+    const fx = await postedJournal();
+    await data.owner.query(`UPDATE journal_header SET source = 'FX_REVALUATION' WHERE id = $1`, [fx.id]);
+    expect((await reverse(fx.id, { reversalType: 'FULL' })).status).toBe(201);
+  });
+
+  it('makes one journal per idempotency key, sent again or twice at once (J5)', async () => {
+    const send = (key: string) => call(app, 'POST', `/entities/${T.entityId}/journals`, {
+      token: alice,
+      body: {
+        accountingDate: '2026-12-07', transactionCurrency: 'USD', exchangeRate: 1, description: 'once', idempotencyKey: key,
+        lines: [[cash, 10, 0], [revenue, 0, 10]].map(([accountId, debitFunc, creditFunc]) => ({
+          accountId, debitFunc, creditFunc, currency: 'USD', exchangeRate: 1, description: 'line',
+        })),
+      },
+    });
+    const key = randomUUID();
+    const first = await send(key);
+    expect(first.status).toBe(201);
+    const again = await send(key);
+    expect(again.status).toBe(200);
+    expect(again.body.id).toBe(first.body.id);
+
+    const together = randomUUID();
+    const both = await Promise.all([send(together), send(together)]);
+    expect(both.map((b) => b.status).sort()).toEqual([200, 201]);
+    expect(both[0]!.body.id).toBe(both[1]!.body.id);
+    const count = async (k: string) => (await data.owner.query(
+      'SELECT count(*)::int AS n FROM journal_header WHERE legal_entity_id = $1 AND idempotency_key = $2', [T.entityId, k])).rows[0].n;
+    expect([await count(key), await count(together)]).toEqual([1, 1]);
+  });
+
+  it('refuses at commit a posted journal that does not balance, whoever writes it (J1)', async () => {
+    const author = (await data.owner.query('SELECT created_by FROM journal_header WHERE tenant_id = $1 LIMIT 1', [T.tenantId])).rows[0].created_by as string;
+    const header = async () => (await data.owner.query(
+      `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
+         transaction_currency, exchange_rate, functional_currency, idempotency_key, created_by, status, posted_at)
+       VALUES ($1, $2, $3, 'MANUAL', '2026-12-07', '2026-12-07', $4, 'USD', 1, 'USD', $3, $5, 'POSTED', now()) RETURNING id`,
+      [T.tenantId, T.entityId, `BAL-${randomUUID().slice(0, 8)}`, T.periodId, author]
+    )).rows[0].id as string;
+    const line = (db: { query: typeof data.owner.query }, id: string, n: number, account: string, debit: number, credit: number) => db.query(
+      `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
+       VALUES ($1, $2, $3, $4, $5, 'USD', 1)`, [id, n, account, debit, credit]);
+
+    // Header first, lines after, in one transaction: balanced at commit, so accepted.
+    await data.transaction(async (db) => {
+      const id = await header();
+      await line(db, id, 1, cash, 70, 0);
+      await line(db, id, 2, revenue, 0, 70);
+    });
+    // Out of balance at commit: refused, and nothing is kept.
+    const before = (await data.owner.query('SELECT count(*)::int AS n FROM journal_line')).rows[0].n;
+    await expect(data.transaction(async (db) => {
+      const id = await header();
+      await line(db, id, 1, cash, 70, 0);
+      await line(db, id, 2, revenue, 0, 69);
+    })).rejects.toThrow(/does not balance: debits 70\.0000 and credits 69\.0000 in the functional currency/);
+    expect((await data.owner.query('SELECT count(*)::int AS n FROM journal_line')).rows[0].n).toBe(before);
+    // A posted journal's line removed: refused (by the J3 guard first).
+    const posted = await postedJournal();
+    await expect(data.owner.query('DELETE FROM journal_line WHERE id = $1', [posted.lineIds[0]])).rejects.toThrow(/cannot be changed/);
+    // Adding an unbalancing line to a posted journal: refused.
+    await expect(line(data.owner, posted.id, 9, cash, 5, 0)).rejects.toThrow(/does not balance/);
+  });
+
+  it("keeps a posted journal's figures in the database, whoever writes, so only a reversal undoes it", async () => {
+    const posted = await postedJournal();
+    const [first] = posted.lineIds;
+    await expect(data.owner.query('UPDATE journal_line SET debit_func = 999 WHERE id = $1', [first]))
+      .rejects.toThrow(/is POSTED: its lines cannot be changed; reverse it instead/);
+    await expect(data.owner.query('UPDATE journal_line SET account_id = $2 WHERE id = $1', [first, revenue]))
+      .rejects.toThrow(/its lines cannot be changed/);
+    await expect(data.owner.query('DELETE FROM journal_line WHERE id = $1', [first])).rejects.toThrow(/its lines cannot be changed/);
+    await expect(data.owner.query("UPDATE journal_header SET accounting_date = '2026-12-09' WHERE id = $1", [posted.id]))
+      .rejects.toThrow(/its date, period, currency, rate and company cannot be changed/);
+    await expect(data.owner.query('UPDATE journal_header SET exchange_rate = 2 WHERE id = $1', [posted.id]))
+      .rejects.toThrow(/cannot be changed/);
+    // Wording may still be corrected.
+    await data.owner.query("UPDATE journal_line SET description = 'reworded' WHERE id = $1", [first]);
+    await data.owner.query("UPDATE journal_header SET description = 'reworded' WHERE id = $1", [posted.id]);
+    expect((await storedLines(posted.id)).map((l) => [l.debit, l.credit])).toEqual([['100.0000', '0.0000'], ['50.0000', '0.0000'], ['0.0000', '150.0000']]);
+
+    // Once reversed, still fixed.
+    const reversal = await reverse(posted.id, { reversalType: 'FULL' });
+    expect(reversal.status).toBe(201);
+    await postJournal(reversal.body.id);
+    expect((await state(posted.id)).status).toBe('REVERSED');
+    await expect(data.owner.query('UPDATE journal_line SET credit_func = 1 WHERE id = $1', [posted.lineIds[2]]))
+      .rejects.toThrow(/is REVERSED: its lines cannot be changed/);
+
+    // Deleting the journal row itself (as tenant clean-up does) takes its lines with it.
+    const gone = await postedJournal();
+    await data.owner.query('DELETE FROM journal_header WHERE id = $1', [gone.id]);
+    expect((await data.owner.query('SELECT count(*)::int AS n FROM journal_line WHERE journal_id = $1', [gone.id])).rows[0].n).toBe(0);
+  });
 
   it('creates a DRAFT reversal and marks the original REVERSED only when it posts', async () => {
     const { id, lineIds } = await postedJournal();

@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { storedRate } from './document-fx.js';
+import { lockIdempotencyKey } from '../../services/idempotency.js';
+import { refusal } from '../../utils/refusal.js';
 
 /**
  * Posting AR/AP documents (migration 20261208230000): the document's exchange
@@ -28,14 +30,14 @@ export async function documentRate(
   fastify: FastifyInstance, entityId: string, currency: string, date: unknown, given: GivenRate, required: boolean
 ): Promise<DocumentRate> {
   const entity = await fastify.pg.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId]);
-  if (entity.rows.length === 0) throw new Refusal(404, { error: 'Legal entity not found' });
+  if (entity.rows.length === 0) throw new Refusal(404, refusal('entity_not_found', 'Legal entity not found'));
   const baseCurrency = String(entity.rows[0].base_currency).trim();
 
   if (currency === baseCurrency) {
-    if (given.exchangeRateId) throw new Refusal(400, { error: `A ${baseCurrency} document has no exchange rate to reference` });
+    if (given.exchangeRateId) throw new Refusal(400, refusal('base_rate_reference', `A ${baseCurrency} document has no exchange rate to reference`, { currency: baseCurrency }));
     const typed = given.exchangeRate == null ? null : storedRate(given.exchangeRate);
     if (typed && (!('rate' in typed) || typed.rate !== '1.00000000')) {
-      throw new Refusal(400, { error: `A ${baseCurrency} document has exchange rate 1` });
+      throw new Refusal(400, refusal('base_rate_one', `A ${baseCurrency} document has exchange rate 1`, { currency: baseCurrency }));
     }
     return { rate: '1.00000000', rateId: null, baseCurrency };
   }
@@ -50,24 +52,24 @@ export async function documentRate(
       [given.exchangeRateId, date]
     );
     const row = found.rows[0];
-    if (!row) throw new Refusal(400, { error: 'Exchange rate not found' });
+    if (!row) throw new Refusal(400, refusal('rate_not_found', 'Exchange rate not found'));
     const pair = `${String(row.from_currency).trim()}/${String(row.to_currency).trim()}`;
-    if (pair !== `${currency}/${baseCurrency}`) throw new Refusal(400, { error: `That rate is ${pair}, not ${currency}/${baseCurrency}` });
-    if (!row.applies) throw new Refusal(400, { error: `That rate applies from ${row.day}, after the document's date` });
+    if (pair !== `${currency}/${baseCurrency}`) throw new Refusal(400, refusal('rate_pair', `That rate is ${pair}, not ${currency}/${baseCurrency}`, { pair, expected: `${currency}/${baseCurrency}` }));
+    if (!row.applies) throw new Refusal(400, refusal('rate_after_date', `That rate applies from ${row.day}, after the document's date`, { day: row.day }));
     rate = (storedRate(row.rate) as { rate: string }).rate;
     rateId = row.id;
   }
   if (given.exchangeRate != null) {
     const typed = storedRate(given.exchangeRate);
-    if ('error' in typed) throw new Refusal(400, { error: typed.error });
+    if ('error' in typed) throw new Refusal(400, refusal(typed.code, typed.error));
     if (rate !== null && typed.rate !== rate) {
-      throw new Refusal(400, { error: `The rate given (${typed.rate}) is not the recorded rate (${rate})` });
+      throw new Refusal(400, refusal('rate_mismatch', `The rate given (${typed.rate}) is not the recorded rate (${rate})`, { given: typed.rate, recorded: rate }));
     }
     rate = typed.rate;
   }
   if (rate === null && required) {
     throw new Refusal(422, {
-      error: `Give the exchange rate of this ${currency} document: how much 1 ${currency} is in ${baseCurrency}`,
+      ...refusal('missing_rate', `Give the exchange rate of this ${currency} document: how much 1 ${currency} is in ${baseCurrency}`, { currency, baseCurrency }),
       missingRate: { fromCurrency: currency, toCurrency: baseCurrency },
     });
   }
@@ -79,7 +81,7 @@ export async function realizedFxAccounts(fastify: FastifyInstance, entityId: str
   const found = await fastify.pg.query('SELECT gain_account_id, loss_account_id FROM fx_realized_accounts WHERE legal_entity_id = $1', [entityId]);
   if (found.rows.length === 0) {
     throw new Refusal(422, {
-      error: 'This settlement makes a realized FX gain or loss: set the entity\'s realized FX gain and loss accounts first',
+      ...refusal('realized_accounts_missing', 'This settlement makes a realized FX gain or loss: set the entity\'s realized FX gain and loss accounts first'),
       missingRealizedFxAccounts: true,
     });
   }
@@ -97,6 +99,14 @@ export type PostingLine = {
   rate?: string;
   customerId?: string;
   supplierId?: string;
+  /** The employee the line is owed to or by (an expense claim). */
+  employeeId?: string;
+  /** The project the line is income or cost of. */
+  projectId?: string;
+  /** Where the line belongs in the company: a fixed asset's placement (asset-placement.ts). */
+  branchId?: string | null;
+  departmentId?: string | null;
+  costCenterId?: string | null;
 };
 
 /**
@@ -119,6 +129,9 @@ export async function createPostedJournal(
     lines: PostingLine[];
   }
 ) {
+  // Run inside the caller's transaction, this lock (held to its end) makes the
+  // same posting arriving twice wait, then find the first one's journal.
+  await lockIdempotencyKey(fastify.pg, 'posted-journal', params.entityId, params.idempotencyKey);
   const existing = await fastify.pg.query(
     'SELECT id, journal_number, status FROM journal_header WHERE legal_entity_id = $1 AND idempotency_key = $2',
     [params.entityId, params.idempotencyKey]
@@ -139,7 +152,9 @@ export async function createPostedJournal(
      ORDER BY p.start_date DESC LIMIT 1`,
     [params.entityId, params.accountingDate]
   );
-  if (period.rows.length === 0) throw new Error('No fiscal period covers the accounting date');
+  if (period.rows.length === 0) {
+    throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${params.accountingDate}`, { day: params.accountingDate }));
+  }
 
   // Round to storage precision first, so the checks see exactly what is stored.
   const lines = params.lines.map((line) => ({
@@ -179,8 +194,9 @@ export async function createPostedJournal(
       await client.query(
         `INSERT INTO journal_line (
           journal_id, line_number, account_id, debit_txn, credit_txn,
-          debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          debit_func, credit_func, currency, exchange_rate, customer_id, supplier_id, project_id, employee_id,
+          branch_id, department_id, cost_center_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [
           header.rows[0].id, index + 1, line.accountId,
           line.side === 'debit' ? txn : null,
@@ -191,6 +207,11 @@ export async function createPostedJournal(
           inDocument ? (line.rate ?? params.exchangeRate) : 1,
           line.customerId || null,
           line.supplierId || null,
+          line.projectId || null,
+          line.employeeId || null,
+          line.branchId || null,
+          line.departmentId || null,
+          line.costCenterId || null,
         ]
       );
     }

@@ -1,5 +1,7 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { refusal, refusalOf, type Refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import {
@@ -37,7 +39,7 @@ const RunSummarySchema = z.object({
   currency: z.string(),
   // SHA-256 of the output's canonical JSON.
   outputHash: z.string(),
-  createdBy: z.string().uuid(),
+  createdBy: z.guid(),
   createdAt: z.string(),
 });
 // A layout report, or a fixed statement's report as its GET route gives it.
@@ -46,7 +48,7 @@ const RunOptionsSchema = z.object({ ...ReportOptionsShape, yearToDate: z.boolean
 
 type RunRow = {
   id: string; statement: LayoutStatementKind; layout_id: string | null; layout_code: string | null; layout_version: number | null;
-  layout_entity_id: string | null; parameters: any; currency: string; output_hash: string; created_by: string; created_at: Date;
+  layout_entity_id: string | null; parameters: { requested: Record<string, unknown>; window: StatementWindow; comparison: StatementWindow | null }; currency: string; output_hash: string; created_by: string; created_at: Date;
   output?: unknown;
 };
 const RUN_COLUMNS = `r.id, r.statement, r.layout_id, r.layout_code, r.layout_version, l.legal_entity_id AS layout_entity_id,
@@ -77,11 +79,11 @@ export interface StatementRunResult {
  */
 export async function runStatement(
   fastify: FastifyInstance, tenantId: string, entityId: string, target: RunTarget, options: Record<string, unknown>
-): Promise<StatementRunResult | { status: 400 | 404; error: string }> {
+): Promise<StatementRunResult | ({ status: 400 | 404 } & Refusal)> {
   if ('statement' in target) {
     const statement = STANDARD_STATEMENTS[target.statement] as StandardStatement;
     const prepared = await prepareStandard(fastify, entityId, statement, options);
-    if ('error' in prepared) return { status: 400, error: prepared.error };
+    if ('error' in prepared) return { status: 400, ...refusalOf(prepared) };
     const report = await buildStandard(fastify, entityId, statement, prepared);
     return { statement, layout: null, currency: prepared.baseCurrency, window: prepared.window, comparison: prepared.comparison, report };
   }
@@ -112,23 +114,24 @@ export async function recordStatementRun(
   return saved.rows[0].id;
 }
 
-export async function statementRunRoutes(fastify: FastifyInstance) {
-  const findRun = async (request: any, entityId: string, runId: string, withOutput: boolean): Promise<RunRow | undefined> =>
+export async function statementRunRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  const findRun = async (request: FastifyRequest, entityId: string, runId: string, withOutput: boolean): Promise<RunRow | undefined> =>
     (await fastify.pg.query(
       `SELECT ${RUN_COLUMNS}${withOutput ? ', r.output' : ''} FROM statement_run r LEFT JOIN statement_layout l ON l.id = r.layout_id
        WHERE r.id = $1 AND r.legal_entity_id = $2 AND r.tenant_id = $3`,
       [runId, entityId, request.tenantContext!.tenantId]
     )).rows[0];
 
-  async function runAndSave(request: any, reply: any, target: RunTarget) {
-    const { entityId } = request.params;
+  async function runAndSave(request: FastifyRequest, reply: FastifyReply, target: RunTarget) {
+    const { entityId } = request.params as { entityId: string };
     const tenantId = request.tenantContext!.tenantId;
-    const result = await runStatement(fastify, tenantId, entityId, target, request.body ?? {});
+    const result = await runStatement(fastify, tenantId, entityId, target, (request.body ?? {}) as Record<string, unknown>);
     if ('error' in result) {
-      reply.code(result.status).send({ error: result.error });
+      reply.code(result.status).send(refusalOf(result));
       return;
     }
-    const id = await recordStatementRun(fastify, { ...result, tenantId, entityId, requested: request.body ?? {}, createdBy: request.user.userId });
+    const id = await recordStatementRun(fastify, { ...result, tenantId, entityId, requested: request.body ?? {}, createdBy: request.user!.userId });
     const row = await findRun(request, entityId, id, false);
     reply.code(201).send({ run: runSummary(row!), report: result.report });
   }
@@ -147,7 +150,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('report.run.create')],
-  }, async (request: any, reply: any) => runAndSave(request, reply, { statement: request.params.statement }));
+  }, async (request, reply) => runAndSave(request, reply, { statement: request.params.statement }));
 
   // Runs a statement on a layout as GET .../reports/statement-layouts/:code
   // would and saves the run, with the layout version it ran on.
@@ -160,7 +163,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('report.run.create')],
-  }, async (request: any, reply: any) => runAndSave(request, reply, { layoutCode: request.params.code }));
+  }, async (request, reply) => runAndSave(request, reply, { layoutCode: request.params.code }));
 
   // The entity's saved runs, newest first, without their output.
   fastify.get('/entities/:entityId/statement-runs', {
@@ -180,7 +183,7 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId } = request.params;
     const { code, statement, standard, limit, offset } = request.query;
     const result = await fastify.pg.query(
@@ -204,13 +207,13 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const run = await findRun(request, request.params.entityId, request.params.runId, true);
     if (!run) {
-      reply.code(404).send({ error: 'Statement run not found' });
+      reply.code(404).send(refusal('statement_run_not_found', 'Statement run not found'));
       return;
     }
-    reply.send({ run: runSummary(run), report: run.output });
+    reply.send({ run: runSummary(run), report: run.output as z.infer<typeof ReportSchema> });
   });
 
   // Runs a saved run again: the same statement (on the same layout version)
@@ -236,11 +239,11 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requireEntityContext, requirePermission('accounting.report.view')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { entityId, runId } = request.params;
     const run = await findRun(request, entityId, runId, true);
     if (!run) {
-      reply.code(404).send({ error: 'Statement run not found' });
+      reply.code(404).send(refusal('statement_run_not_found', 'Statement run not found'));
       return;
     }
     const dates = { window: run.parameters.window, comparison: run.parameters.comparison };
@@ -251,11 +254,13 @@ export async function statementRunRoutes(fastify: FastifyInstance) {
         statement: run.statement, baseCurrency: run.currency, ...dates,
       });
     const hash = outputHash(report);
+    // A run saved before gap G-14 holds amounts as numbers: same figures, other hash.
+    const differences = hash === run.output_hash ? [] : outputDifferences(run.output, report);
     reply.send({
       run: runSummary(run),
-      matches: hash === run.output_hash,
+      matches: differences.length === 0,
       outputHash: hash,
-      differences: hash === run.output_hash ? [] : outputDifferences(run.output, report),
+      differences,
       report,
     });
   });

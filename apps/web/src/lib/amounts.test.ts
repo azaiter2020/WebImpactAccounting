@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountString, convert, formatAmount, parseAmount, parseRate, rateString } from './amounts';
+import { amountString, convert, formatAmount, formatDeducted, parseAmount, parseRate, rateString } from './amounts';
 
 describe('parseAmount', () => {
   it('reads typed amounts as ten-thousandths', () => {
@@ -62,5 +62,14 @@ describe('rates', () => {
     expect(convert(BigInt(1), BigInt(50_000_000))).toBe(BigInt(1)); // 0.0001 x 0.5 = 0.00005 -> 0.0001
     expect(convert(BigInt(1), BigInt(49_999_999))).toBe(BigInt(0));
     expect(convert(BigInt(-1), BigInt(50_000_000))).toBe(BigInt(-1));
+  });
+});
+
+describe('formatDeducted', () => {
+  it('shows an amount taken away with the same minus sign as other negative amounts', () => {
+    expect(formatDeducted('30.0000')).toBe('-30.00');
+    expect(formatDeducted('500000')).toBe('-500,000.00');
+    expect(formatDeducted('-12.5')).toBe('12.50');
+    expect(formatDeducted('0.0000')).toBe('0.00');
   });
 });

@@ -1,0 +1,74 @@
+{
+ "fromDate": "2026-12-01",
+ "toDate": "2026-12-31",
+ "currency": "LBP",
+ "method": "INDIRECT",
+ "operating": {
+  "netProfit": 846500000,
+  "reclassified": [],
+  "changes": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000168",
+    "accountCode": "1300",
+    "accountName": "Inventory",
+    "amount": -400000000
+   },
+   {
+    "accountId": "00000000-0000-4000-8000-000000000169",
+    "accountCode": "1400",
+    "accountName": "Prepayments",
+    "amount": -96000000
+   },
+   {
+    "accountId": "00000000-0000-4000-8000-000000000170",
+    "accountCode": "1450",
+    "accountName": "VAT recoverable",
+    "amount": -121000000
+   },
+   {
+    "accountId": "00000000-0000-4000-8000-000000000171",
+    "accountCode": "2130",
+    "accountName": "VAT payable",
+    "amount": 198000000
+   }
+  ],
+  "total": 427500000
+ },
+ "investing": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000172",
+    "accountCode": "1510",
+    "accountName": "Property and equipment",
+    "amount": -1350000000
+   }
+  ],
+  "total": -1350000000
+ },
+ "financing": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000173",
+    "accountCode": "2510",
+    "accountName": "Bank loans",
+    "amount": 900000000
+   },
+   {
+    "accountId": "00000000-0000-4000-8000-000000000174",
+    "accountCode": "3100",
+    "accountName": "Share capital",
+    "amount": 4500000000
+   }
+  ],
+  "total": 5400000000
+ },
+ "unclassified": {
+  "accounts": [],
+  "total": 0
+ },
+ "netChange": 4477500000,
+ "openingCash": 0,
+ "closingCash": 4477500000,
+ "difference": 0,
+ "balanced": true
+}

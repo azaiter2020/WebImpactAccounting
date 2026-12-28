@@ -295,6 +295,7 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     const closed = await run({ runDate: '2026-09-30', idempotencyKey: randomUUID() });
     expect(closed.status).toBe(409);
     expect(closed.body.error).toMatch(/CLOSED/);
+    expect(closed.body).toMatchObject({ code: 'depreciation_period_closed', details: { state: 'CLOSED' } });
     expect((await run({ runDate: '2026-12-31', periodId: periods['nov'], idempotencyKey: randomUUID() })).status).toBe(400);
     expect((await run({ runDate: '2027-01-31', idempotencyKey: randomUUID() })).status).toBe(400);
 
@@ -318,6 +319,18 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     expect(await runScheduledDepreciation(app, { today: '2027-01-01', tenantId: T.tenantId })).toEqual([]);
     const list = await call(app, 'GET', `/entities/${T.entityId}/depreciation-runs`, { token });
     expect(list.body.runs.map((r: any) => r.runDate)).toEqual(['2026-12-31', '2026-11-30', '2026-10-31']);
+    // Each with its period, journal and how many assets it charged.
+    expect(list.body.runs[0]).toMatchObject({ periodStart: '2026-12-01', periodEnd: '2026-12-31', journalNumber: expect.any(String), assetCount: expect.any(Number) });
+    expect(list.body.runs.every((r: any) => r.assetCount >= 0)).toBe(true);
     expect(await asset('X')).toMatchObject({ accumulated_depreciation: '400.0000', current_book_value: '3300.0000' });
+  });
+
+  it('keeps a posted run and its lines fixed in the database', async () => {
+    const run = (await data.owner.query('SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND journal_id IS NOT NULL LIMIT 1', [T.entityId])).rows[0];
+    expect(run).toBeDefined();
+    const refused = /^Depreciation run .+ is posted: it cannot be changed$/;
+    await expect(data.owner.query('UPDATE depreciation_run SET total_depreciation = total_depreciation + 1 WHERE id = $1', [run.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('UPDATE depreciation_line SET amount = amount + 1 WHERE run_id = $1', [run.id])).rejects.toThrow(refused);
+    await expect(data.owner.query('DELETE FROM depreciation_line WHERE run_id = $1', [run.id])).rejects.toThrow(refused);
   });
 });

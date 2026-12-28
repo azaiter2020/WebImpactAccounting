@@ -152,6 +152,36 @@ describe.skipIf(!integrationEnabled)('Customers and suppliers', () => {
     expect((await assign('suppliers', { accountId: accounts['2100'] })).body).toEqual({ updated: 0, codes: [], remaining: 0 });
   });
 
+  it('keeps a supplier\'s bank details checked, and who last changed them', async () => {
+    const bad = async (body: object) => (await create('suppliers', { code: `B-${randomUUID().slice(0, 6)}`, name: 'Bank', ...body })).body;
+    expect(await bad({ iban: 'GB82 WEST 1234 5698 7654 33' })).toMatchObject({ code: 'iban_checksum', details: { iban: 'GB82WEST12345698765433' } });
+    expect((await bad({ iban: 'LB62 0999 0000 0001 0019 0122 911' })).code).toBe('iban_length');
+    expect((await bad({ iban: '12345' })).code).toBe('iban_format');
+    expect((await bad({ swiftBic: 'BLTDLB' })).code).toBe('swift_invalid');
+
+    const created = await create('suppliers', { code: 'BANK-1', name: 'Paid by bank', accountId: accounts['2100'] });
+    const id = created.body.id;
+    const listed = async () => (await call(app, 'GET', path('suppliers'), { token: alice })).body.suppliers.find((x: any) => x.id === id);
+    expect(await listed()).toMatchObject({ iban: null, bank_details_changed_at: null, bank_details_changed_by_name: null });
+
+    // Other fields leave the stamp alone; bank details set it.
+    expect((await edit('suppliers', id, { phone: '01 000000' })).body.bank_details_changed_at).toBeNull();
+    const set = await edit('suppliers', id, { bankName: 'Test Bank', iban: 'de89 3704 0044 0532 0130 00', swiftBic: 'deutdeff500', bankAccountNumber: '0532013000' }, bob);
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(set.body).toMatchObject({
+      bank_name: 'Test Bank', iban: 'DE89370400440532013000', swift_bic: 'DEUTDEFF500', bank_account_number: '0532013000',
+      bank_details_changed_at: expect.anything(), bank_details_changed_by_name: expect.stringContaining('parties-bob'),
+    });
+    // The same details again are no change.
+    const stamp = set.body.bank_details_changed_at;
+    expect((await edit('suppliers', id, { iban: 'DE89 3704 0044 0532 0130 00' })).body.bank_details_changed_at).toEqual(stamp);
+    const cleared = await edit('suppliers', id, { iban: null, swiftBic: '' });
+    expect(cleared.body).toMatchObject({ iban: null, swift_bic: null, bank_name: 'Test Bank', bank_details_changed_by_name: expect.stringContaining('parties-alice') });
+    expect((await edit('suppliers', id, { iban: 'nonsense' })).body.code).toBe('iban_format');
+    // Customers have no bank details here.
+    expect((await call(app, 'GET', path('customers'), { token: alice })).body.customers[0]).not.toHaveProperty('iban');
+  });
+
   it('answers 409 for a duplicate code', async () => {
     await create('customers', { code: 'DUP', name: 'First' });
     const again = await create('customers', { code: 'DUP', name: 'Second' });

@@ -18,6 +18,9 @@ out/
 .env.production.local
 .secrets/
 
+# Support bundles (scripts/support-bundle.mjs)
+support-bundle-*
+
 # Logs
 logs/
 *.log
@@ -42,6 +45,9 @@ coverage/
 .nyc_output/
 playwright-report/
 test-results/
+
+# Attached files kept by the API in development (ATTACHMENT_DIR)
+/storage/
 
 # Docker
 docker-compose.override.yml
@@ -76,7 +82,8 @@ Thumbs.db
 # Vercel
 .vercel
 
-# Next.js
+# Next.js (it writes next-env.d.ts itself)
+apps/web/next-env.d.ts
 .next/
 out/
 

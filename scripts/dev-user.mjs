@@ -143,7 +143,7 @@ export async function makeDevUser(client, { email, tenantId, passwordHash, first
     const userId = existing
       ? (await client.query(
         `UPDATE "user" SET password_hash = $2, status = 'ACTIVE', email_verified = true, profile = $3,
-           failed_login_attempts = 0, locked_until = NULL, refresh_token_hash = NULL, updated_at = now()
+           failed_login_attempts = 0, locked_until = NULL, updated_at = now()
          WHERE id = $1 RETURNING id`,
         [existing.id, passwordHash, JSON.stringify(profile)]
       )).rows[0].id
@@ -152,6 +152,8 @@ export async function makeDevUser(client, { email, tenantId, passwordHash, first
         [email, passwordHash, JSON.stringify(profile)]
       )).rows[0].id;
 
+    // The password changed: whoever is signed in with the old one signs in again.
+    await client.query(`UPDATE user_session SET ended_at = now(), ended_reason = 'password_reset' WHERE user_id = $1 AND ended_at IS NULL`, [userId]);
     await client.query(
       `INSERT INTO membership (user_id, tenant_id, status, accepted_at) VALUES ($1, $2, 'ACTIVE', now())
        ON CONFLICT (user_id, tenant_id) DO UPDATE SET status = 'ACTIVE', expires_at = NULL`,

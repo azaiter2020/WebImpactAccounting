@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Access } from './access';
 import {
-  VersionConflictError, createJournal, describeSource, describeStatus, editableHere, emptyLine, formTotals, getJournal, journalAction,
-  journalActions, journalForm, journalFormProblem, journalRequest, listJournals, newJournalForm, reverseJournal,
+  VersionConflictError, controlKind, createJournal, describeTags, hasDimensions, describeSource, describeStatus, editableHere, emptyLine, firstOfNextMonth, formTotals, getJournal, journalAction,
+  journalActions, journalForm, journalFormProblem, journalRequest, journalsHref, filterFromAddress, listJournals, newJournalForm, reverseJournal,
   suggestRate, updateJournal,
   type Journal, type JournalForm,
 } from './journals';
@@ -12,16 +12,16 @@ const reply = (status: number, body?: unknown) =>
 
 const journal = (over: Partial<Journal> = {}): Journal => ({
   id: 'j1', journalNumber: 'JE-000001', accountingDate: '2026-12-07', documentDate: '2026-12-07', periodId: 'p1',
-  transactionCurrency: 'USD', exchangeRate: 1, functionalCurrency: 'USD', description: 'Rent', status: 'DRAFT', source: 'MANUAL',
+  transactionCurrency: 'USD', exchangeRate: '1.00000000', functionalCurrency: 'USD', description: 'Rent', status: 'DRAFT', source: 'MANUAL',
   createdBy: 'maker', createdAt: '2026-12-07T10:00:00Z', submittedBy: null, submittedAt: null, approvedBy: null, approvedAt: null,
   postedBy: null, postedAt: null, reversedAt: null, reversalJournalId: null, reversalReason: null, reversesJournalId: null,
   rejectedBy: null, rejectedAt: null, rejectionReason: null, cancelledAt: null, cancellationReason: null, lastEditedBy: null,
   lastEditedAt: null, version: 3,
   lines: [
     { id: 'l1', lineNumber: 1, accountId: 'a1', accountCode: '6000', accountNameEn: 'Rent', debitTxn: null, creditTxn: null,
-      debitFunc: 1250.5, creditFunc: 0, currency: 'USD', exchangeRate: 1, description: 'Rent' },
+      debitFunc: '1250.5000', creditFunc: '0.0000', currency: 'USD', exchangeRate: '1.00000000', description: 'Rent' },
     { id: 'l2', lineNumber: 2, accountId: 'a2', accountCode: '1000', accountNameEn: 'Cash', debitTxn: null, creditTxn: null,
-      debitFunc: 0, creditFunc: 1250.5, currency: 'USD', exchangeRate: 1, description: 'Paid' },
+      debitFunc: '0.0000', creditFunc: '1250.5000', currency: 'USD', exchangeRate: '1.00000000', description: 'Paid' },
   ],
   ...over,
 });
@@ -37,6 +37,21 @@ describe('API calls', () => {
     const fetcher = vi.fn().mockResolvedValue(reply(200, { journals: [], nextCursor: null }));
     await listJournals('tok', 'e1', { status: 'POSTED', from: '2026-12-01', to: undefined }, 'c1', fetcher);
     expect(fetcher.mock.calls[0]![0]).toBe('/api/v1/entities/e1/journals?limit=50&status=POSTED&accountingDateFrom=2026-12-01&cursor=c1');
+    fetcher.mockResolvedValue(reply(200, { journals: [], nextCursor: null }));
+    await listJournals('tok', 'e1', { files: 'without' }, null, fetcher);
+    expect(fetcher.mock.calls[1]![0]).toBe('/api/v1/entities/e1/journals?limit=50&files=without');
+    fetcher.mockResolvedValue(reply(200, { journals: [], nextCursor: null }));
+    await listJournals('tok', 'e1', { source: 'MANUAL' }, null, fetcher);
+    expect(fetcher.mock.calls[2]![0]).toBe('/api/v1/entities/e1/journals?limit=50&source=MANUAL');
+  });
+
+  it('writes a filter into the address and reads it back, leaving out what it does not understand', () => {
+    const filter = { status: 'POSTED', from: '2026-12-01', to: '2026-12-31', files: 'without' as const, source: 'MANUAL' };
+    const href = journalsHref(filter);
+    expect(href).toBe('/journals?status=POSTED&from=2026-12-01&to=2026-12-31&files=without&source=MANUAL');
+    expect(filterFromAddress(href.slice('/journals'.length))).toEqual(filter);
+    expect(journalsHref({})).toBe('/journals');
+    expect(filterFromAddress('?status=NOPE&from=12/01&files=maybe&source=x;y&id=abc')).toEqual({});
   });
 
   it('reads, creates and edits journals', async () => {
@@ -83,10 +98,22 @@ describe('API calls', () => {
 });
 
 describe('journalActions', () => {
+  it('says why a posted journal is not reversible here, to those who may reverse', () => {
+    const blocked = (source: string, over: Partial<Journal> = {}, access = everything) =>
+      journalActions(journal({ status: 'POSTED', source, ...over }), access, 'checker').reverseBlocked;
+    expect(blocked('MANUAL')).toBeNull();
+    expect(blocked('PAYROLL')).toBe('document');
+    expect(blocked('INVENTORY')).toBe('document');
+    expect(blocked('REVERSAL')).toBe('reversal');
+    expect(blocked('YEAR_END_CLOSE')).toBe('yearEnd');
+    expect(blocked('PAYROLL', { reversalJournalId: 'r1' })).toBeNull();
+    expect(blocked('PAYROLL', {}, only('read'))).toBeNull();
+  });
+
   it('follows the status', () => {
     const on = (status: string, over: Partial<Journal> = {}) => {
       const a = journalActions(journal({ status, ...over }), everything, 'checker');
-      return Object.entries(a).filter(([k, v]) => k !== 'approveBlocked' && v).map(([k]) => k);
+      return Object.entries(a).filter(([k, v]) => k !== 'approveBlocked' && k !== 'reverseBlocked' && v).map(([k]) => k);
     };
     expect(on('DRAFT')).toEqual(['edit', 'submit', 'cancel']);
     expect(on('REJECTED')).toEqual(['edit', 'submit', 'cancel']);
@@ -95,12 +122,15 @@ describe('journalActions', () => {
     expect(on('POSTED')).toEqual(['reverse']);
     expect(on('POSTED', { reversalJournalId: 'r1' })).toEqual([]);
     expect(on('POSTED', { source: 'YEAR_END_CLOSE' })).toEqual([]);
+    expect(on('POSTED', { source: 'FX_REVALUATION' })).toEqual(['reverse']);
+    expect(on('POSTED', { source: 'AP_INVOICE' })).toEqual([]);
+    expect(on('POSTED', { source: 'REVERSAL' })).toEqual([]);
     expect(on('CANCELLED')).toEqual([]);
     expect(on('DRAFT', { source: 'FX_REVALUATION' })).toEqual(['submit', 'cancel']);
   });
 
   it('hides approve from whoever created, submitted or edited the journal', () => {
-    for (const over of [{ createdBy: 'me' }, { submittedBy: 'me' }, { lastEditedBy: 'me' }]) {
+    for (const over of [{ createdBy: 'me' }, { submittedBy: 'me' }, { lastEditedBy: 'me' }, { editedByIds: ['me', 'maker'] }]) {
       const a = journalActions(journal({ status: 'SUBMITTED', ...over }), everything, 'me');
       expect(a.approve).toBe(false);
       expect(a.approveBlocked).toMatch(/someone else must approve/);
@@ -139,10 +169,10 @@ describe('the journal form', () => {
 
   it('loads a foreign journal with its foreign amounts, and its own-currency lines as such', () => {
     const j = journal({
-      transactionCurrency: 'EUR', exchangeRate: 1.15,
+      transactionCurrency: 'EUR', exchangeRate: '1.15000000',
       lines: [
-        { ...journal().lines[0]!, currency: 'EUR', exchangeRate: 1.15, debitTxn: 1000, debitFunc: 1150 },
-        { ...journal().lines[1]!, currency: 'USD', exchangeRate: 1, creditFunc: 1150 },
+        { ...journal().lines[0]!, currency: 'EUR', exchangeRate: '1.15000000', debitTxn: '1000.000000', debitFunc: '1150.0000' },
+        { ...journal().lines[1]!, currency: 'USD', exchangeRate: '1.00000000', creditFunc: '1150.0000' },
       ],
     });
     expect(editableHere(j)).toBe(true);
@@ -154,8 +184,47 @@ describe('the journal form', () => {
   it('edits here only lines in the journal currency at its rate, or the entity currency at 1', () => {
     expect(editableHere(journal())).toBe(true);
     const line = journal().lines[0]!;
-    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: 1.15, lines: [{ ...line, currency: 'EUR', exchangeRate: 1.2 }] }))).toBe(false);
-    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: 1.15, lines: [{ ...line, currency: 'GBP', exchangeRate: 1.15 }] }))).toBe(false);
+    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: '1.15', lines: [{ ...line, currency: 'EUR', exchangeRate: '1.2' }] }))).toBe(false);
+    expect(editableHere(journal({ transactionCurrency: 'EUR', exchangeRate: '1.15', lines: [{ ...line, currency: 'GBP', exchangeRate: '1.15' }] }))).toBe(false);
+  });
+
+  it('reverses an accrual itself on a later day, the first of the next month by default', () => {
+    expect(firstOfNextMonth('2026-11-30')).toBe('2026-12-01');
+    expect(firstOfNextMonth('2026-12-08')).toBe('2027-01-01');
+    const rows: Row[] = [['a', '10', ''], ['b', '', '10']];
+    expect(journalFormProblem(form(rows, { reverseOn: '2026-12-08' }), 'USD')).toBe('The reversal day must come after the accounting date.');
+    expect(journalFormProblem(form(rows, { reverseOn: '2026-12' }), 'USD')).toBe('Give the day the journal reverses itself.');
+    expect(journalFormProblem(form(rows, { reverseOn: '2027-01-01' }), 'USD')).toBeNull();
+    expect(journalRequest(form(rows, { reverseOn: '2027-01-01' }), 'USD').reverseOn).toBe('2027-01-01');
+    expect(journalRequest(form(rows, { reverseOn: '' }), 'USD')).not.toHaveProperty('reverseOn');
+    expect(journalForm(journal({ reverseOn: '2027-01-01' })).reverseOn).toBe('2027-01-01');
+    expect(journalForm(journal()).reverseOn).toBe('');
+  });
+
+  it('asks lines on a customer or supplier control account for the party, and sends it', () => {
+    const party = (id: string, account: string) => ({ id, code: id, name: id, account_id: account, is_active: true });
+    const parties = { customers: [party('c1', 'ar'), party('c2', 'both')], suppliers: [party('s1', 'ap'), party('s2', 'both')] };
+    expect(['ar', 'ap', 'both', 'cash', ''].map((a) => controlKind(a, parties))).toEqual(['customer', 'supplier', 'party', null, null]);
+    expect(controlKind('ar', null)).toBeNull();
+
+    const f = form([['cash', '10', ''], ['ar', '', '10']]);
+    expect(journalFormProblem(f, 'USD', 'en', parties)).toBe('Line 2: customers post to this account. Choose the customer.');
+    // Without the lists (not readable), the API is left to say so.
+    expect(journalFormProblem(f, 'USD')).toBeNull();
+    const withSupplier = { ...f, lines: [f.lines[0]!, { ...f.lines[1]!, supplierId: 's1' }] };
+    expect(journalFormProblem(withSupplier, 'USD', 'en', parties)).toMatch(/Choose the customer/);
+    const named = { ...f, lines: [f.lines[0]!, { ...f.lines[1]!, customerId: 'c1' }] };
+    expect(journalFormProblem(named, 'USD', 'en', parties)).toBeNull();
+    expect(journalRequest(named, 'USD').lines[1]).toMatchObject({ accountId: 'ar', customerId: 'c1' });
+    expect(journalRequest(named, 'USD').lines[0]).not.toHaveProperty('customerId');
+
+    expect(journalFormProblem(form([['cash', '10', ''], ['ap', '', '10']]), 'USD', 'ar', parties)).toBe('السطر 2: يُرحَّل الموردون إلى هذا الحساب. اختر المورد.');
+    const both = form([['cash', '10', ''], ['both', '', '10']]);
+    expect(journalFormProblem(both, 'USD', 'en', parties)).toMatch(/Choose the customer or supplier/);
+    expect(journalFormProblem({ ...both, lines: [both.lines[0]!, { ...both.lines[1]!, supplierId: 's2' }] }, 'USD', 'en', parties)).toBeNull();
+
+    const line = journal().lines[0]!;
+    expect(journalForm(journal({ lines: [{ ...line, customerId: 'c1' }] })).lines[0]).toMatchObject({ customerId: 'c1', supplierId: '' });
   });
 
   it('accepts a balanced journal, to the ten-thousandth', () => {
@@ -203,26 +272,47 @@ describe('the journal form', () => {
     expect(journalFormProblem(eur([['a', '0.0001', ''], ['b', '', '0.0001']], '0.1'), 'USD')).toMatch(/less than 0.0001 USD/);
   });
 
+  it('sends a large amount with every digit (decimal strings, gap G-14)', () => {
+    const body = journalRequest(form([['a', '123,456,789,012,345.1234', ''], ['b', '', '123456789012345.1234']]), 'USD');
+    expect(body.lines.map((l) => l.debitFunc ?? l.creditFunc)).toEqual(['123456789012345.1234', '123456789012345.1234']);
+  });
+
   it('builds the request in the entity currency, lines describing themselves or the journal', () => {
     const f = form([['a', '1,000.25', ''], ['b', '', '1000.25']]);
     f.lines[0]!.description = ' Office rent ';
     expect(journalRequest(f, 'USD')).toEqual({
-      accountingDate: '2026-12-08', transactionCurrency: 'USD', exchangeRate: 1, description: 'Accrual',
+      accountingDate: '2026-12-08', transactionCurrency: 'USD', exchangeRate: '1', description: 'Accrual',
       lines: [
-        { accountId: 'a', debitFunc: 1000.25, currency: 'USD', exchangeRate: 1, description: 'Office rent' },
-        { accountId: 'b', creditFunc: 1000.25, currency: 'USD', exchangeRate: 1, description: 'Accrual' },
+        { accountId: 'a', debitFunc: '1000.25', currency: 'USD', exchangeRate: '1', description: 'Office rent' },
+        { accountId: 'b', creditFunc: '1000.25', currency: 'USD', exchangeRate: '1', description: 'Accrual' },
       ],
     });
   });
 
   it('builds a foreign request with both amounts on foreign lines and rate 1 on own-currency lines', () => {
     expect(journalRequest(eur([['bank', '1000', ''], ['rev', '', '1150', true]], '1.150'), 'USD')).toEqual({
-      accountingDate: '2026-12-08', transactionCurrency: 'EUR', exchangeRate: 1.15, description: 'Accrual',
+      accountingDate: '2026-12-08', transactionCurrency: 'EUR', exchangeRate: '1.15', description: 'Accrual',
       lines: [
-        { accountId: 'bank', debitTxn: 1000, debitFunc: 1150, currency: 'EUR', exchangeRate: 1.15, description: 'Accrual' },
-        { accountId: 'rev', creditFunc: 1150, currency: 'USD', exchangeRate: 1, description: 'Accrual' },
+        { accountId: 'bank', debitTxn: '1000', debitFunc: '1150', currency: 'EUR', exchangeRate: '1.15', description: 'Accrual' },
+        { accountId: 'rev', creditFunc: '1150', currency: 'USD', exchangeRate: '1', description: 'Accrual' },
       ],
     });
+  });
+
+  it('keeps a line\'s branch and dimensions through editing, and sends only the ones chosen', () => {
+    const tagged = journal({ lines: [{ ...journal().lines[0]!, branchId: 'br1', costCenterId: 'cc1', departmentId: null, projectId: 'p1' }, journal().lines[1]!] });
+    expect(hasDimensions(tagged.lines)).toBe(true);
+    expect(hasDimensions(journal().lines)).toBe(false);
+    const lists = { branches: [{ id: 'br1', name: 'Beirut', nameAr: 'بيروت', code: null, departmentId: null, isActive: true }] };
+    expect(describeTags(tagged.lines[0]!, lists, 'en', (k) => k)).toBe('branches: Beirut · cost_centers: … · projects: …');
+    expect(describeTags({ branchId: 'br1' }, lists, 'ar', (k) => k)).toBe('branches: بيروت');
+    const f = journalForm(tagged);
+    expect(f.lines[0]!.dimensions).toEqual({ branchId: 'br1', departmentId: '', costCenterId: 'cc1', profitCenterId: '', projectId: 'p1' });
+    f.lines[1]!.dimensions.profitCenterId = 'pc1';
+    const lines = journalRequest(f, 'USD').lines;
+    expect(lines[0]).toMatchObject({ branchId: 'br1', costCenterId: 'cc1', projectId: 'p1' });
+    expect(lines[0]).not.toHaveProperty('departmentId');
+    expect(lines[1]).toEqual({ accountId: 'a2', creditFunc: '1250.5', currency: 'USD', exchangeRate: '1', description: 'Paid', profitCenterId: 'pc1' });
   });
 });
 

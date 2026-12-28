@@ -77,3 +77,13 @@ describe('the entry form', () => {
     expect(describeSource('toString')).toBe('toString');
   });
 });
+
+describe('exchange rates in Arabic', () => {
+  it('names rate types, sources and form problems in Arabic', () => {
+    expect(describeRateType('CLOSING', 'ar')).toBe('إقفال');
+    expect(describeRateType('ODD', 'ar')).toBe('ODD');
+    expect(describeSource('CENTRAL_BANK', 'ar')).toBe('المصرف المركزي');
+    const form = { ...newRateForm('2026-12-11', 'LBP'), fromCurrency: 'LBP' };
+    expect(rateFormProblem(form, 'ar')).toBe('اختر عملتين مختلفتين.');
+  });
+});

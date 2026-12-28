@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { Money } from '@impact-erp/domain';
+import { numberToDecimal } from '../../utils/decimal.js';
 
 // A saved statement run keeps its output and a hash of it, so running it
 // again on the same layout version and dates shows whether the ledger still
@@ -26,6 +28,16 @@ export function outputHash(value: unknown): string {
  * "comparative.cash.closing"), in document order, at most `limit` of them.
  * Array items are matched by position.
  */
+/**
+ * An amount saved as a JSON number (runs saved before gap G-14) and the same
+ * amount as a decimal string (runs since) are the same figure.
+ */
+function sameAmount(a: unknown, b: unknown): boolean {
+  const text = (x: unknown) => (typeof x === 'number' ? numberToDecimal(x) : typeof x === 'string' && /^-?\d+(\.\d+)?$/.test(x) ? x : null);
+  const [x, y] = [text(a), text(b)];
+  return x !== null && y !== null && (typeof a === 'number') !== (typeof b === 'number') && Money.eq(x, y);
+}
+
 export function outputDifferences(before: unknown, after: unknown, limit = 50): string[] {
   const out: string[] = [];
   const walk = (a: unknown, b: unknown, path: string) => {
@@ -40,7 +52,7 @@ export function outputDifferences(before: unknown, after: unknown, limit = 50): 
       for (const k of keys) walk((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], path ? `${path}.${k}` : k);
       return;
     }
-    if (canonicalJson(a) !== canonicalJson(b)) out.push(path || '(whole report)');
+    if (canonicalJson(a) !== canonicalJson(b) && !sameAmount(a, b)) out.push(path || '(whole report)');
   };
   walk(before, after, '');
   return out;

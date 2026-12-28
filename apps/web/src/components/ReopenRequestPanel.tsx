@@ -1,9 +1,12 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
 import { useState } from 'react';
 import { reopenDecisions } from '../lib/access';
+import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
-import { CAPACITY_LABELS, decideReopen, describeCapacities, type Capacity, type ReopenRequest } from '../lib/reopen-requests';
+import { stateLabel } from '../lib/periods';
+import { capacityLabel, decideReopen, describeCapacities, type Capacity, type ReopenRequest } from '../lib/reopen-requests';
 
 /**
  * A pending reopen request: who asked and why, each approval it needs and who
@@ -20,11 +23,12 @@ export function ReopenRequestPanel({ token, request, onChange }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { access, session } = useSession();
+  const { locale, t } = useLocale();
   const allowed = reopenDecisions(access, session?.user?.id ?? null, request);
 
   async function decide(decision: 'approve' | 'reject' | 'cancel', capacity?: Capacity) {
     if (decision === 'reject' && !note.trim()) {
-      setError('Say why you reject the request.');
+      setError(t('reo.err.rejectWhy'));
       return;
     }
     setBusy(true);
@@ -34,7 +38,7 @@ export function ReopenRequestPanel({ token, request, onChange }: {
       onChange(await decideReopen(token, request.id, decision, body));
       setNote('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : `Unable to ${decision} the request`);
+      setError(errorText(e, t, t(`reo.err.${decision}`)));
     } finally {
       setBusy(false);
     }
@@ -45,26 +49,26 @@ export function ReopenRequestPanel({ token, request, onChange }: {
   return (
     <div className="reopen-request">
       <div className="checklist-head">
-        <strong>Reopen request</strong>
-        <span className="status warning">{request.fromState} → {request.toState}</span>
+        <strong>{t('per.reopenRequest')}</strong>
+        <span className="status warning">{t('reo.transition', { from: stateLabel(request.fromState, locale), to: stateLabel(request.toState, locale) })}</span>
         <span className="muted">
-          by {request.requestedBy.email ?? 'a user'} on {new Date(request.requestedAt).toLocaleString()}
+          {t('reo.by', { who: request.requestedBy.email ?? t('chk.aUser'), when: new Date(request.requestedAt).toLocaleString() })}
         </span>
       </div>
-      <p className="reason"><strong>Reason:</strong> {request.reason}</p>
-      {request.evidence && <p className="reason"><strong>Evidence:</strong> {request.evidence}</p>}
-      <p className="muted">Needs {describeCapacities(request.requiredCapacities).toLowerCase()} approval, each from a different person, not the requester.</p>
+      <p className="reason"><strong>{t('reo.reason')}</strong> {request.reason}</p>
+      {request.evidence && <p className="reason"><strong>{t('reo.evidence')}</strong> {request.evidence}</p>}
+      <p className="muted">{t('reo.needs', { who: describeCapacities(request.requiredCapacities, locale).toLowerCase() })}</p>
       <ul className="approvals">
         {request.requiredCapacities.map((capacity) => {
           const approval = approvalFor(capacity);
           return (
             <li key={capacity} className={approval ? 'approval given' : 'approval'}>
               <span className={approval ? 'step-status step-status-done' : 'step-status step-status-pending'}>
-                {approval ? 'Approved' : 'Waiting'}
+                {approval ? t('reo.approved') : t('reo.waiting')}
               </span>
               <span>
-                <strong>{CAPACITY_LABELS[capacity]}</strong>
-                {approval && ` · ${approval.approver.email ?? 'a user'}, ${new Date(approval.approvedAt).toLocaleString()}`}
+                <strong>{capacityLabel(capacity, locale)}</strong>
+                {approval && ` · ${approval.approver.email ?? t('chk.aUser')}, ${new Date(approval.approvedAt).toLocaleString()}`}
                 {approval?.note && <span className="note"> “{approval.note}”</span>}
               </span>
             </li>
@@ -75,19 +79,19 @@ export function ReopenRequestPanel({ token, request, onChange }: {
       {(allowed.approve.length > 0 || allowed.reject || allowed.cancel) && (
         <div className="inline-form">
           {(allowed.approve.length > 0 || allowed.reject) && (
-            <input aria-label="Note" placeholder={allowed.reject ? 'Note (required to reject)' : 'Note'} value={note} maxLength={2000}
+            <input aria-label={t('reo.note')} placeholder={allowed.reject ? t('reo.noteReject') : t('reo.note')} value={note} maxLength={2000}
               onChange={(e) => setNote(e.target.value)} />
           )}
           {request.outstandingCapacities.filter((c) => allowed.approve.includes(c)).map((capacity) => (
             <button key={capacity} className="button" type="button" disabled={!token || busy} onClick={() => void decide('approve', capacity)}>
-              Approve as {CAPACITY_LABELS[capacity].toLowerCase()}
+              {t('reo.approveAs', { capacity: capacityLabel(capacity, locale).toLowerCase() })}
             </button>
           ))}
           {allowed.reject && (
-            <button className="button danger" type="button" disabled={!token || busy} onClick={() => void decide('reject')}>Reject</button>
+            <button className="button danger" type="button" disabled={!token || busy} onClick={() => void decide('reject')}>{t('reo.reject')}</button>
           )}
           {allowed.cancel && (
-            <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void decide('cancel')}>Cancel request</button>
+            <button className="button secondary" type="button" disabled={!token || busy} onClick={() => void decide('cancel')}>{t('reo.cancel')}</button>
           )}
         </div>
       )}

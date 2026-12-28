@@ -1,7 +1,11 @@
 'use client';
 
+import { errorText } from '../../lib/api-error';
+import { Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { useLocale } from '../../components/LocaleProvider';
+import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
 import { useSession } from '../../components/SessionProvider';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -15,10 +19,10 @@ import { listCurrencies, type Currency } from '../../lib/currencies';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
 
-const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function ExchangeRatesPage() {
   const { token, entityId, access } = useSession();
+  const { locale, t } = useLocale();
   const allowed = { create: can(access, 'createRate'), remove: can(access, 'deleteRate') };
   const [currencies, setCurrencies] = useState<Currency[] | null>(null);
   const [filter, setFilter] = useState<RateFilter>({});
@@ -38,10 +42,10 @@ export default function ExchangeRatesPage() {
     let current = true;
     listCurrencies(token).then(
       (loaded) => { if (current) setCurrencies(loaded); },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the currencies')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('xr.err.loadCurrencies'))); },
     );
     return () => { current = false; };
-  }, [token]);
+  }, [token, t]);
 
   // Rates are quoted in the entity's currency unless the user picks another.
   useEffect(() => {
@@ -59,10 +63,10 @@ export default function ExchangeRatesPage() {
     let current = true;
     listRates(token, filter).then(
       (page) => { if (current) { setRates(page.rates); setNextCursor(page.nextCursor); } },
-      (e: unknown) => { if (current) setError(message(e, 'Unable to load the exchange rates')); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('xr.err.load'))); },
     );
     return () => { current = false; };
-  }, [token, filter]);
+  }, [token, filter, t]);
 
   // The last rate of the same pair and type, to catch a typo (a rate far from it).
   useEffect(() => {
@@ -77,7 +81,7 @@ export default function ExchangeRatesPage() {
     return () => { current = false; };
   }, [token, form.fromCurrency, form.toCurrency, form.rateType]);
 
-  const problem = rateFormProblem(form);
+  const problem = rateFormProblem(form, locale);
   const move = bigMove(form.rate, previous?.rate ?? null);
   const inverse = inverseRate(form.rate);
   const edit = <K extends keyof RateForm>(field: K, value: RateForm[K]) => setForm((f) => ({ ...f, [field]: value }));
@@ -97,14 +101,17 @@ export default function ExchangeRatesPage() {
     setNotice('');
     try {
       const saved = await createRate(token, rateInput(form));
-      setNotice(`Recorded: 1 ${saved.fromCurrency} = ${saved.rate} ${saved.toCurrency} (${describeRateType(saved.rateType).toLowerCase()}) from ${saved.effectiveAt.slice(0, 10)}.`);
+      setNotice(t('xr.recorded', {
+        from: saved.fromCurrency, rate: saved.rate, to: saved.toCurrency,
+        type: describeRateType(saved.rateType, locale).toLowerCase(), date: saved.effectiveAt.slice(0, 10),
+      }));
       setForm((f) => ({ ...f, rate: '', sourceReference: '' }));
       setSubmitted(false);
       setConfirmed(false);
       setPrevious(saved);
       await reload();
     } catch (e) {
-      setError(message(e, 'Unable to record the rate'));
+      setError(errorText(e, t, t('xr.err.record')));
     } finally {
       setBusy(false);
     }
@@ -117,10 +124,10 @@ export default function ExchangeRatesPage() {
     try {
       await deleteRate(token, rate.id);
       setDeleting(null);
-      setNotice(`Deleted the ${rate.fromCurrency}/${rate.toCurrency} rate of ${rate.effectiveAt.slice(0, 10)}.`);
+      setNotice(t('xr.deleted', { from: rate.fromCurrency, to: rate.toCurrency, date: rate.effectiveAt.slice(0, 10) }));
       await reload();
     } catch (e) {
-      setError(message(e, 'Unable to delete the rate'));
+      setError(errorText(e, t, t('xr.err.delete')));
     } finally {
       setBusy(false);
     }
@@ -134,136 +141,149 @@ export default function ExchangeRatesPage() {
       setRates((list) => [...(list ?? []), ...page.rates.filter((r) => !list?.some((k) => k.id === r.id))]);
       setNextCursor(page.nextCursor);
     } catch (e) {
-      setError(message(e, 'Unable to load the exchange rates'));
+      setError(errorText(e, t, t('xr.err.load')));
     } finally {
       setBusy(false);
     }
   }
 
-  const currencyOptions = (currencies ?? []).map((c) => <option key={c.code} value={c.code}>{c.code} {c.nameEn}</option>);
+  const currencyOptions = (currencies ?? []).map((c) => <option key={c.code} value={c.code}>{c.code} {locale === 'ar' && c.nameAr ? c.nameAr : c.nameEn}</option>);
 
   return (
     <div className="shell">
       <Sidebar active="exchange-rates" />
       <main className="main">
-        <div className="topbar"><h1>Exchange rates</h1></div>
+        <PageHeader screen="exchange-rates" title="Exchange rates" actionsClassName="no-print" actions={
+          <button type="button" className="button secondary" disabled={!rates || rates.length === 0} onClick={() => globalThis.print()}>
+            <Printer size={16} aria-hidden="true" /> {t('report.print')}
+          </button>
+        } />
 
         <SessionNotice needsEntity={false} />
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="success" role="status">{notice}</p>}
 
         {allowed.create && (
-          <section className="panel">
-            <h2>Record a rate</h2>
-            <p className="muted">
-              Rates you record are this company&apos;s own: only it sees and uses them, for journal entry and FX revaluation.
-              {' '}Shared rates come from market data loaded for everyone and cannot be changed here.
-            </p>
+          <section className="panel no-print">
+            <h2>{t('xr.record')}</h2>
+            <p className="muted">{t('xr.explain')}</p>
             {currencies && currencies.length < 2 && (
               <p className="warning-text">
-                This company uses only {currencies[0]?.code ?? 'its base currency'}. Choose the other currencies it works in on
-                {' '}<Link href="/currencies">Currencies</Link> to record rates for them.
+                {t('xr.onlyOne', { code: currencies[0]?.code ?? t('xr.baseCurrency') })}
+                {' '}<Link href="/currencies">{t('xr.currencies')}</Link> {t('xr.onlyOneAfter')}
               </p>
             )}
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
-                <label htmlFor="xr-from">1 unit of</label>
+                <label htmlFor="xr-from">{t('xr.unitOf')}</label>
                 <select id="xr-from" required value={form.fromCurrency} onChange={(e) => edit('fromCurrency', e.target.value)}>
-                  <option value="">Choose a currency</option>
+                  <option value="">{t('xr.choose')}</option>
                   {currencyOptions}
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="xr-to">is worth, in</label>
+                <label htmlFor="xr-to">{t('xr.worthIn')}</label>
                 <select id="xr-to" required value={form.toCurrency} onChange={(e) => edit('toCurrency', e.target.value)}>
-                  <option value="">Choose a currency</option>
+                  <option value="">{t('xr.choose')}</option>
                   {currencyOptions}
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="xr-rate">Rate</label>
+                <label htmlFor="xr-rate">{t('xr.rate')}</label>
                 <input id="xr-rate" inputMode="decimal" required value={form.rate} onChange={(e) => edit('rate', e.target.value)} />
                 {inverse && form.fromCurrency && form.toCurrency && (
-                  <span className="muted">1 {form.fromCurrency} = {form.rate.trim()} {form.toCurrency}; 1 {form.toCurrency} = {inverse} {form.fromCurrency}</span>
+                  <span className="muted" dir="ltr">1 {form.fromCurrency} = {form.rate.trim()} {form.toCurrency}; 1 {form.toCurrency} = {inverse} {form.fromCurrency}</span>
                 )}
               </div>
               <div className="field">
-                <label htmlFor="xr-date">Applies from</label>
+                <label htmlFor="xr-date">{t('xr.appliesFrom')}</label>
                 <input id="xr-date" type="date" required value={form.date} onChange={(e) => edit('date', e.target.value)} />
               </div>
               <div className="field">
-                <label htmlFor="xr-type">Rate type</label>
+                <label htmlFor="xr-type">{t('xr.rateType')}</label>
                 <select id="xr-type" value={form.rateType} onChange={(e) => edit('rateType', e.target.value as RateForm['rateType'])}>
-                  {RATE_TYPES.map((t) => <option key={t} value={t}>{describeRateType(t)}</option>)}
+                  {RATE_TYPES.map((type) => <option key={type} value={type}>{describeRateType(type, locale)}</option>)}
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="xr-source">Source</label>
+                <label htmlFor="xr-source">{t('xr.source')}</label>
                 <select id="xr-source" value={form.source} onChange={(e) => edit('source', e.target.value as RateForm['source'])}>
-                  {RATE_SOURCES.map((s) => <option key={s} value={s}>{describeSource(s)}</option>)}
+                  {RATE_SOURCES.map((s) => <option key={s} value={s}>{describeSource(s, locale)}</option>)}
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="xr-ref">Reference</label>
-                <input id="xr-ref" maxLength={500} placeholder="e.g. bulletin number, bank quote" value={form.sourceReference}
+                <label htmlFor="xr-ref">{t('xr.reference')}</label>
+                <input id="xr-ref" maxLength={500} placeholder={t('xr.referenceHint')} value={form.sourceReference}
                   onChange={(e) => edit('sourceReference', e.target.value)} />
               </div>
               <fieldset className="field choice">
-                <legend>Official</legend>
+                <legend>{t('xr.official')}</legend>
                 <label>
-                  <input type="checkbox" checked={form.isOfficial} onChange={(e) => edit('isOfficial', e.target.checked)} /> An official published rate
+                  <input type="checkbox" checked={form.isOfficial} onChange={(e) => edit('isOfficial', e.target.checked)} /> {t('xr.officialLabel')}
                 </label>
               </fieldset>
               {previous && (
                 <p className="muted full-line">
-                  Last {describeRateType(previous.rateType).toLowerCase()} rate: 1 {previous.fromCurrency} = {previous.rate} {previous.toCurrency}
-                  {' '}from {previous.effectiveAt.slice(0, 10)}{previous.shared ? ' (shared)' : ''}.
+                  {t('xr.last', {
+                    type: describeRateType(previous.rateType, locale).toLowerCase(), from: previous.fromCurrency, rate: previous.rate,
+                    to: previous.toCurrency, date: previous.effectiveAt.slice(0, 10), shared: previous.shared ? t('xr.sharedSuffix') : '',
+                  })}
                 </p>
               )}
               {move !== null && (
                 <label className="warning-text full-line">
                   <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-                  {' '}This rate is {Math.abs(move * 100).toFixed(1)}% {move > 0 ? 'above' : 'below'} the last one. I checked it, and it is right.
+                  {' '}{t(move > 0 ? 'xr.moveAbove' : 'xr.moveBelow', { pct: Math.abs(move * 100).toFixed(1) })}
                 </label>
               )}
-              {submitted && problem && <p className="error full-line">{problem}</p>}
-              {submitted && !problem && move !== null && !confirmed && <p className="error full-line">Confirm the rate above, or correct it.</p>}
+              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              {submitted && !problem && move !== null && !confirmed && <p className="error full-line" role="alert">{t('xr.confirm')}</p>}
               <div className="actions">
-                <button className="button" type="submit" disabled={!token || busy}>Record the rate</button>
+                <button className="button" type="submit" disabled={!token || busy}>{t('xr.recordButton')}</button>
               </div>
             </form>
           </section>
         )}
 
         <section className="panel">
-          <h2>Rates</h2>
+          <h2>{t('xr.rates')}</h2>
           <FilterForm filter={filter} currencies={currencies ?? []} onChange={(f) => { setRates(null); setFilter(f); }} />
-          {token && !rates && !error && <p className="empty">Loading the rates…</p>}
-          {rates && rates.length === 0 && <p className="empty">No rate matches.</p>}
+          {rates && rates.length > 0 && (
+            <p className="print-only muted">
+              {[
+                filter.fromCurrency ? `${t('xr.filterFrom')}: ${filter.fromCurrency}` : null,
+                filter.toCurrency ? `${t('xr.filterIn')}: ${filter.toCurrency}` : null,
+                filter.rateType ? `${t('xr.filterType')}: ${describeRateType(filter.rateType, locale)}` : null,
+              ].filter(Boolean).join(' · ') || t('xr.printAll')}
+              {' · '}{t(nextCursor ? 'xr.printSomeCount' : 'xr.printCount', { count: String(rates.length) })}
+            </p>
+          )}
+          {token && !rates && !error && <p className="empty">{t('xr.loading')}</p>}
+          {rates && rates.length === 0 && <p className="empty">{t('xr.noMatch')}</p>}
           {rates && rates.length > 0 && (
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>From</th><th>Pair</th><th className="number">Rate</th><th>Type</th><th>Source</th><th>Owner</th><th aria-label="Actions" /></tr>
+                  <tr><th>{t('xr.col.from')}</th><th>{t('xr.col.pair')}</th><th className="number">{t('xr.rate')}</th><th>{t('xr.col.type')}</th><th>{t('xr.source')}</th><th>{t('xr.col.owner')}</th><th className="no-print" aria-label={t('xr.col.actions')} /></tr>
                 </thead>
                 <tbody>
                   {rates.map((r) => (
                     <tr key={r.id}>
-                      <td>{r.effectiveAt.slice(0, 10)}</td>
-                      <td>1 {r.fromCurrency} in {r.toCurrency}</td>
+                      <td className="date-range">{r.effectiveAt.slice(0, 10)}</td>
+                      <td className="date-range">{t('xr.pair', { from: r.fromCurrency, to: r.toCurrency })}</td>
                       <td className="number">{r.rate}</td>
-                      <td>{describeRateType(r.rateType)}{r.isOfficial && <span className="status">Official</span>}</td>
-                      <td>{describeSource(r.source)}{r.sourceReference && <span className="muted"> {r.sourceReference}</span>}</td>
-                      <td>{r.shared ? 'Shared' : 'This company'}</td>
-                      <td className="row-actions">
+                      <td>{describeRateType(r.rateType, locale)}{r.isOfficial && <span className="status">{t('xr.official')}</span>}</td>
+                      <td>{describeSource(r.source, locale)}{r.sourceReference && <span className="muted"> {r.sourceReference}</span>}</td>
+                      <td>{r.shared ? t('xr.shared') : t('xr.thisCompany')}</td>
+                      <td className="row-actions no-print">
                         {allowed.remove && !r.shared && deleting !== r.id && (
-                          <button className="button secondary" type="button" disabled={busy} onClick={() => setDeleting(r.id)}>Delete</button>
+                          <button className="button secondary" type="button" disabled={busy} onClick={() => setDeleting(r.id)}>{t('xr.delete')}</button>
                         )}
                         {deleting === r.id && (
                           <span className="inline-form">
-                            <span>Delete this rate?</span>
-                            <button className="button danger" type="button" disabled={busy} onClick={() => void remove(r)}>Delete</button>
-                            <button className="button secondary" type="button" onClick={() => setDeleting(null)}>Keep</button>
+                            <span>{t('xr.deleteAsk')}</span>
+                            <button className="button danger" type="button" disabled={busy} onClick={() => void remove(r)}>{t('xr.delete')}</button>
+                            <button className="button secondary" type="button" onClick={() => setDeleting(null)}>{t('xr.keep')}</button>
                           </span>
                         )}
                       </td>
@@ -274,8 +294,8 @@ export default function ExchangeRatesPage() {
             </div>
           )}
           {nextCursor && (
-            <div className="actions">
-              <button className="button secondary" type="button" disabled={busy} onClick={() => void loadMore()}>Show more</button>
+            <div className="actions no-print">
+              <button className="button secondary" type="button" disabled={busy} onClick={() => void loadMore()}>{t('xr.showMore')}</button>
             </div>
           )}
         </section>
@@ -286,25 +306,26 @@ export default function ExchangeRatesPage() {
 
 function FilterForm({ filter, currencies, onChange }: { filter: RateFilter; currencies: Currency[]; onChange: (filter: RateFilter) => void }) {
   const [draft, setDraft] = useState(filter);
+  const { locale, t } = useLocale();
   const options = currencies.map((c) => <option key={c.code} value={c.code}>{c.code}</option>);
   return (
-    <form className="inline-form" onSubmit={(e) => { e.preventDefault(); onChange(draft); }}>
-      <label htmlFor="xf-from">From</label>
+    <form className="inline-form no-print" onSubmit={(e) => { e.preventDefault(); onChange(draft); }}>
+      <label htmlFor="xf-from">{t('xr.filterFrom')}</label>
       <select id="xf-from" value={draft.fromCurrency ?? ''} onChange={(e) => setDraft({ ...draft, fromCurrency: e.target.value || undefined })}>
-        <option value="">Any</option>{options}
+        <option value="">{t('xr.any')}</option>{options}
       </select>
-      <label htmlFor="xf-to">In</label>
+      <label htmlFor="xf-to">{t('xr.filterIn')}</label>
       <select id="xf-to" value={draft.toCurrency ?? ''} onChange={(e) => setDraft({ ...draft, toCurrency: e.target.value || undefined })}>
-        <option value="">Any</option>{options}
+        <option value="">{t('xr.any')}</option>{options}
       </select>
-      <label htmlFor="xf-type">Type</label>
+      <label htmlFor="xf-type">{t('xr.filterType')}</label>
       <select id="xf-type" value={draft.rateType ?? ''} onChange={(e) => setDraft({ ...draft, rateType: e.target.value || undefined })}>
-        <option value="">Any</option>
-        {RATE_TYPES.map((t) => <option key={t} value={t}>{describeRateType(t)}</option>)}
+        <option value="">{t('xr.any')}</option>
+        {RATE_TYPES.map((type) => <option key={type} value={type}>{describeRateType(type, locale)}</option>)}
       </select>
-      <button className="button secondary" type="submit">Filter</button>
+      <button className="button secondary" type="submit">{t('xr.filter')}</button>
       {(filter.fromCurrency || filter.toCurrency || filter.rateType) && (
-        <button className="button secondary" type="button" onClick={() => { setDraft({}); onChange({}); }}>Clear</button>
+        <button className="button secondary" type="button" onClick={() => { setDraft({}); onChange({}); }}>{t('xr.clear')}</button>
       )}
     </form>
   );

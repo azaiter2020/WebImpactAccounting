@@ -1,26 +1,40 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { decimal } from '../../utils/decimal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { Money, type MoneyInput } from '@impact-erp/domain';
 import { parseRequest } from '../../utils/request-validation.js';
+import { refusal } from '../../utils/refusal.js';
+import { foreignRecordProblem } from '../../services/company-records.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
+import { inventoryRoutes, itemAccountsProblem } from './inventory-routes.js';
+import { itemImportRoutes } from './item-import-routes.js';
+import { productionRoutes } from './production-routes.js';
+import { stockValuationRoutes } from './stock-valuation.js';
+import { stockCardRoutes } from './stock-card.js';
+import { slowStockRoutes } from './slow-moving-stock.js';
+import { landedCostRoutes } from './landed-costs.js';
+import { reorderLevelRoutes } from './reorder-levels.js';
+import { stockCountRoutes } from './stock-counts.js';
+import { orderRoutes } from './orders.js';
+import { salesQuotationRoutes } from './sales-quotations.js';
+import { purchaseRequisitionRoutes } from './purchase-requisitions.js';
+import { orderEmailRoutes } from './order-email.js';
+import { orderPdfRoutes } from './order-pdf-routes.js';
+import { deliveryNoteRoutes } from './delivery-notes.js';
+import { orderBookRoutes } from './order-book.js';
+import { priceListRoutes } from './price-lists.js';
+import { priceListImportRoutes } from './price-list-import-routes.js';
+import { InventoryRefused, ItemChangedOut, ItemCreatedOut, ItemListOut, WarehouseListOut, WarehouseOut } from './inventory-schemas.js';
+import { categoryProblem, itemCategoryRoutes } from './item-categories.js';
 
-/** Order totals in exact decimals; each line is rounded to storage precision first. */
-function orderTotals(lines: Array<{ quantity: MoneyInput; unitPrice: MoneyInput; discountAmount: MoneyInput; taxAmount: MoneyInput }>) {
-  const lineAmounts = lines.map((line) => {
-    const net = Money.round(Money.sub(Money.mul(line.quantity, line.unitPrice), line.discountAmount));
-    const tax = Money.round(line.taxAmount);
-    return { net, tax, total: Money.add(net, tax) };
-  });
-  const subtotal = Money.sum(lineAmounts.map((l) => l.net));
-  const taxAmount = Money.sum(lineAmounts.map((l) => l.tax));
-  return { lineAmounts, subtotal, taxAmount, total: Money.add(subtotal, taxAmount) };
-}
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const ItemSchema = z.object({
-  code: z.string().min(1).max(50),
+  /** Empty: the next code of the company's item series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().min(1).max(255),
   nameAr: z.string().max(255).optional(),
   barcode: z.string().max(100).optional(),
@@ -30,147 +44,60 @@ const ItemSchema = z.object({
   salesAccountId: z.string().uuid().optional(),
   cogsAccountId: z.string().uuid().optional(),
   inventoryAccountId: z.string().uuid().optional(),
-  standardCost: z.number().min(0).default(0),
+  standardCost: decimal('nonnegative').default('0'),
+  /** Manufacturing: a raw material, or a finished good made from a bill of materials (stock items only). */
+  productionRole: z.enum(['RAW_MATERIAL', 'FINISHED_GOOD']).nullable().optional(),
+  /** The item's category (item-categories.ts), active and the company's. */
+  categoryId: z.string().uuid().optional(),
 });
 
 const WarehouseSchema = z.object({
-  code: z.string().min(1).max(50),
-  name: z.string().min(1).max(255),
-  nameAr: z.string().max(255).optional(),
+  code: z.string().trim().min(1).max(50),
+  name: z.string().trim().min(1).max(255),
+  nameAr: z.string().trim().max(255).optional(),
   branchId: z.string().uuid().optional(),
+  /** Stock never goes below zero (weighted average needs it): only false is taken. */
   allowNegativeStock: z.boolean().default(false),
 });
 
-const MovementSchema = z.object({
-  movementNumber: z.string().min(1).max(100),
-  movementDate: dateSchema,
-  movementType: z.enum(['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT']),
-  warehouseId: z.string().uuid(),
-  toWarehouseId: z.string().uuid().optional(),
-  itemId: z.string().uuid(),
-  quantity: z.number().positive(),
-  unitCost: z.number().min(0).default(0),
-  referenceType: z.string().max(50).optional(),
-  referenceId: z.string().uuid().optional(),
-  idempotencyKey: z.string().min(1).max(255),
+const ItemChangeSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: z.string().trim().max(255).nullable().optional(),
+  barcode: z.string().trim().max(100).nullable().optional(),
+  isActive: z.boolean().optional(),
+  productionRole: z.enum(['RAW_MATERIAL', 'FINISHED_GOOD']).nullable().optional(),
+  /** Another active category of the company, or null for none. */
+  categoryId: z.string().uuid().nullable().optional(),
+});
+const ItemParams = z.object({ entityId: z.string().uuid(), itemId: z.string().uuid() });
+
+const WarehouseParams = z.object({ entityId: z.string().uuid(), warehouseId: z.string().uuid() });
+
+const WarehouseChangeSchema = z.object({
+  name: z.string().trim().min(1).max(255).optional(),
+  nameAr: z.string().trim().max(255).nullable().optional(),
+  branchId: z.string().uuid().nullable().optional(),
+  isActive: z.boolean().optional(),
 });
 
-const OrderLineSchema = z.object({
-  itemId: z.string().uuid(),
-  warehouseId: z.string().uuid().optional(),
-  quantity: z.number().positive(),
-  unitPrice: z.number().min(0),
-  taxAmount: z.number().min(0).default(0),
-  discountAmount: z.number().min(0).default(0),
-});
-
-const SalesOrderSchema = z.object({
-  customerId: z.string().uuid(),
-  orderNumber: z.string().min(1).max(100),
-  orderDate: dateSchema,
-  currency: z.string().length(3),
-  lines: z.array(OrderLineSchema).min(1),
-  idempotencyKey: z.string().min(1).max(255),
-});
-
-const PurchaseOrderSchema = z.object({
-  supplierId: z.string().uuid(),
-  orderNumber: z.string().min(1).max(100),
-  orderDate: dateSchema,
-  currency: z.string().length(3),
-  lines: z.array(OrderLineSchema).min(1),
-  idempotencyKey: z.string().min(1).max(255),
-});
-
-async function createPostedJournal(
-  fastify: FastifyInstance,
-  request: any,
-  params: {
-    entityId: string;
-    accountingDate: string;
-    transactionCurrency: string;
-    description: string;
-    idempotencyKey: string;
-    source: string;
-    documentReference: Record<string, unknown>;
-    debitAccountId: string;
-    creditAccountId: string;
-    amount: number;
-  }
-) {
-  const existing = await fastify.pg.query(
-    'SELECT id, journal_number, status FROM journal_header WHERE legal_entity_id = $1 AND idempotency_key = $2',
-    [params.entityId, params.idempotencyKey]
-  );
-  if (existing.rows.length > 0) return existing.rows[0];
-
-  const entity = await fastify.pg.query(
-    'SELECT base_currency FROM legal_entity WHERE id = $1 AND tenant_id = $2',
-    [params.entityId, request.tenantContext.tenantId]
-  );
-  if (entity.rows.length === 0) throw new Error('Legal entity not found');
-
-  const period = await fastify.pg.query(
-    `SELECT p.id FROM period p JOIN fiscal_calendar f ON f.id = p.fiscal_calendar_id
-     WHERE f.legal_entity_id = $1 AND p.start_date <= $2::date AND p.end_date >= $2::date
-     LIMIT 1`,
-    [params.entityId, params.accountingDate]
-  );
-  if (period.rows.length === 0) throw new Error('No fiscal period covers the accounting date');
-
-  return fastify.pg.transaction(async (client: any) => {
-    const header = await client.query(
-      `INSERT INTO journal_header (
-        tenant_id, legal_entity_id, journal_number, source, document_reference,
-        accounting_date, document_date, period_id, transaction_currency, exchange_rate,
-        functional_currency, description, status, idempotency_key, created_by,
-        posted_by, posted_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,1,$9,$10,'POSTED',$11,$12,$12,NOW())
-      RETURNING id, journal_number, status`,
-      [
-        request.tenantContext.tenantId,
-        params.entityId,
-        `${params.source}-${Date.now()}`,
-        params.source,
-        JSON.stringify(params.documentReference),
-        params.accountingDate,
-        period.rows[0].id,
-        params.transactionCurrency,
-        entity.rows[0].base_currency,
-        params.description,
-        params.idempotencyKey,
-        request.tenantContext.userId,
-      ]
-    );
-    await client.query(
-      `INSERT INTO journal_line (
-        journal_id, line_number, account_id, debit_txn, credit_txn,
-        debit_func, credit_func, currency, exchange_rate
-      ) VALUES ($1,1,$2,$3,NULL,$3,0,$4,1),($1,2,$5,NULL,$6,0,$6,$4,1)`,
-      [
-        header.rows[0].id,
-        params.debitAccountId,
-        params.amount,
-        params.transactionCurrency,
-        params.creditAccountId,
-        params.amount,
-      ]
-    );
-    return header.rows[0];
-  });
-}
-
-export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) {
-  fastify.addHook('preHandler', async (request: any, reply: any) => {
+export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
+  fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
   });
 
-  fastify.post(
+  fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/items',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(ItemSchema, request.body);
+    { schema: { body: ItemSchema, response: { 201: ItemCreatedOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    async (request, reply) => {
+      const body = (request.body as z.output<typeof ItemSchema>);
+      const accountProblem = await itemAccountsProblem(fastify.pg, request.params.entityId, body);
+      if (accountProblem) return reply.code(400).send(accountProblem);
+      if (body.categoryId) {
+        const problem = await categoryProblem(fastify.pg, request.params.entityId, body.categoryId);
+        if (problem) return reply.code(problem.status).send(problem.body);
+      }
       const uom = await fastify.pg.query(
         `SELECT id FROM uom
          WHERE code = $1 AND (legal_entity_id = $2 OR legal_entity_id IS NULL)
@@ -184,35 +111,53 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
         const created = await fastify.pg.query(
           `INSERT INTO uom (tenant_id, legal_entity_id, code, name)
            VALUES ($1,$2,$3,$3) RETURNING id`,
-          [request.tenantContext.tenantId, request.params.entityId, body.baseUomCode]
+          [request.tenantContext!.tenantId, request.params.entityId, body.baseUomCode]
         );
         uomId = created.rows[0].id;
       }
-      const result = await fastify.pg.query(
-        `INSERT INTO item (
-          tenant_id, legal_entity_id, code, name, name_ar, barcode, item_type,
-          valuation_method, base_uom_id, sales_account_id, cogs_account_id,
-          inventory_account_id, standard_cost, is_active
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true)
-        RETURNING id, code, name, item_type, valuation_method, is_active, created_at`,
-        [
-          request.tenantContext.tenantId, request.params.entityId, body.code, body.name,
-          body.nameAr || null, body.barcode || null, body.itemType, body.valuationMethod,
-          uomId, body.salesAccountId || null, body.cogsAccountId || null,
-          body.inventoryAccountId || null, body.standardCost,
-        ]
-      );
-      reply.code(201).send(result.rows[0]);
+      const taken = (code: string) => reply.code(409).send(refusal('item_code_taken', `An item with code ${code} already exists`, { code }));
+      // The code and the item are saved together; the reply is sent after the transaction.
+      const made = await fastify.pg.transaction(async () => {
+        const code = body.code || await takeSeriesNumber(fastify.pg as never, request.params.entityId, 'ITEM') || '';
+        if (!code) return { needed: true as const };
+        const existing = await fastify.pg.query('SELECT 1 FROM item WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, code]);
+        if (existing.rows.length > 0) return { taken: code };
+        const result = await fastify.pg.query(
+          `INSERT INTO item (
+            tenant_id, legal_entity_id, code, name, name_ar, barcode, item_type,
+            valuation_method, base_uom_id, sales_account_id, cogs_account_id,
+            inventory_account_id, standard_cost, is_active, production_role, category_id
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14,$15)
+          RETURNING id, code, name, item_type, valuation_method, is_active, production_role, category_id, created_at`,
+          [
+            request.tenantContext!.tenantId, request.params.entityId, code, body.name,
+            body.nameAr || null, body.barcode || null, body.itemType, body.valuationMethod,
+            uomId, body.salesAccountId || null, body.cogsAccountId || null,
+            body.inventoryAccountId || null, body.standardCost,
+            body.itemType === 'STOCK' ? body.productionRole ?? null : null, body.categoryId ?? null,
+          ]
+        );
+        return { item: result.rows[0] };
+      }).catch((error: { code?: string; constraint?: string }) => {
+        // Two requests with the same code at once: the second meets the constraint (and its transaction is rolled back).
+        if (error.code === '23505' && error.constraint === 'item_legal_entity_id_code_key') return { taken: body.code };
+        throw error;
+      });
+      if ('needed' in made) return reply.code(400).send(refusal('item_code_needed', 'Give the item a code: the company has no numbering series for items'));
+      if ('taken' in made) return taken(made.taken);
+      reply.code(201).send(made.item);
     }
   );
 
-  fastify.get(
+  fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/items',
-    { preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
-    async (request: any) => {
+    { schema: { response: { 200: ItemListOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    async (request) => {
       const result = await fastify.pg.query(
-        `SELECT i.id, i.code, i.name, i.name_ar, i.item_type, i.valuation_method,
-                i.standard_cost, i.is_active, u.code AS base_uom
+        `SELECT i.id, i.code, i.name, i.name_ar, i.barcode, i.item_type, i.valuation_method,
+                i.standard_cost, i.is_active, i.production_role, u.code AS base_uom,
+                i.inventory_account_id, i.cogs_account_id, i.sales_account_id, i.category_id,
+                EXISTS (SELECT 1 FROM inventory_movement m WHERE m.item_id = i.id) AS has_movements
          FROM item i JOIN uom u ON u.id = i.base_uom_id
          WHERE i.legal_entity_id = $1 ORDER BY i.name`,
         [request.params.entityId]
@@ -221,245 +166,176 @@ export async function salesProcurementInventoryRoutes(fastify: FastifyInstance) 
     }
   );
 
-  fastify.post(
+  fastify.post<{ Params: { entityId: string } }>(
     '/entities/:entityId/warehouses',
-    { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(WarehouseSchema, request.body);
+    { schema: { body: WarehouseSchema, response: { 201: WarehouseOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
+    async (request, reply) => {
+      const body = (request.body as z.output<typeof WarehouseSchema>);
+      if (body.allowNegativeStock) {
+        return reply.code(400).send(refusal('negative_stock_unsupported', 'Stock cannot go below zero in any warehouse: issues are costed at the average of what is on hand'));
+      }
+      const foreign = await foreignRecordProblem(fastify.pg, request.params.entityId, [['branch', body.branchId]]);
+      if (foreign) return reply.code(400).send(foreign);
+      const taken = () => reply.code(409).send(refusal('warehouse_code_taken', `A warehouse with code ${body.code} already exists`, { code: body.code }));
+      if ((await fastify.pg.query('SELECT 1 FROM warehouse WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, body.code])).rows.length > 0) {
+        return taken();
+      }
       const result = await fastify.pg.query(
         `INSERT INTO warehouse (
           tenant_id, legal_entity_id, code, name, name_ar, branch_id,
           allow_negative_stock, is_active
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,true)
-        RETURNING id, code, name, allow_negative_stock, is_active, created_at`,
+        RETURNING id, code, name, name_ar, branch_id, allow_negative_stock, is_active, created_at`,
         [
-          request.tenantContext.tenantId, request.params.entityId, body.code, body.name,
+          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
           body.nameAr || null, body.branchId || null, body.allowNegativeStock,
         ]
-      );
+      ).catch((error: { code?: string; constraint?: string }) => {
+        // Two requests with the same code at once: the second meets the constraint.
+        if (error.code === '23505' && error.constraint === 'warehouse_legal_entity_id_code_key') return null;
+        throw error;
+      });
+      if (!result) return taken();
       reply.code(201).send(result.rows[0]);
     }
   );
 
-  fastify.get(
+  // Rename an item, change its barcode, or retire it. Its code, type, unit and costing stay: its movements depend on them.
+  // An item is not retired while it is in stock or an open order still expects it: nothing could then move or bill it.
+  fastify.patch(
+    '/entities/:entityId/items/:itemId',
+    { schema: { body: ItemChangeSchema, response: { 200: ItemChangedOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.item.create')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, itemId } = parseRequest(ItemParams, request.params, 'params');
+      const body = (request.body as z.output<typeof ItemChangeSchema>);
+      // The answer is sent after the transaction ends.
+      const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+        const item = (await client.query('SELECT code FROM item WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [itemId, entityId])).rows[0];
+        if (!item) return { status: 404, body: refusal('item_not_found', 'Item not found') };
+        if (body.isActive === false) {
+          const stocked = (await client.query(
+            'SELECT COUNT(*)::int AS places FROM inventory_stock WHERE item_id = $1 AND (on_hand_quantity <> 0 OR stock_value <> 0)', [itemId]
+          )).rows[0].places as number;
+          if (stocked > 0) {
+            return { status: 409, body: refusal('item_has_stock', `Item ${item.code} is still in stock in ${stocked} warehouse(s): issue or count it out first`,
+              { item: item.code, count: stocked }) };
+          }
+          const open = (await client.query(
+            `SELECT o.order_number FROM purchase_order_line l JOIN purchase_order o ON o.id = l.order_id
+              WHERE l.item_id = $1 AND o.status = 'DRAFT' AND l.received_quantity < l.quantity
+             UNION ALL
+             SELECT o.order_number FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
+              WHERE l.item_id = $1 AND o.status = 'DRAFT'
+             LIMIT 1`, [itemId]
+          )).rows[0];
+          if (open) {
+            return { status: 409, body: refusal('item_on_open_order', `Item ${item.code} is on open order ${open.order_number}: close or cancel it first`,
+              { item: item.code, order: open.order_number }) };
+          }
+        }
+        const sets: string[] = [];
+        const values: unknown[] = [];
+        const set = (column: string, value: unknown) => { values.push(value); sets.push(`${column} = $${values.length}`); };
+        if (body.name !== undefined) set('name', body.name);
+        if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
+        if (body.barcode !== undefined) set('barcode', body.barcode || null);
+        if (body.isActive !== undefined) set('is_active', body.isActive);
+        if (body.categoryId !== undefined) {
+          if (body.categoryId) {
+            const problem = await categoryProblem(client, entityId, body.categoryId);
+            if (problem) return problem;
+          }
+          set('category_id', body.categoryId);
+        }
+        if (body.productionRole !== undefined) {
+          const kind = (await client.query('SELECT item_type FROM item WHERE id = $1', [itemId])).rows[0].item_type;
+          if (kind !== 'STOCK' && body.productionRole) {
+            return { status: 400, body: refusal('item_not_stock', `Item ${item.code} is not a stock item: only stock is made or used in production`, { item: item.code }) };
+          }
+          set('production_role', body.productionRole);
+        }
+        values.push(itemId);
+        const updated = await client.query(
+          `UPDATE item SET ${[...sets, 'updated_at = now()'].join(', ')} WHERE id = $${values.length}
+           RETURNING id, code, name, name_ar, barcode, is_active, production_role, category_id`, values
+        );
+        return { status: 200, body: updated.rows[0] };
+      });
+      return reply.code(outcome.status).send(outcome.body);
+    }
+  );
+
+  // Rename a warehouse, move it to another branch, or retire it. Its code stays: movements show it.
+  // A warehouse holding stock stays active, so what is on hand is never stranded where nothing can move it.
+  fastify.patch(
+    '/entities/:entityId/warehouses/:warehouseId',
+    { schema: { body: WarehouseChangeSchema, response: { 200: WarehouseOut, ...InventoryRefused } }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.manage')] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { entityId, warehouseId } = parseRequest(WarehouseParams, request.params, 'params');
+      const body = (request.body as z.output<typeof WarehouseChangeSchema>);
+      const foreign = await foreignRecordProblem(fastify.pg, entityId, [['branch', body.branchId ?? undefined]]);
+      if (foreign) return reply.code(400).send(foreign);
+      // The answer is sent after the transaction ends.
+      const outcome = await fastify.pg.transaction(async (client: PoolClient) => {
+        const warehouse = (await client.query('SELECT code FROM warehouse WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [warehouseId, entityId])).rows[0];
+        if (!warehouse) return { status: 404, body: refusal('warehouse_not_found', 'Warehouse not found') };
+        if (body.isActive === false) {
+          const held = (await client.query(
+            'SELECT COUNT(*)::int AS items FROM inventory_stock WHERE warehouse_id = $1 AND (on_hand_quantity <> 0 OR stock_value <> 0)', [warehouseId]
+          )).rows[0].items as number;
+          if (held > 0) {
+            return { status: 409, body: refusal('warehouse_has_stock', `Warehouse ${warehouse.code} still holds stock of ${held} item(s): move or count it out first`,
+              { warehouse: warehouse.code, count: held }) };
+          }
+        }
+        const sets: string[] = [];
+        const values: unknown[] = [];
+        const set = (column: string, value: unknown) => { values.push(value); sets.push(`${column} = $${values.length}`); };
+        if (body.name !== undefined) set('name', body.name);
+        if (body.nameAr !== undefined) set('name_ar', body.nameAr || null);
+        if (body.branchId !== undefined) set('branch_id', body.branchId);
+        if (body.isActive !== undefined) set('is_active', body.isActive);
+        values.push(warehouseId);
+        const updated = await client.query(
+          `UPDATE warehouse SET ${[...sets, 'updated_at = now()'].join(', ')} WHERE id = $${values.length}
+           RETURNING id, code, name, name_ar, branch_id, allow_negative_stock, is_active`, values
+        );
+        return { status: 200, body: updated.rows[0] };
+      });
+      return reply.code(outcome.status).send(outcome.body);
+    }
+  );
+
+  fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/warehouses',
-    { preHandler: [requireEntityContext, requirePermission('inventory.warehouse.read')] },
-    async (request: any) => {
+    { schema: { response: { 200: WarehouseListOut } }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.read')] },
+    async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, name_ar, branch_id, allow_negative_stock, is_active
-         FROM warehouse WHERE legal_entity_id = $1 ORDER BY name`,
+         FROM warehouse WHERE legal_entity_id = $1 ORDER BY is_active DESC, code`,
         [request.params.entityId]
       );
       return { warehouses: result.rows };
     }
   );
 
-  fastify.post(
-    '/entities/:entityId/inventory-movements',
-    { preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(MovementSchema, request.body);
-      const existing = await fastify.pg.query(
-        'SELECT id, movement_number, status, journal_id FROM inventory_movement WHERE legal_entity_id = $1 AND idempotency_key = $2',
-        [request.params.entityId, body.idempotencyKey]
-      );
-      if (existing.rows.length > 0) {
-        return reply.code(200).send(existing.rows[0]);
-      }
-
-      const item = await fastify.pg.query(
-        `SELECT id, inventory_account_id, cogs_account_id
-         FROM item WHERE id = $1 AND legal_entity_id = $2`,
-        [body.itemId, request.params.entityId]
-      );
-      if (item.rows.length === 0) return reply.code(404).send({ error: 'Item not found' });
-
-      const movement = await fastify.pg.transaction(async (client: any) => {
-        const result = await client.query(
-          `INSERT INTO inventory_movement (
-            tenant_id, legal_entity_id, movement_number, movement_date, movement_type,
-            from_warehouse_id, to_warehouse_id, item_id, quantity, unit_cost,
-            reference_type, reference_id, status, idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'POSTED',$13,$14)
-          RETURNING id, movement_number, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.movementNumber,
-            body.movementDate, body.movementType,
-            body.movementType === 'ISSUE' ? body.warehouseId : null,
-            body.movementType === 'RECEIPT' ? body.warehouseId : body.toWarehouseId || null,
-            body.itemId, body.quantity, body.unitCost,
-            body.referenceType || null, body.referenceId || null,
-            body.idempotencyKey, request.tenantContext.userId,
-          ]
-        );
-        if (body.movementType === 'RECEIPT' || body.movementType === 'ADJUSTMENT') {
-          const stock = await client.query(
-            `SELECT id FROM inventory_stock
-             WHERE warehouse_id = $1 AND item_id = $2 AND location_id IS NULL`,
-            [body.warehouseId, body.itemId]
-          );
-          if (stock.rows.length > 0) {
-            await client.query(
-              `UPDATE inventory_stock
-               SET on_hand_quantity = on_hand_quantity + $1,
-                   weighted_average_cost = CASE WHEN on_hand_quantity + $1 = 0 THEN 0 ELSE weighted_average_cost END,
-                   updated_at = NOW()
-               WHERE id = $2`,
-              [body.quantity, stock.rows[0].id]
-            );
-          } else {
-            await client.query(
-              `INSERT INTO inventory_stock (
-                tenant_id, legal_entity_id, warehouse_id, item_id, on_hand_quantity,
-                weighted_average_cost
-              ) VALUES ($1,$2,$3,$4,$5,$6)`,
-              [
-                request.tenantContext.tenantId, request.params.entityId, body.warehouseId,
-                body.itemId, body.quantity, body.unitCost,
-              ]
-            );
-          }
-        } else if (body.movementType === 'ISSUE') {
-          await client.query(
-            `UPDATE inventory_stock SET on_hand_quantity = on_hand_quantity - $1, updated_at = NOW()
-             WHERE warehouse_id = $2 AND item_id = $3`,
-            [body.quantity, body.warehouseId, body.itemId]
-          );
-        }
-        return result.rows[0];
-      });
-
-      const inventoryAccountId = item.rows[0].inventory_account_id;
-      const offsetAccountId = body.movementType === 'ISSUE'
-        ? item.rows[0].cogs_account_id
-        : item.rows[0].inventory_account_id;
-      if (inventoryAccountId && offsetAccountId) {
-        const amount = body.quantity * body.unitCost;
-        const journal = await createPostedJournal(fastify, request, {
-          entityId: request.params.entityId,
-          accountingDate: body.movementDate,
-          transactionCurrency: 'LBP',
-          description: `Inventory ${body.movementType.toLowerCase()} ${body.movementNumber}`,
-          idempotencyKey: `inventory-movement-post:${movement.id}`,
-          source: 'INVENTORY',
-          documentReference: { movementId: movement.id, movementNumber: body.movementNumber },
-          debitAccountId: body.movementType === 'ISSUE' ? offsetAccountId : inventoryAccountId,
-          creditAccountId: body.movementType === 'ISSUE' ? inventoryAccountId : offsetAccountId,
-          amount,
-        });
-        await fastify.pg.query(
-          'UPDATE inventory_movement SET journal_id = $1 WHERE id = $2',
-          [journal.id, movement.id]
-        );
-        movement.journal_id = journal.id;
-      }
-      reply.code(201).send(movement);
-    }
-  );
-
-  fastify.post(
-    '/entities/:entityId/sales-orders',
-    { preHandler: [requireEntityContext, requirePermission('sales.order.create')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(SalesOrderSchema, request.body);
-      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
-      const order = await fastify.pg.transaction(async (client: any) => {
-        const existing = await client.query(
-          'SELECT id, order_number, status FROM sales_order WHERE legal_entity_id = $1 AND idempotency_key = $2',
-          [request.params.entityId, body.idempotencyKey]
-        );
-        if (existing.rows.length > 0) return existing.rows[0];
-        const header = await client.query(
-          `INSERT INTO sales_order (
-            tenant_id, legal_entity_id, customer_id, order_number, order_date,
-            currency, subtotal, tax_amount, total_amount, status, idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11)
-          RETURNING id, order_number, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.customerId,
-            body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal), Money.toString(taxAmount),
-            Money.toString(total), body.idempotencyKey, request.tenantContext.userId,
-          ]
-        );
-        for (let index = 0; index < body.lines.length; index++) {
-          const line = body.lines[index]!;
-          await client.query(
-            `INSERT INTO sales_order_line (
-              order_id, line_number, item_id, warehouse_id, quantity, unit_price,
-              discount_amount, tax_amount, line_total
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-            [
-              header.rows[0].id, index + 1, line.itemId, line.warehouseId || null,
-              line.quantity, line.unitPrice, line.discountAmount, Money.toString(lineAmounts[index]!.tax),
-              Money.toString(lineAmounts[index]!.total),
-            ]
-          );
-        }
-        return header.rows[0];
-      });
-      reply.code(201).send(order);
-    }
-  );
-
-  fastify.post(
-    '/entities/:entityId/purchase-orders',
-    { preHandler: [requireEntityContext, requirePermission('purchase.order.create')] },
-    async (request: any, reply: any) => {
-      const body = parseRequest(PurchaseOrderSchema, request.body);
-      const { lineAmounts, subtotal, taxAmount, total } = orderTotals(body.lines);
-      const order = await fastify.pg.transaction(async (client: any) => {
-        const existing = await client.query(
-          'SELECT id, order_number, status FROM purchase_order WHERE legal_entity_id = $1 AND idempotency_key = $2',
-          [request.params.entityId, body.idempotencyKey]
-        );
-        if (existing.rows.length > 0) return existing.rows[0];
-        const header = await client.query(
-          `INSERT INTO purchase_order (
-            tenant_id, legal_entity_id, supplier_id, order_number, order_date,
-            currency, subtotal, tax_amount, total_amount, status, idempotency_key, created_by
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10,$11)
-          RETURNING id, order_number, status`,
-          [
-            request.tenantContext.tenantId, request.params.entityId, body.supplierId,
-            body.orderNumber, body.orderDate, body.currency, Money.toString(subtotal), Money.toString(taxAmount),
-            Money.toString(total), body.idempotencyKey, request.tenantContext.userId,
-          ]
-        );
-        for (let index = 0; index < body.lines.length; index++) {
-          const line = body.lines[index]!;
-          await client.query(
-            `INSERT INTO purchase_order_line (
-              order_id, line_number, item_id, warehouse_id, quantity, unit_price,
-              tax_amount, line_total
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-            [
-              header.rows[0].id, index + 1, line.itemId, line.warehouseId || null,
-              line.quantity, line.unitPrice, Money.toString(lineAmounts[index]!.tax),
-              Money.toString(lineAmounts[index]!.total),
-            ]
-          );
-        }
-        return header.rows[0];
-      });
-      reply.code(201).send(order);
-    }
-  );
-
-  fastify.get(
-    '/entities/:entityId/inventory-reconciliation',
-    { preHandler: [requireEntityContext, requirePermission('inventory.reconcile')] },
-    async (request: any) => {
-      const result = await fastify.pg.query(
-        `SELECT COALESCE(SUM(on_hand_quantity * weighted_average_cost),0) AS stock_value,
-                COALESCE(SUM(on_hand_quantity),0) AS on_hand_quantity
-         FROM inventory_stock
-         WHERE legal_entity_id = $1`,
-        [request.params.entityId]
-      );
-      return {
-        stockValue: result.rows[0].stock_value,
-        onHandQuantity: result.rows[0].on_hand_quantity,
-      };
-    }
-  );
+  await orderRoutes(fastify);
+  await salesQuotationRoutes(fastify);
+  await purchaseRequisitionRoutes(fastify);
+  await orderEmailRoutes(fastify);
+  await orderPdfRoutes(fastify);
+  await deliveryNoteRoutes(fastify);
+  await orderBookRoutes(fastify);
+  await priceListRoutes(fastify);
+  await priceListImportRoutes(fastify);
+  await inventoryRoutes(fastify);
+  await itemImportRoutes(fastify);
+  await productionRoutes(fastify);
+  await stockValuationRoutes(fastify);
+  await stockCardRoutes(fastify);
+  await itemCategoryRoutes(fastify);
+  await slowStockRoutes(fastify);
+  await landedCostRoutes(fastify);
+  await reorderLevelRoutes(fastify);
+  await stockCountRoutes(fastify);
 }

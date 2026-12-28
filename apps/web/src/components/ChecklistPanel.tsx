@@ -1,10 +1,15 @@
 'use client';
 
+import { errorText } from '../lib/api-error';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import {
-  STEP_STATUS_LABELS, checklistProgress, fetchChecklist, signOffStep, type Checklist, type ChecklistStep, type StepStatus,
+  checklistProgress, fetchChecklist, stepNote, signOffStep, stateLabel, stepStatusLabel, stepText, type Checklist, type ChecklistStep, type StepStatus,
 } from '../lib/periods';
 import { can } from '../lib/access';
+import { checklistPrintHref } from '../lib/checklist-print';
+import { useLocale } from './LocaleProvider';
+import { StepFacts } from './StepFacts';
 import { useSession } from './SessionProvider';
 
 /** A period's close checklist: steps 1-9 of the spec, signed off here; closing the period is step 10. */
@@ -18,12 +23,13 @@ export function ChecklistPanel({ token, periodId, onChange }: {
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const { access } = useSession();
   const mayEdit = can(access, 'signOffChecklist');
+  const { locale, t } = useLocale();
 
   useEffect(() => {
     let current = true;
     fetchChecklist(token, periodId).then(
       (loaded) => { if (current) { setChecklist(loaded); onChange?.(loaded); } },
-      (e: unknown) => { if (current) setError(e instanceof Error ? e.message : 'Unable to load the close checklist'); },
+      (e: unknown) => { if (current) setError(errorText(e, t, t('chk.err.load'))); },
     );
     return () => { current = false; };
     // onChange is a callback from the parent; reloading on its identity is not wanted.
@@ -38,69 +44,73 @@ export function ChecklistPanel({ token, periodId, onChange }: {
       setChecklist(next);
       onChange?.(next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to update the checklist');
+      setError(errorText(e, t, t('chk.err.update')));
     } finally {
       setBusyStep(null);
     }
   }
 
-  if (!checklist) return error ? <p className="error" role="alert">{error}</p> : <p className="empty">Loading the close checklist…</p>;
+  if (!checklist) return error ? <p className="error" role="alert">{error}</p> : <p className="empty">{t('chk.loading')}</p>;
 
   return (
     <div className="checklist">
       <div className="checklist-head">
-        <strong>Close checklist</strong>
-        <span className={checklist.complete ? 'status' : 'status warning'}>{checklistProgress(checklist)}</span>
-        {checklist.complete && checklist.editable && <span className="muted">Ready to close: closing the period is the final step.</span>}
-        {!checklist.editable && <span className="muted">The period is {checklist.periodState.toLowerCase()}: the checklist cannot change.</span>}
+        <strong>{t('chk.title')}</strong>
+        <span className={checklist.complete ? 'status' : 'status warning'}>{checklistProgress(checklist, locale)}</span>
+        {checklist.complete && checklist.editable && <span className="muted">{t('chk.ready')}</span>}
+        {!checklist.editable && <span className="muted">{t('chk.frozen', { state: stateLabel(checklist.periodState, locale).toLowerCase() })}</span>}
+        <Link href={checklistPrintHref(periodId)}>{t('chkprint.print')}</Link>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <ol className="checklist-steps">
-        {checklist.steps.map((step) => (
+        {checklist.steps.map((step) => { const text = stepText(step, locale); return (
           <li key={step.code} className={`step step-${step.status.toLowerCase()}`}>
             <div className="step-main">
-              <span className={`step-status step-status-${step.status.toLowerCase()}`}>{STEP_STATUS_LABELS[step.status]}</span>
+              <span className={`step-status step-status-${step.status.toLowerCase()}`}>{stepStatusLabel(step.status, locale)}</span>
               <div>
-                <div className="step-title">{step.number}. {step.title}{step.kind === 'AUTOMATIC' && <span className="muted"> · checked by the system</span>}</div>
-                <div className="step-description">{step.description}</div>
-                {step.note && <div className="note">{step.note}</div>}
+                <div className="step-title">{step.number}. {text.title}{step.kind === 'AUTOMATIC' && <span className="muted">{t('chk.auto')}</span>}</div>
+                <div className="step-description">{text.description}</div>
+                <StepFacts step={step} />
+                {stepNote(step, locale) && <div className="note">{stepNote(step, locale)}</div>}
                 {step.completedBy && (
                   <div className="note">
-                    {STEP_STATUS_LABELS[step.status]} by {step.completedBy.email ?? 'a user'}
-                    {step.completedAt && ` on ${new Date(step.completedAt).toLocaleString()}`}
+                    {t('chk.by', { status: stepStatusLabel(step.status, locale), who: step.completedBy.email ?? t('chk.aUser') })}
+                    {step.completedAt && t('chk.on', { when: new Date(step.completedAt).toLocaleString() })}
                   </div>
                 )}
               </div>
             </div>
             {checklist.editable && mayEdit && step.kind === 'MANUAL' && (
-              <StepActions step={step} busy={busyStep === step.code} onUpdate={(status, note) => void update(step, status, note)} />
+              <StepActions step={step} title={text.title} busy={busyStep === step.code} onUpdate={(status, note) => void update(step, status, note)} />
             )}
           </li>
-        ))}
+        ); })}
       </ol>
     </div>
   );
 }
 
-function StepActions({ step, busy, onUpdate }: {
+function StepActions({ step, title, busy, onUpdate }: {
   step: ChecklistStep;
+  title: string;
   busy: boolean;
   onUpdate: (status: StepStatus, note?: string) => void;
 }) {
   const [note, setNote] = useState('');
   const [needNote, setNeedNote] = useState(false);
+  const { t } = useLocale();
 
   if (step.status !== 'PENDING') {
-    return <button className="link-button" type="button" disabled={busy} onClick={() => onUpdate('PENDING')}>Undo</button>;
+    return <button className="link-button" type="button" disabled={busy} onClick={() => onUpdate('PENDING')}>{t('chk.undo')}</button>;
   }
   return (
     <div className="step-actions">
-      <input aria-label={`Note for ${step.title}`} placeholder={needNote ? 'Why does this step not apply?' : 'Note (optional)'}
+      <input aria-label={t('chk.noteFor', { step: title })} placeholder={needNote ? t('chk.whyNA') : t('chk.noteOptional')}
         value={note} maxLength={2000} onChange={(e) => { setNote(e.target.value); setNeedNote(false); }}
         className={needNote ? 'invalid' : undefined} />
-      <button className="button" type="button" disabled={busy} onClick={() => onUpdate('DONE', note.trim() || undefined)}>Done</button>
+      <button className="button" type="button" disabled={busy} onClick={() => onUpdate('DONE', note.trim() || undefined)}>{t('chk.markDone')}</button>
       <button className="button secondary" type="button" disabled={busy}
-        onClick={() => (note.trim() ? onUpdate('NOT_APPLICABLE', note.trim()) : setNeedNote(true))}>Not applicable</button>
+        onClick={() => (note.trim() ? onUpdate('NOT_APPLICABLE', note.trim()) : setNeedNote(true))}>{t('chk.markNA')}</button>
     </div>
   );
 }

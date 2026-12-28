@@ -1,0 +1,14 @@
+{
+ "id": "00000000-0000-4000-8000-0000000000e1",
+ "name": "Cedar Trading",
+ "legalName": "Cedar Trading SAL",
+ "registrationNumber": "1012345",
+ "taxId": "3344556",
+ "baseCurrency": "LBP",
+ "fiscalYearStart": 1,
+ "coaTemplate": "LEBANESE",
+ "status": "ACTIVE",
+ "settings": {},
+ "createdAt": "2026-01-05T08:00:00.000Z",
+ "updatedAt": "2026-06-01T08:00:00.000Z"
+}

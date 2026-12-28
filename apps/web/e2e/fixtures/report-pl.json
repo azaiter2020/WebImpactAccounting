@@ -1,0 +1,108 @@
+{
+ "fromDate": "2026-12-01",
+ "toDate": "2026-12-31",
+ "currency": "LBP",
+ "revenue": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000161",
+    "accountCode": "4100",
+    "accountName": "Sales of goods",
+    "amount": 1500000000
+   },
+   {
+    "accountId": "00000000-0000-4000-8000-000000000162",
+    "accountCode": "4200",
+    "accountName": "Services revenue",
+    "amount": 300000000
+   }
+  ],
+  "total": 1800000000
+ },
+ "costOfSales": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000163",
+    "accountCode": "5100",
+    "accountName": "Cost of goods sold",
+    "amount": 700000000
+   }
+  ],
+  "total": 700000000
+ },
+ "grossProfit": 1100000000,
+ "otherIncome": {
+  "accounts": [],
+  "total": 0
+ },
+ "distributionCosts": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000164",
+    "accountCode": "6600",
+    "accountName": "Marketing and advertising",
+    "amount": 60000000
+   }
+  ],
+  "total": 60000000
+ },
+ "administrativeExpenses": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000165",
+    "accountCode": "6200",
+    "accountName": "Rent",
+    "amount": 180000000
+   },
+   {
+    "accountId": "00000000-0000-4000-8000-000000000166",
+    "accountCode": "6400",
+    "accountName": "Office supplies",
+    "amount": 12000000
+   }
+  ],
+  "total": 192000000
+ },
+ "otherExpenses": {
+  "accounts": [],
+  "total": 0
+ },
+ "unclassifiedExpenses": {
+  "accounts": [],
+  "total": 0
+ },
+ "operatingProfit": 848000000,
+ "financeIncome": {
+  "accounts": [],
+  "total": 0
+ },
+ "financeCosts": {
+  "accounts": [
+   {
+    "accountId": "00000000-0000-4000-8000-000000000167",
+    "accountCode": "7200",
+    "accountName": "Bank charges",
+    "amount": 1500000
+   }
+  ],
+  "total": 1500000
+ },
+ "profitBeforeTax": 846500000,
+ "incomeTax": {
+  "accounts": [],
+  "total": 0
+ },
+ "netProfit": 846500000,
+ "otherComprehensiveIncome": {
+  "notReclassified": {
+   "accounts": [],
+   "total": 0
+  },
+  "mayBeReclassified": {
+   "accounts": [],
+   "total": 0
+  },
+  "total": 0
+ },
+ "totalComprehensiveIncome": 846500000
+}

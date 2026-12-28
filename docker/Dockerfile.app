@@ -13,11 +13,15 @@ COPY packages/domain/package.json packages/domain/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/testing/package.json packages/testing/
 COPY packages/tsconfig/package.json packages/tsconfig/
-COPY packages/ui/package.json packages/ui/
 # Install scripts are skipped: the root "prepare" hook needs .git.
 RUN npm ci --ignore-scripts
 
 COPY . .
+
+# Where the web server forwards /api calls. It is fixed when the app is built (next.config.js
+# rewrites), so setting it on the running container has no effect: pass --build-arg.
+ARG NEXT_PUBLIC_API_URL=http://localhost:3001
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 
 # Shared packages first: the web app resolves them through their dist/ output.
 RUN npm run build:packages && npm run build -w @impact-erp/web

@@ -5,8 +5,11 @@
  * balance is on that account.
  */
 
+import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
+import { translate, type Locale } from './i18n';
 import { KIND_TEXT, type Kind } from './ar-ap';
+import { ibanProblem, isValidSwift, normalizeIban, normalizeSwift } from '@impact-erp/domain/bank-account';
 
 export type PartyRecord = {
   id: string;
@@ -24,6 +27,24 @@ export type PartyRecord = {
   account_id: string | null;
   is_active: boolean;
   account_locked: boolean;
+  /** Suppliers: where they are paid, and who last changed that (and when). */
+  bank_name?: string | null;
+  bank_account_name?: string | null;
+  bank_account_number?: string | null;
+  iban?: string | null;
+  swift_bic?: string | null;
+  bank_details_changed_at?: string | null;
+  bank_details_changed_by_name?: string | null;
+  /** Suppliers on payment hold: nothing is paid to them. Why, who held them and when. */
+  payment_hold?: boolean;
+  payment_hold_reason?: string | null;
+  payment_hold_at?: string | null;
+  payment_hold_by_name?: string | null;
+  /** Customers on sales hold: no sales order, no posted invoice. Why, who held them and when. */
+  sales_hold?: boolean;
+  sales_hold_reason?: string | null;
+  sales_hold_at?: string | null;
+  sales_hold_by_name?: string | null;
 };
 
 export type PartyForm = {
@@ -39,7 +60,15 @@ export type PartyForm = {
   extra: string;
   accountId: string;
   isActive: boolean;
+  /** Suppliers only. */
+  bankName: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  iban: string;
+  swiftBic: string;
 };
+
+const BANK_FIELDS = ['bankName', 'bankAccountName', 'bankAccountNumber', 'iban', 'swiftBic'] as const;
 
 export const PARTY_TEXT = {
   ar: { accountType: 'ASSET', extraLabel: 'Credit limit', extraField: 'creditLimit', extraColumn: 'credit_limit' },
@@ -53,16 +82,7 @@ const headers = (token: string, json = false): Record<string, string> => ({
   ...(token ? { Authorization: `Bearer ${token}` } : {}),
 });
 
-async function failure(response: Response, fallback: string): Promise<Error> {
-  try {
-    const body = await response.json();
-    const message = body?.issues?.[0]?.message ?? body?.error;
-    if (typeof message === 'string') return new Error(message);
-  } catch {
-    // Not JSON: use the fallback.
-  }
-  return new Error(fallback);
-}
+const failure = (response: Response, fallback: string): Promise<Error> => readApiError(response, fallback);
 
 const url = (entityId: string, kind: Kind, id?: string) =>
   `/api/v1/entities/${encodeURIComponent(entityId)}/${KIND_TEXT[kind].partyPath}${id ? `/${encodeURIComponent(id)}` : ''}`;
@@ -77,6 +97,22 @@ export async function listPartyRecords(token: string, entityId: string, kind: Ki
 export async function createParty(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch): Promise<{ id: string }> {
   const response = await fetcher(url(entityId, kind), { method: 'POST', headers: headers(token, true), body: JSON.stringify(body) });
   if (!response.ok) throw await failure(response, `Unable to create the ${KIND_TEXT[kind].party}`);
+  return response.json();
+}
+
+/** A party's hold, whichever kind: a customer's sales hold, a supplier's payment hold. */
+export function holdOf(record: PartyRecord, kind: Kind): { held: boolean; reason: string | null; at: string | null; by: string | null } {
+  return kind === 'ar'
+    ? { held: Boolean(record.sales_hold), reason: record.sales_hold_reason ?? null, at: record.sales_hold_at ?? null, by: record.sales_hold_by_name ?? null }
+    : { held: Boolean(record.payment_hold), reason: record.payment_hold_reason ?? null, at: record.payment_hold_at ?? null, by: record.payment_hold_by_name ?? null };
+}
+
+/** Puts a customer on sales hold or a supplier on payment hold (a reason is needed), or lifts the hold. */
+export async function setPartyHold(token: string, entityId: string, kind: Kind, id: string, hold: boolean, reason: string, fetcher: Fetch = fetch): Promise<PartyRecord> {
+  const response = await fetcher(`${url(entityId, kind, id)}/${kind === 'ar' ? 'sales-hold' : 'payment-hold'}`, {
+    method: 'POST', headers: headers(token, true), body: JSON.stringify(hold ? { hold, reason } : { hold }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to change the hold');
   return response.json();
 }
 
@@ -99,6 +135,7 @@ export function newPartyForm(currency: string): PartyForm {
   return {
     code: '', name: '', nameAr: '', taxId: '', email: '', phone: '', currency,
     paymentTermDays: '30', extra: '0', accountId: '', isActive: true,
+    bankName: '', bankAccountName: '', bankAccountNumber: '', iban: '', swiftBic: '',
   };
 }
 
@@ -115,21 +152,32 @@ export function partyForm(record: PartyRecord, kind: Kind): PartyForm {
     extra: plain(record[PARTY_TEXT[kind].extraColumn]),
     accountId: record.account_id ?? '',
     isActive: record.is_active,
+    bankName: record.bank_name ?? '',
+    bankAccountName: record.bank_account_name ?? '',
+    bankAccountNumber: record.bank_account_number ?? '',
+    iban: record.iban ?? '',
+    swiftBic: record.swift_bic ?? '',
   };
 }
 
-/** What stops the form being sent, or null. */
-export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean): string | null {
-  const t = KIND_TEXT[kind];
-  if (creating && !form.code.trim()) return `Enter the ${t.party} code`;
-  if (!form.name.trim()) return `Enter the ${t.party}'s name`;
-  if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Enter a valid email address, or leave it empty';
+/** What stops the form being sent, or null (in the language). */
+export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean, locale: Locale = 'en', /** The company codes parties left without one. */ numbered = false): string | null {
+  if (creating && !form.code.trim() && !numbered) return translate(locale, `party.${kind}.problemCode`);
+  if (!form.name.trim()) return translate(locale, `party.${kind}.problemName`);
+  if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return translate(locale, 'party.problemEmail');
   const days = form.paymentTermDays.trim();
-  if (!/^\d+$/.test(days) || Number(days) > 3650) return 'Payment terms are whole days, from 0 to 3650';
+  if (!/^\d+$/.test(days) || Number(days) > 3650) return translate(locale, 'party.problemTerms');
   const extra = parseAmount(form.extra);
-  if (extra === null) return `${PARTY_TEXT[kind].extraLabel} must be a number of at most 4 decimals, zero or more`;
-  if (kind === 'ap' && extra > BigInt(100) * BigInt(10000)) return 'Withholding tax is at most 100%';
-  if (!form.accountId) return `Choose the ${t.account} account`;
+  if (extra === null) return translate(locale, 'party.problemExtra', { label: translate(locale, `party.${kind}.extra`) });
+  if (kind === 'ap' && extra > BigInt(100) * BigInt(10000)) return translate(locale, 'party.problemWithholding');
+  if (!form.accountId) return translate(locale, `party.${kind}.problemAccount`);
+  if (kind === 'ap') {
+    const iban = normalizeIban(form.iban);
+    const wrong = iban ? ibanProblem(iban) : null;
+    if (wrong) return translate(locale, `err.iban_${wrong}`, { iban });
+    const swift = normalizeSwift(form.swiftBic);
+    if (swift && !isValidSwift(swift)) return translate(locale, 'err.swift_invalid', { swift });
+  }
   return null;
 }
 
@@ -147,7 +195,21 @@ export function createPartyRequest(form: PartyForm, kind: Kind) {
     paymentTermDays: Number(form.paymentTermDays.trim()),
     [PARTY_TEXT[kind].extraField]: Number(amountString(parseAmount(form.extra) ?? BigInt(0))),
     accountId: form.accountId,
+    ...(kind === 'ap' ? Object.fromEntries(BANK_FIELDS.map((field) => [field, optional(bankValue(field, form[field]))])) : {}),
   };
+}
+
+/** IBAN and SWIFT as the API keeps them (upper case, no spaces), so an unchanged one is not sent again. */
+function bankValue(field: (typeof BANK_FIELDS)[number], value: string): string {
+  if (field === 'iban') return normalizeIban(value);
+  if (field === 'swiftBic') return normalizeSwift(value);
+  return value.trim();
+}
+
+/** Whether the supplier's bank details in the form differ from those saved. */
+export function bankDetailsChanged(form: PartyForm, record: PartyRecord | null): boolean {
+  const before = record ? partyForm(record, 'ap') : null;
+  return BANK_FIELDS.some((field) => bankValue(field, form[field]) !== bankValue(field, before?.[field] ?? ''));
 }
 
 /** Only what changed; a cleared optional field is sent as null. */
@@ -169,13 +231,19 @@ export function updatePartyRequest(form: PartyForm, record: PartyRecord, kind: K
   if (extra !== null && extra !== parseAmount(before.extra)) changes[PARTY_TEXT[kind].extraField] = Number(amountString(extra));
   if (form.accountId && form.accountId !== before.accountId) changes['accountId'] = form.accountId;
   if (form.isActive !== before.isActive) changes['isActive'] = form.isActive;
+  if (kind === 'ap') {
+    for (const field of BANK_FIELDS) {
+      const now = bankValue(field, form[field]);
+      if (now !== bankValue(field, before[field])) changes[field] = now === '' ? null : now;
+    }
+  }
   return changes;
 }
 
-/** Why the control account can't change, or null. */
-export function accountLockReason(record: PartyRecord | null, kind: Kind): string | null {
+/** Why the control account can't change, or null (in the language). */
+export function accountLockReason(record: PartyRecord | null, kind: Kind, locale: Locale = 'en'): string | null {
   if (!record?.account_locked || !record.account_id) return null;
-  return `${record.name} has posted documents, so their balance is on this ${KIND_TEXT[kind].account} account, which stays.`;
+  return translate(locale, `party.${kind}.lock`, { name: record.name });
 }
 
 export type AssignResult = { updated: number; codes: string[]; remaining: number };

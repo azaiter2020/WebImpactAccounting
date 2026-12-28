@@ -9,7 +9,11 @@
  * gives it then. Amounts are exact (lib/amounts.ts), as the API checks them.
  */
 
+import { ApiError, apiErrorOf } from './api-error';
+import { can, type Access } from './access';
 import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
+import { translate, type Locale, type MessageKey } from './i18n';
+import { priceForItem } from './price-lists';
 
 export type Kind = 'ar' | 'ap';
 
@@ -24,8 +28,39 @@ export const KIND_TEXT = {
   },
 } as const;
 
-export type Party = { id: string; code: string; name: string; currency: string | null; account_id: string | null; is_active: boolean };
-export type CashAccount = { id: string; code: string; name: string; accountType: string; currency: string; isActive: boolean };
+/** payment_term_days: days from invoice to due date; 0 (the default) means none were set. */
+export type Party = {
+  id: string; code: string; name: string; currency: string | null; account_id: string | null; is_active: boolean; payment_term_days?: number;
+  /** Customers: the sales price list they follow, if any. */
+  price_list_id?: string | null;
+  /** A customer's sales hold, a supplier's payment hold (older APIs leave them out). */
+  sales_hold?: boolean; sales_hold_reason?: string | null;
+  payment_hold?: boolean; payment_hold_reason?: string | null;
+};
+
+/** Why the party is held (a customer's sales hold, a supplier's payment hold), or null when it is not. */
+export function heldReason(party: Party | undefined, kind: Kind): string | null {
+  if (!party) return null;
+  return kind === 'ar'
+    ? (party.sales_hold ? party.sales_hold_reason ?? '' : null)
+    : (party.payment_hold ? party.payment_hold_reason ?? '' : null);
+}
+
+/** The party's payment terms in days, or null when none were set (0). */
+export const paymentTerms = (party: Pick<Party, 'payment_term_days'> | undefined): number | null =>
+  party?.payment_term_days && party.payment_term_days > 0 ? party.payment_term_days : null;
+
+/** The due date the party's payment terms give an invoice dated `invoiceDate`, or null without terms. */
+export function termsDueDate(invoiceDate: string, party: Pick<Party, 'payment_term_days'> | undefined): string | null {
+  const days = paymentTerms(party);
+  return days === null || !invoiceDate ? null : addDays(invoiceDate, days);
+}
+export type CashAccount = {
+  id: string; code: string; name: string; accountType: string; currency: string; isActive: boolean;
+  /** The ledger (asset) account it posts to, and its bank details (older APIs leave them out). */
+  glAccountId?: string; bankName?: string | null; iban?: string | null;
+};
+export type CashAccountForm = { code: string; name: string; accountType: 'CASH' | 'BANK'; currency: string; glAccountId: string; bankName: string; iban: string };
 
 export type Invoice = {
   id: string;
@@ -51,15 +86,47 @@ export type Invoice = {
   createdAt: string;
   /** Who last edited the draft (they can't post it either), and when. */
   lastEditedBy?: string | null;
+  /** Everyone who edited the draft: none of them can post it. */
+  editedByIds?: string[];
   lastEditedAt?: string | null;
+  /** A customer invoice posted over the customer's credit limit: who allowed it and the figures then (company currency). */
+  creditOverride?: { by: string; at: string; currency: string; limit: string; owed: string; invoice: string; after: string; over: string };
+  /** How many files are attached to it (older APIs leave it out). */
+  fileCount?: number;
 };
 
 export type InvoiceDetail = Invoice & {
-  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; taxAmount: string; lineTotal: string; accountId: string }>;
-  settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string }>;
+  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; discountAmount?: string; taxAmount: string; lineTotal: string; accountId: string;
+    /** A supplier invoice line matched to a goods receipt. */
+    goodsReceiptId?: string; goodsReceiptNumber?: string | null;
+    /** A customer invoice line billing a sales order line. */
+    salesOrderLineId?: string; salesOrderNumber?: string | null;
+    /** The project the line is income or cost of. */
+    projectId?: string;
+    /** The item the line sells or buys (a line billing an order line or goods receipt has that one's). */
+    itemId?: string; itemCode?: string;
+    /** The line's income or expense account (older APIs leave it out). */
+    account?: { code: string; name: string; nameAr: string | null } | null }>;
+  /** `type`: a receipt or payment, or a credit note's credit used here later (older APIs leave it out). */
+  /** A customer invoice made from a recurring invoice: which, and for which date. */
+  recurringInvoice?: { id: string; code: string; name: string; date: string };
+  settlements: Array<{ id: string; number: string; date: string; amount: string; settledFunc: string | null; realizedFx: string; type?: 'RECEIPT' | 'PAYMENT' | 'CREDIT_NOTE'; bouncedOn?: string | null }>;
+  /** A customer invoice's latest email to the customer (null: never emailed; older APIs leave it out). */
+  email?: InvoiceEmail | null;
+  /** A supplier invoice: other invoices from the same supplier for the same total within a week of it (older APIs leave it out). */
+  possibleDuplicates?: Array<{ id: string; number: string; supplierReference: string | null; date: string; total: string; status: 'DRAFT' | 'POSTED' | 'PAID' }>;
+  /** Its journal and the people, by name (older APIs leave them out). */
+  journalNumber?: string | null; createdByName?: string | null; lastEditedByName?: string | null; postedByName?: string | null; postedAt?: string | null;
 };
 
+/** An invoice emailed to the customer: to whom, when, by whom, in which language, and how that email stands (PENDING, SENT, FAILED, CANCELLED). */
+export type InvoiceEmail = { to: string; at: string; by: { id: string; name: string }; language: 'en' | 'ar'; status: string | null };
+
 export type Settlement = {
+  /** A customer receipt's latest email to the customer (null: never emailed; payments and older APIs leave it out). */
+  email?: InvoiceEmail | null;
+  /** How many files are attached to it (older APIs leave it out). */
+  fileCount?: number;
   id: string;
   number: string;
   partyId: string;
@@ -70,14 +137,49 @@ export type Settlement = {
   unapplied: string;
   paymentMethod: string;
   reference: string | null;
+  /** Paid by cheque: its number, bank and the date it is drawn for (older APIs leave it out). */
+  cheque?: { number: string; bank: string | null; dueDate: string | null } | null;
+  /** The cash or bank account it went through; null for an old one not traceable to a single account (older APIs leave it out). */
+  cashAccount?: { id: string; code: string; name: string; bankName: string | null } | null;
   exchangeRate: string | null;
   realizedFx: string;
   journalId: string | null;
   createdAt: string;
   allocations: Array<{ invoiceId: string; invoiceNumber: string; amount: string; realizedFx: string }>;
+  /** A customer's cheque that came back unpaid: the day, why, and the cash movement that reversed the receipt. */
+  bounce?: { date: string; reason: string | null; id: string; number: string; journalId: string | null } | null;
 };
 
-export type InvoiceFilter = { status?: string | undefined; partyId?: string | undefined };
+/** files: only invoices with attached files, or only those still without. */
+export type InvoiceFilter = {
+  status?: string | undefined; partyId?: string | undefined; files?: 'with' | 'without' | undefined;
+  /** Booked (posted or paid) invoices dated from/to: what the close checklist counts. */
+  booked?: true | undefined; from?: string | undefined; to?: string | undefined;
+};
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The invoices screen showing a filter, for links from other screens (the close checklist). */
+export function invoicesHref(kind: Kind, filter: Pick<InvoiceFilter, 'files' | 'booked' | 'from' | 'to'>): string {
+  const q = new globalThis.URLSearchParams();
+  if (filter.files) q.set('files', filter.files);
+  if (filter.booked) q.set('booked', 'true');
+  if (filter.from) q.set('from', filter.from);
+  if (filter.to) q.set('to', filter.to);
+  return `/${kind}/invoices${q.size ? `?${q}` : ''}`;
+}
+
+/** The filter an invoices address asks for (what invoicesHref wrote); anything not understood is left out. */
+export function invoiceFilterFromAddress(search: string): InvoiceFilter {
+  const p = new globalThis.URLSearchParams(search);
+  const files = p.get('files'); const from = p.get('from'); const to = p.get('to');
+  return {
+    ...(files === 'with' || files === 'without' ? { files } : {}),
+    ...(p.get('booked') === 'true' ? { booked: true as const } : {}),
+    ...(from && DAY.test(from) ? { from } : {}),
+    ...(to && DAY.test(to) ? { to } : {}),
+  };
+}
 
 type Fetch = typeof fetch;
 
@@ -86,18 +188,19 @@ function headers(token: string, json = false): Record<string, string> {
 }
 
 /** The document needs its exchange rate (422 missingRate). */
-export class MissingRateError extends Error {}
+export class MissingRateError extends ApiError {}
 /** The settlement makes a realized gain or loss and the entity has no accounts for it (422). */
-export class MissingRealizedAccountsError extends Error {}
+export class MissingRealizedAccountsError extends ApiError {}
 
 async function failure(response: Response, fallback: string): Promise<Error> {
   try {
     const body = await response.json();
     const message = body?.issues?.[0]?.message ?? body?.error;
     if (typeof message === 'string') {
-      if (body?.missingRate) return new MissingRateError(message);
-      if (body?.missingRealizedFxAccounts) return new MissingRealizedAccountsError(message);
-      return new Error(message);
+      const known = apiErrorOf(body, message);
+      if (body?.missingRate) return new MissingRateError(message, known.code, known.details);
+      if (body?.missingRealizedFxAccounts) return new MissingRealizedAccountsError(message, known.code, known.details);
+      return apiErrorOf(body, message);
     }
   } catch {
     // Not JSON: use the fallback.
@@ -127,8 +230,87 @@ export async function listParties(token: string, entityId: string, kind: Kind, f
   return body[path] ?? [];
 }
 
+/**
+ * The customers and suppliers a manual journal line on their control account must name (journals.ts
+ * controlKind). A list the user may not read, or that fails, comes back empty: the API still refuses
+ * such a line, and says why.
+ */
+export async function loadControlParties(token: string, entityId: string, access: Access | null, fetcher: Fetch = fetch): Promise<{ customers: Party[]; suppliers: Party[] }> {
+  const read = (kind: Kind, allowed: boolean) => (allowed ? listParties(token, entityId, kind, fetcher).catch(() => []) : Promise.resolve([]));
+  const [customers, suppliers] = await Promise.all([read('ar', can(access, 'readCustomers')), read('ap', can(access, 'readSuppliers'))]);
+  return { customers, suppliers };
+}
+
+/** What is missing from a new cash account, or null. The API checks the rest (asset account, its currency, code once). */
+export function cashAccountProblem(form: CashAccountForm): 'code' | 'name' | 'currency' | 'ledger' | null {
+  if (!form.code.trim()) return 'code';
+  if (!form.name.trim()) return 'name';
+  if (!form.currency) return 'currency';
+  if (!form.glAccountId) return 'ledger';
+  return null;
+}
+
+export function createCashAccount(token: string, entityId: string, form: CashAccountForm, fetcher: Fetch = fetch): Promise<{ id: string; code: string }> {
+  return postJson(`${base(entityId)}/cash-accounts`, token, {
+    code: form.code.trim(), name: form.name.trim(), accountType: form.accountType, currency: form.currency, glAccountId: form.glAccountId,
+    ...(form.bankName.trim() ? { bankName: form.bankName.trim() } : {}), ...(form.iban.trim() ? { iban: form.iban.trim() } : {}),
+  }, 'Unable to add the cash account', fetcher);
+}
+
+/** Rename a cash account, change its bank details, or retire it or bring it back. */
+export async function updateCashAccount(
+  token: string, entityId: string, id: string, change: { name?: string; bankName?: string | null; iban?: string | null; isActive?: boolean }, fetcher: Fetch = fetch,
+): Promise<unknown> {
+  const response = await fetcher(`${base(entityId)}/cash-accounts/${encodeURIComponent(id)}`, { method: 'PATCH', headers: headers(token, true), body: JSON.stringify(change) });
+  if (!response.ok) throw await failure(response, 'Unable to change the cash account');
+  return response.json();
+}
+
 export async function listCashAccounts(token: string, entityId: string, fetcher: Fetch = fetch): Promise<CashAccount[]> {
   return (await getJson<{ cashAccounts: CashAccount[] }>(`${base(entityId)}/cash-accounts`, token, 'Unable to load the cash accounts', fetcher)).cashAccounts;
+}
+
+/** A receipt taken into, a payment made from, or a transfer to or from one cash or bank account. */
+export type CashMovement = {
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in' | 'claim_out' | 'advance_out' | 'advance_in'; id: string; number: string; date: string;
+  /** The customer or supplier (also for a refund); for a transfer, the other account; for a bank entry, the income or expense account ("CODE name"). */
+  partyName: string;
+  amount: string; reference: string | null; paymentMethod: string; journalId: string | null;
+};
+
+/** What went through one cash or bank account between two dates (either may be open), in its currency. */
+export type CashAccountActivity = {
+  cashAccount: { id: string; code: string; name: string; currency: string; bankName: string | null };
+  from: string | null; to: string | null;
+  broughtForward: string; totalIn: string; totalOut: string; closing: string;
+  count: number; entries: CashMovement[]; more: boolean;
+};
+
+/** Money into the account: receipts, transfers in, bank interest, refunds from suppliers. */
+export const movementIn = (kind: CashMovement['kind']) => kind === 'receipt' || kind.endsWith('_in');
+
+/** Who a movement was with, as a line of the account's activity or its bank reconciliation. */
+export function movementParty(e: { kind: CashMovement['kind']; partyName: string }, t: (key: MessageKey, vars?: Record<string, string | number>) => string): string {
+  if (e.kind === 'transfer_in') return t('cashact.transferFrom', { account: e.partyName });
+  if (e.kind === 'transfer_out') return t('cashact.transferTo', { account: e.partyName });
+  if (e.kind === 'refund_in') return t('cashact.refundFrom', { party: e.partyName });
+  if (e.kind === 'refund_out') return t('cashact.refundTo', { party: e.partyName });
+  if (e.kind === 'bounce') return t('cashact.bouncedFrom', { party: e.partyName });
+  if (e.kind === 'void_in') return t('cashact.voidedTo', { party: e.partyName });
+  if (e.kind === 'claim_out') return t('cashact.claimTo', { party: e.partyName });
+  if (e.kind === 'advance_out') return t('cashact.advanceTo', { party: e.partyName });
+  if (e.kind === 'advance_in') return t('cashact.advanceFrom', { party: e.partyName });
+  return e.partyName;
+}
+
+export async function cashAccountActivity(
+  token: string, entityId: string, id: string, range: { from?: string | undefined; to?: string | undefined } = {}, fetcher: Fetch = fetch,
+): Promise<CashAccountActivity> {
+  const query = new globalThis.URLSearchParams();
+  if (range.from) query.set('from', range.from);
+  if (range.to) query.set('to', range.to);
+  const suffix = query.toString() ? `?${query}` : '';
+  return getJson<CashAccountActivity>(`${base(entityId)}/cash-accounts/${encodeURIComponent(id)}/activity${suffix}`, token, 'Unable to load the account activity', fetcher);
 }
 
 export async function listInvoices(
@@ -137,6 +319,10 @@ export async function listInvoices(
   const query = new globalThis.URLSearchParams({ limit: '50' });
   if (filter.status) query.set('status', filter.status);
   if (filter.partyId) query.set('partyId', filter.partyId);
+  if (filter.files) query.set('files', filter.files);
+  if (filter.booked) query.set('booked', 'true');
+  if (filter.from) query.set('from', filter.from);
+  if (filter.to) query.set('to', filter.to);
   if (cursor) query.set('cursor', cursor);
   return getJson(`${base(entityId)}/${kind}-invoices?${query}`, token, 'Unable to load the invoices', fetcher);
 }
@@ -154,10 +340,35 @@ export async function getInvoice(token: string, entityId: string, kind: Kind, id
   return getJson(`${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}`, token, 'Unable to load the invoice', fetcher);
 }
 
+/** Emails a posted customer invoice to the customer's address, in English or Arabic. */
+export async function emailInvoice(token: string, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<InvoiceEmail> {
+  return postJson(`${base(entityId)}/ar-invoices/${encodeURIComponent(id)}/email`, token, { language }, 'Unable to email the invoice', fetcher);
+}
+
+/** A customer invoice as the PDF the API prints, in English or Arabic: the same file its email carries. */
+export async function downloadInvoicePdf(token: string, entityId: string, id: string, language: 'en' | 'ar', fetcher: Fetch = fetch): Promise<globalThis.Blob> {
+  const response = await fetcher(`${base(entityId)}/ar-invoices/${encodeURIComponent(id)}/pdf?language=${language}`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to make the invoice PDF');
+  return response.blob();
+}
+
+/**
+ * Whether a customer invoice can be emailed now: 'draft' (not posted), 'noAddress' (the customer
+ * has no email), 'pending' (an email is waiting to go), or 'ready' (also after an earlier one went).
+ */
+export function invoiceEmailState(invoice: Pick<InvoiceDetail, 'status' | 'email'>, customerEmail: string | null | undefined): 'draft' | 'noAddress' | 'pending' | 'ready' {
+  if (invoice.status === 'DRAFT') return 'draft';
+  if (invoice.email?.status === 'PENDING') return 'pending';
+  return customerEmail?.trim() ? 'ready' : 'noAddress';
+}
+
 export async function listSettlements(
   token: string, entityId: string, kind: Kind, cursor: string | null = null, fetcher: Fetch = fetch,
+  /** files: only those with attached files, or only those still without. */
+  filter: { files?: 'with' | 'without' | undefined } = {},
 ): Promise<{ settlements: Settlement[]; nextCursor: string | null }> {
   const query = new globalThis.URLSearchParams({ limit: '50' });
+  if (filter.files) query.set('files', filter.files);
   if (cursor) query.set('cursor', cursor);
   const body = await getJson<Record<string, unknown>>(
     `${base(entityId)}/${KIND_TEXT[kind].settlementPath}?${query}`, token, `Unable to load the ${KIND_TEXT[kind].settlement}s`, fetcher,
@@ -167,7 +378,36 @@ export async function listSettlements(
 
 // ---------- Writing ----------
 
-export type StatedRate = { exchangeRate?: number; exchangeRateId?: string };
+/** Rates and amounts go to the API as decimal strings, exact (gap G-14). */
+export type StatedRate = { exchangeRate?: string; exchangeRateId?: string };
+
+/** A goods receipt a supplier invoice line can still be matched to. */
+export type UnmatchedReceipt = {
+  id: string; movement_number: string; movement_date: string; item_code: string; item_name: string;
+  quantity: string; unit_cost: string; value: string;
+  /** The purchase order it was received against, and that order's supplier (null: received without an order). */
+  order_number?: string | null; order_supplier_id?: string | null;
+};
+
+/**
+ * The receipts a line of this supplier's invoice can name: those received on
+ * the supplier's own orders, and those received without an order. The API
+ * refuses a receipt made against another supplier's order.
+ */
+export function receiptsForSupplier(receipts: UnmatchedReceipt[], supplierId: string): UnmatchedReceipt[] {
+  return receipts.filter((r) => !r.order_supplier_id || !supplierId || r.order_supplier_id === supplierId);
+}
+
+/**
+ * Receipts not yet on any invoice line (plus those on the draft being edited), and the
+ * goods-received-not-invoiced account a matched line is coded to (null: none set).
+ */
+export async function listUnmatchedReceipts(
+  token: string, entityId: string, invoiceId: string | null = null, fetcher: Fetch = fetch,
+): Promise<{ receipts: UnmatchedReceipt[]; grniAccountId: string | null }> {
+  const query = invoiceId ? `?invoiceId=${encodeURIComponent(invoiceId)}` : '';
+  return getJson(`${base(entityId)}/goods-receipts/unmatched${query}`, token, 'Unable to load the goods receipts', fetcher);
+}
 
 export async function createInvoice(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch) {
   return postJson<{ id: string; invoice_number: string; status: string; exchangeRate: string | null }>(
@@ -191,14 +431,25 @@ export async function deleteInvoice(token: string, entityId: string, kind: Kind,
 }
 
 /** Posts (approves) an invoice; `rate` when the invoice has none yet. */
-export async function postInvoice(token: string, entityId: string, kind: Kind, id: string, rate: StatedRate = {}, fetcher: Fetch = fetch) {
+/** Posts a draft invoice; `overrideCreditLimit` posts a customer invoice over the customer's credit limit (ar.credit.override). */
+export async function postInvoice(
+  token: string, entityId: string, kind: Kind, id: string, rate: StatedRate = {}, fetcher: Fetch = fetch, options: { overrideCreditLimit?: boolean } = {},
+) {
   return postJson<{ id: string; status: string; journalId: string; exchangeRate: string }>(
-    `${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}/post`, token, rate, 'Unable to post the invoice', fetcher,
+    `${base(entityId)}/${kind}-invoices/${encodeURIComponent(id)}/post`, token,
+    { ...rate, ...(options.overrideCreditLimit ? { overrideCreditLimit: true } : {}) }, 'Unable to post the invoice', fetcher,
   );
 }
 
+/** What a customer owes on posted documents against their credit limit, in the company's currency (limit null: none). */
+export type CreditPosition = { currency: string; limit: string | null; owed: string; available: string | null };
+
+export async function getCustomerCredit(token: string, entityId: string, customerId: string, fetcher: Fetch = fetch): Promise<CreditPosition> {
+  return getJson(`${base(entityId)}/customers/${encodeURIComponent(customerId)}/credit`, token, 'Unable to load the customer’s credit', fetcher);
+}
+
 export async function createSettlement(token: string, entityId: string, kind: Kind, body: unknown, fetcher: Fetch = fetch) {
-  return postJson<{ id: string; status: string; journalId: string; exchangeRate: string; realizedFx: string }>(
+  return postJson<{ id: string; number: string; status: string; journalId: string; exchangeRate: string; realizedFx: string }>(
     `${base(entityId)}/${KIND_TEXT[kind].settlementPath}`, token, body, `Unable to record the ${KIND_TEXT[kind].settlement}`, fetcher,
   );
 }
@@ -216,18 +467,30 @@ export function statedRate(field: RateField, currency: string, baseCurrency: str
   const rate = parseRate(field.rate);
   if (rate === null) return {};
   const asOffered = field.rateId !== null && field.recordedRate !== null && parseRate(field.recordedRate) === rate;
-  return { exchangeRate: Number(rateString(rate)), ...(asOffered ? { exchangeRateId: field.rateId! } : {}) };
+  return { exchangeRate: rateString(rate), ...(asOffered ? { exchangeRateId: field.rateId! } : {}) };
 }
 
-export function rateProblem(field: RateField, currency: string, baseCurrency: string, required: boolean): string | null {
+export function rateProblem(field: RateField, currency: string, baseCurrency: string, required: boolean, locale: Locale = 'en'): string | null {
   if (!currency || currency === baseCurrency) return null;
-  if (!field.rate.trim()) return required ? `Give the exchange rate: how much 1 ${currency} is in ${baseCurrency}.` : null;
-  return parseRate(field.rate) === null ? 'The exchange rate is a positive number with at most 8 decimals.' : null;
+  if (!field.rate.trim()) return required ? translate(locale, 'arap.rateNeeded', { currency, base: baseCurrency }) : null;
+  return parseRate(field.rate) === null ? translate(locale, 'arap.rateFormat') : null;
 }
 
 // ---------- Invoice form ----------
 
-export type InvoiceLineForm = { description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string };
+/**
+ * goodsReceiptId: '' for a line not matched to a goods receipt (supplier invoices only).
+ * salesOrderLineId: the sales order line a customer invoice line bills, if any.
+ */
+export type InvoiceLineForm = {
+  description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReceiptId: string; salesOrderLineId?: string;
+  /** Customer invoices only: an amount off quantity x price, before tax ('' or left out for none). */
+  discount?: string;
+  /** The project the line is income or cost of ('' or left out for none). */
+  projectId?: string;
+  /** The item the line sells or buys ('' or left out for none). A line matched to a goods receipt or order line takes that one's. */
+  itemId?: string;
+};
 export type InvoiceForm = {
   partyId: string;
   invoiceNumber: string;
@@ -240,7 +503,54 @@ export type InvoiceForm = {
   lines: InvoiceLineForm[];
 };
 
-export const emptyInvoiceLine = (): InvoiceLineForm => ({ description: '', quantity: '1', unitPrice: '', taxAmount: '', accountId: '' });
+export const emptyInvoiceLine = (): InvoiceLineForm => ({ description: '', quantity: '1', unitPrice: '', taxAmount: '', accountId: '', goodsReceiptId: '' });
+
+/**
+ * The line matched to a receipt: coded to GRNI and invoicing the whole quantity received.
+ * The price stays as typed (the supplier's), or starts at the receipt's unit cost; any
+ * difference posts to the price variance account. No receipt ('') unmatches the line.
+ */
+export function matchLineToReceipt(line: InvoiceLineForm, receipt: UnmatchedReceipt | null, grniAccountId: string): InvoiceLineForm {
+  if (!receipt) return { ...line, goodsReceiptId: '', accountId: line.goodsReceiptId ? '' : line.accountId };
+  const { itemId: _taken, ...rest } = line; // the receipt's item is the line's
+  return {
+    ...rest,
+    goodsReceiptId: receipt.id,
+    accountId: grniAccountId,
+    quantity: plainDecimal(receipt.quantity),
+    unitPrice: line.unitPrice.trim() ? line.unitPrice : plainDecimal(receipt.unit_cost),
+    description: line.description.trim() ? line.description : `${receipt.movement_number} ${receipt.item_name}`,
+  };
+}
+
+/** What an invoice line needs of an item to fill itself in. */
+export type LineItem = { id: string; name: string; sales_account_id?: string | null };
+
+/**
+ * A line once its item is chosen ('' for none). The description takes the item's name when it was
+ * empty or still the previous item's name. On a customer invoice the account takes the item's sales
+ * account and the price the customer's list price (`prices`, by item) the same way: only when empty
+ * or still what the previous item filled in, never over something typed. On a supplier invoice the
+ * price likewise from `prices` (the last price paid to the supplier); the account is left alone.
+ */
+export function lineWithItem(line: InvoiceLineForm, itemId: string, items: LineItem[], kind: Kind, prices: Record<string, string> = {}): InvoiceLineForm {
+  const before = items.find((i) => i.id === line.itemId);
+  const item = items.find((i) => i.id === itemId);
+  const filled = (value: string, previous: string | null | undefined) => !value.trim() || (!!previous && value === previous);
+  const next: InvoiceLineForm = { ...line, itemId };
+  if (filled(line.description, before?.name)) next.description = item?.name ?? '';
+  if (kind === 'ar') {
+    if (filled(line.accountId, before?.sales_account_id) && item?.sales_account_id) next.accountId = item.sales_account_id;
+    else if (!item && before?.sales_account_id && line.accountId === before.sales_account_id) next.accountId = '';
+  }
+  if (!line.goodsReceiptId) next.unitPrice = priceForItem({ itemId: line.itemId ?? '', unitPrice: line.unitPrice }, itemId, prices);
+  return next;
+}
+
+/** Lines with an item and no price yet take the list's price (when the prices arrive after the lines). */
+export function fillInvoicePrices(lines: InvoiceLineForm[], prices: Record<string, string>): InvoiceLineForm[] {
+  return lines.map((l) => (l.itemId && !l.unitPrice.trim() && prices[l.itemId] !== undefined ? { ...l, unitPrice: prices[l.itemId]! } : l));
+}
 
 export function newInvoiceForm(today: string, currency: string): InvoiceForm {
   return {
@@ -262,15 +572,17 @@ function times(quantity: bigint, price: bigint): bigint {
   return (quantity * price + FACTOR / BigInt(2)) / FACTOR;
 }
 
-export type InvoiceTotals = { lines: Array<{ net: bigint; tax: bigint } | null>; subtotal: bigint; tax: bigint; total: bigint; valid: boolean };
+export type InvoiceTotals = { lines: Array<{ gross: bigint; discount: bigint; net: bigint; tax: bigint } | null>; subtotal: bigint; tax: bigint; total: bigint; valid: boolean };
 
 export function invoiceTotals(form: InvoiceForm): InvoiceTotals {
   const lines = form.lines.map((l) => {
     const quantity = parseAmount(l.quantity);
     const price = parseAmount(l.unitPrice);
     const tax = parseAmount(l.taxAmount);
-    if (quantity === null || price === null || tax === null) return null;
-    return { net: times(quantity, price), tax };
+    const discount = (l.discount ?? '').trim() ? parseAmount(l.discount!) : BigInt(0);
+    if (quantity === null || price === null || tax === null || discount === null) return null;
+    const gross = times(quantity, price);
+    return { gross, discount, net: gross - discount, tax };
   });
   const valid = lines.every((l) => l !== null);
   const subtotal = lines.reduce((sum, l) => sum + (l?.net ?? BigInt(0)), BigInt(0));
@@ -285,27 +597,35 @@ export function functionalTotal(total: bigint, form: { currency: string; rate: R
   return rate === null ? null : convert(total, rate);
 }
 
-export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string): string | null {
+/** `numbered`: the company numbers these invoices from a series, so the number may be left empty. */
+export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string, locale: Locale = 'en', numbered = false): string | null {
+  const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
   const party = parties.find((p) => p.id === form.partyId);
-  if (!party) return `Choose the ${KIND_TEXT[kind].party}.`;
-  if (!party.account_id) return `${party.name} has no ${KIND_TEXT[kind].account} account: set one on the ${KIND_TEXT[kind].party} first.`;
-  if (!form.invoiceNumber.trim()) return 'Give the invoice number.';
-  if (!form.invoiceDate) return 'Give the invoice date.';
-  if (!form.dueDate || form.dueDate < form.invoiceDate) return 'The due date is on or after the invoice date.';
-  if (!form.currency) return 'Choose the currency.';
-  if (form.lines.length === 0) return 'Add a line.';
+  if (!party) return T(`arap.${kind}.chooseParty`);
+  if (!party.account_id) return T(`arap.${kind}.noAccount`, { name: party.name });
+  if (!form.invoiceNumber.trim() && !numbered) return T('arap.invoiceNumber');
+  if (!form.invoiceDate) return T('arap.invoiceDate');
+  if (!form.dueDate || form.dueDate < form.invoiceDate) return T('arap.dueDate');
+  if (!form.currency) return T('arap.currency');
+  if (form.lines.length === 0) return T('arap.addLine');
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
-    if (!line.accountId) return `Line ${n}: choose the ${kind === 'ar' ? 'revenue' : 'expense'} account.`;
+    if (!line.accountId) return T(`arap.${kind}.lineAccount`, { n });
     const quantity = parseAmount(line.quantity);
-    if (quantity === null || quantity <= BigInt(0)) return `Line ${n}: the quantity is a positive number with at most 4 decimals.`;
-    if (parseAmount(line.unitPrice) === null) return `Line ${n}: the price is a number with at most 4 decimals.`;
-    if (parseAmount(line.taxAmount) === null) return `Line ${n}: the tax is a number with at most 4 decimals.`;
+    if (quantity === null || quantity <= BigInt(0)) return T('arap.lineQuantity', { n });
+    if (parseAmount(line.unitPrice) === null) return T('arap.linePrice', { n });
+    if (parseAmount(line.taxAmount) === null) return T('arap.lineTax', { n });
+    if ((line.discount ?? '').trim()) {
+      const discount = parseAmount(line.discount!);
+      const price = parseAmount(line.unitPrice)!;
+      if (kind !== 'ar' || discount === null || discount < BigInt(0) || discount > times(quantity, price)) return T('arap.lineDiscount', { n });
+    }
+    if (line.goodsReceiptId && form.lines.findIndex((l) => l.goodsReceiptId === line.goodsReceiptId) !== index) return T('arap.receiptTwice', { n });
   }
   const totals = invoiceTotals(form);
-  if (totals.total <= BigInt(0)) return 'The invoice total must be above zero.';
-  if (totals.tax > BigInt(0) && !form.taxAccountId) return 'Choose the tax account for the tax amounts.';
-  return rateProblem(form.rate, form.currency, baseCurrency, false);
+  if (totals.total <= BigInt(0)) return T('arap.totalPositive');
+  if (totals.tax > BigInt(0) && !form.taxAccountId) return T('arap.taxAccount');
+  return rateProblem(form.rate, form.currency, baseCurrency, false, locale);
 }
 
 /** A stored decimal as typed text: '2.500000' -> '2.5', '100.0000' -> '100'. */
@@ -330,8 +650,13 @@ export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
       description: l.description ?? '',
       quantity: plainDecimal(l.quantity),
       unitPrice: plainDecimal(l.unitPrice),
+      ...(l.discountAmount && Number(l.discountAmount) !== 0 ? { discount: plainDecimal(l.discountAmount) } : {}),
       taxAmount: Number(l.taxAmount) === 0 ? '' : plainDecimal(l.taxAmount),
       accountId: l.accountId,
+      goodsReceiptId: l.goodsReceiptId ?? '',
+      ...(l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
+      ...(l.projectId ? { projectId: l.projectId } : {}),
+      ...(l.itemId && !l.goodsReceiptId && !l.salesOrderLineId ? { itemId: l.itemId } : {}),
     })),
   };
 }
@@ -356,18 +681,24 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
     ...(idempotencyKey !== null ? { idempotencyKey } : {}),
     lines: form.lines.map((l) => ({
       ...(l.description.trim() ? { description: l.description.trim() } : {}),
-      quantity: Number(amountString(parseAmount(l.quantity)!)),
-      unitPrice: Number(amountString(parseAmount(l.unitPrice)!)),
-      taxAmount: Number(amountString(parseAmount(l.taxAmount)!)),
+      quantity: amountString(parseAmount(l.quantity)!),
+      unitPrice: amountString(parseAmount(l.unitPrice)!),
+      ...(kind === 'ar' && (l.discount ?? '').trim() && parseAmount(l.discount!)! > BigInt(0) ? { discountAmount: amountString(parseAmount(l.discount!)!) } : {}),
+      taxAmount: amountString(parseAmount(l.taxAmount)!),
       accountId: l.accountId,
+      ...(kind === 'ap' && l.goodsReceiptId ? { goodsReceiptId: l.goodsReceiptId } : {}),
+      ...(kind === 'ar' && l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
+      ...(l.projectId ? { projectId: l.projectId } : {}),
+      ...(l.itemId && !(kind === 'ap' && l.goodsReceiptId) && !(kind === 'ar' && l.salesOrderLineId) ? { itemId: l.itemId } : {}),
     })),
     ...statedRate(form.rate, form.currency, baseCurrency),
   };
 }
 
-/** Whether this user may post the invoice: a draft they neither entered nor last edited (segregation of duties). */
+/** Whether this user may post the invoice: a draft they neither entered nor edited (segregation of duties). */
 export function canPostInvoice(invoice: Invoice, userId: string | null): boolean {
-  return invoice.status === 'DRAFT' && (userId === null || (invoice.createdBy !== userId && invoice.lastEditedBy !== userId));
+  return invoice.status === 'DRAFT' && (userId === null || (invoice.createdBy !== userId && invoice.lastEditedBy !== userId
+    && !invoice.editedByIds?.includes(userId)));
 }
 
 // ---------- Receipt / payment form ----------
@@ -381,18 +712,99 @@ export type SettlementForm = {
   rate: RateField;
   paymentMethod: string;
   reference: string;
+  /** By cheque: its number (needed), bank and the date it is drawn for ('' for none). */
+  chequeNumber?: string; chequeBank?: string; chequeDueDate?: string;
   /** Allocated amount per open invoice id (blank: none). */
   allocations: Record<string, string>;
 };
 
 export const PAYMENT_METHODS = ['BANK_TRANSFER', 'CHEQUE', 'CASH', 'CARD'] as const;
 export const PAYMENT_METHOD_TEXT: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', CASH: 'Cash', CARD: 'Card' };
+/** A payment method in words, in the language. */
+export const paymentMethodLabel = (method: string, locale: Locale = 'en') =>
+  (Object.hasOwn(PAYMENT_METHOD_TEXT, method) ? translate(locale, `arap.method.${method}` as MessageKey) : method);
 
 export function newSettlementForm(today: string): SettlementForm {
   return { partyId: '', number: '', date: today, cashAccountId: '', amount: '', rate: noRate(), paymentMethod: 'BANK_TRANSFER', reference: '', allocations: {} };
 }
 
+/**
+ * Where a bank statement line that the books do not hold yet is recorded: money
+ * in as a customer receipt, money out as a supplier payment, the form filled in
+ * from the line (the party is left to choose).
+ */
+export function settlementHref(cashAccountId: string, line: { id?: string; lineNumber: number; date: string; reference: string | null; amount: string; description?: string | null }, statementId?: string): string {
+  const negative = line.amount.trim().startsWith('-');
+  const amount = line.amount.trim().replace(/^[-+]/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  const query = new globalThis.URLSearchParams({ new: '1', cashAccountId, amount, date: line.date, line: String(line.lineNumber) });
+  if (line.reference) query.set('reference', line.reference.slice(0, 255));
+  if (statementId) query.set('statement', statementId);
+  if (line.description) query.set('text', line.description.slice(0, 200));
+  if (line.id) query.set('lineId', line.id);
+  return `${negative ? '/ap/payments' : '/ar/receipts'}?${query}`;
+}
+
+/** The receipt or payment form an address asks to begin (see settlementHref), or null. */
+export function settlementFromAddress(search: string, today: string): { form: SettlementForm; line: number | null; back: string | null; text: string; lineId: string | null } | null {
+  const query = new globalThis.URLSearchParams(search);
+  if (query.get('new') !== '1') return null;
+  const form = newSettlementForm(today);
+  const cash = query.get('cashAccountId') ?? '';
+  if (/^[0-9a-f-]{36}$/i.test(cash)) form.cashAccountId = cash;
+  const amount = query.get('amount') ?? '';
+  if (/^\d+(\.\d+)?$/.test(amount)) form.amount = amount;
+  const date = query.get('date') ?? '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) form.date = date;
+  form.reference = (query.get('reference') ?? '').slice(0, 255);
+  const line = Number(query.get('line'));
+  // The bank statement the line is on, to go back to once it is recorded.
+  const statement = query.get('statement') ?? '';
+  const back = form.cashAccountId && /^[0-9a-f-]{36}$/i.test(statement)
+    ? `/cash/bank?account=${encodeURIComponent(form.cashAccountId)}&statement=${encodeURIComponent(statement)}` : null;
+  return { form, line: Number.isInteger(line) && line > 0 ? line : null, back, text: (query.get('text') ?? '').slice(0, 200),
+    lineId: /^[0-9a-f-]{36}$/i.test(query.get('lineId') ?? '') ? query.get('lineId') : null };
+}
+
+/**
+ * The one active customer or supplier whose name a bank line's description
+ * holds as whole words ("Ali Zaiter transfer" -> Ali Zaiter), or null when none
+ * or more than one does. Names under four letters are not guessed from.
+ */
+export function partyNamedIn(parties: readonly Party[], text: string): Party | null {
+  const words = (v: string) => v.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
+  const haystack = ` ${words(text)} `;
+  if (haystack.trim() === '') return null;
+  const found = parties.filter((p) => {
+    if (!p.is_active) return false;
+    const name = words(p.name);
+    return name.replace(/ /g, '').length >= 4 && haystack.includes(` ${name} `);
+  });
+  return found.length === 1 ? found[0]! : null;
+}
+
 /** Spreads the amount over the open invoices, oldest due first. */
+/**
+ * The open invoices a bank line points to, and the amount set against each:
+ * those whose number (or, for a supplier's, their own reference) the line's
+ * words hold, oldest due first; failing that, the only open invoice of exactly
+ * the amount. Null when neither, or when the amount is not a number.
+ */
+export function invoicesNamedIn(open: readonly Invoice[], text: string, amountText: string):
+  { allocations: Record<string, string>; invoices: Invoice[]; why: 'named' | 'amount' } | null {
+  const amount = parseAmount(amountText);
+  if (amount === null || amount <= BigInt(0)) return null;
+  const token = (v: string) => v.toLocaleUpperCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  // Whole words, and their parts either side of a slash ("INV-1/INV-2"), so "SUP/88" still reads as one.
+  const words = new Set(text.split(/[\s,;|]+/).flatMap((w) => [w, ...w.split('/')]).map(token).filter((w) => w.length >= 3));
+  const named = open.filter((i) => words.has(token(i.invoiceNumber)) || (i.supplierReference && words.has(token(i.supplierReference))));
+  if (named.length > 0) {
+    const allocations = autoAllocate(amountString(amount), [...named]);
+    return { allocations, invoices: named.filter((i) => allocations[i.id]), why: 'named' };
+  }
+  const exact = open.filter((i) => parseAmount(i.open) === amount);
+  return exact.length === 1 ? { allocations: { [exact[0]!.id]: amountString(amount) }, invoices: [exact[0]!], why: 'amount' } : null;
+}
+
 export function autoAllocate(amountText: string, open: Invoice[]): Record<string, string> {
   let left = parseAmount(amountText) ?? BigInt(0);
   const allocations: Record<string, string> = {};
@@ -437,25 +849,27 @@ export function settlementPreview(kind: Kind, form: SettlementForm, open: Invoic
 }
 
 export function settlementFormProblem(
-  kind: Kind, form: SettlementForm, open: Invoice[], cashAccount: CashAccount | undefined, baseCurrency: string,
+  kind: Kind, form: SettlementForm, open: Invoice[], cashAccount: CashAccount | undefined, baseCurrency: string, locale: Locale = 'en',
+  /** The company numbers these when the number is left empty. */ numbered = false,
 ): string | null {
-  const t = KIND_TEXT[kind];
-  if (!form.partyId) return `Choose the ${t.party}.`;
-  if (!form.number.trim()) return `Give the ${t.settlement} number.`;
-  if (!form.date) return 'Give the date.';
-  if (!cashAccount) return 'Choose the cash or bank account.';
+  const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
+  if (!form.partyId) return T(`arap.${kind}.chooseParty`);
+  if (!form.number.trim() && !numbered) return T(`arap.${kind}.settlementNumber`);
+  if (!form.date) return T('arap.date');
+  if (!cashAccount) return T('arap.cashAccount');
   const amount = parseAmount(form.amount);
-  if (amount === null || amount <= BigInt(0)) return 'The amount is a positive number with at most 4 decimals.';
+  if (amount === null || amount <= BigInt(0)) return T('arap.amount');
   for (const invoice of open) {
     const text = form.allocations[invoice.id] ?? '';
     const allocated = parseAmount(text);
-    if (allocated === null) return `Invoice ${invoice.invoiceNumber}: the amount is a number with at most 4 decimals.`;
-    if (allocated > (parseAmount(invoice.open) ?? BigInt(0))) return `Invoice ${invoice.invoiceNumber}: more than it still owes (${invoice.open}).`;
+    if (allocated === null) return T('arap.allocationFormat', { number: invoice.invoiceNumber });
+    if (allocated > (parseAmount(invoice.open) ?? BigInt(0))) return T('arap.allocationOver', { number: invoice.invoiceNumber, open: invoice.open });
   }
   const preview = settlementPreview(kind, form, open, cashAccount.currency, baseCurrency);
-  if (preview.allocated > amount) return `The allocations add up to more than the ${t.settlement}.`;
-  if (!form.paymentMethod.trim()) return 'Choose how it was paid.';
-  return rateProblem(form.rate, cashAccount.currency, baseCurrency, true);
+  if (preview.allocated > amount) return T(`arap.${kind}.overAllocated`);
+  if (!form.paymentMethod.trim()) return T('arap.method');
+  if (form.paymentMethod === 'CHEQUE' && !(form.chequeNumber ?? '').trim()) return T('arap.chequeNumber');
+  return rateProblem(form.rate, cashAccount.currency, baseCurrency, true, locale);
 }
 
 /** The body of POST /ar-receipts or /ap-payments. */
@@ -463,15 +877,22 @@ export function settlementRequest(kind: Kind, form: SettlementForm, cashAccount:
   const allocations = Object.entries(form.allocations)
     .map(([invoiceId, text]) => ({ invoiceId, amount: parseAmount(text) ?? BigInt(0) }))
     .filter((a) => a.amount > BigInt(0))
-    .map((a) => ({ invoiceId: a.invoiceId, amount: Number(amountString(a.amount)) }));
+    .map((a) => ({ invoiceId: a.invoiceId, amount: amountString(a.amount) }));
   return {
     ...(kind === 'ar'
       ? { customerId: form.partyId, receiptNumber: form.number.trim(), receiptDate: form.date }
       : { supplierId: form.partyId, paymentNumber: form.number.trim(), paymentDate: form.date }),
     currency: cashAccount.currency,
-    amount: Number(amountString(parseAmount(form.amount)!)),
+    amount: amountString(parseAmount(form.amount)!),
     paymentMethod: form.paymentMethod,
     ...(form.reference.trim() ? { reference: form.reference.trim() } : {}),
+    ...(form.paymentMethod === 'CHEQUE' && (form.chequeNumber ?? '').trim() ? {
+      cheque: {
+        number: form.chequeNumber!.trim(),
+        ...((form.chequeBank ?? '').trim() ? { bank: form.chequeBank!.trim() } : {}),
+        ...(form.chequeDueDate ? { dueDate: form.chequeDueDate } : {}),
+      },
+    } : {}),
     cashAccountId: cashAccount.id,
     allocations,
     idempotencyKey,
@@ -480,3 +901,6 @@ export function settlementRequest(kind: Kind, form: SettlementForm, cashAccount:
 }
 
 export const STATUS_TEXT: Record<string, string> = { DRAFT: 'Draft', POSTED: 'Posted', PAID: 'Paid' };
+/** An invoice status in words, in the language. */
+export const invoiceStatusLabel = (status: string, locale: Locale = 'en') =>
+  (Object.hasOwn(STATUS_TEXT, status) ? translate(locale, `arap.status.${status}` as MessageKey) : status);

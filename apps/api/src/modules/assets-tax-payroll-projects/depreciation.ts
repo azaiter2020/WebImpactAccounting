@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import { placementsOn } from './asset-placement.js';
 
 /** Who scheduled work is recorded as (created_by / posted_by): no user. */
 export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
@@ -20,6 +21,48 @@ export interface DepreciableAsset {
   totalUnits?: MoneyInput | null | undefined;
   /** Units of production only: usage recorded through the end of the run's period. */
   unitsToDate?: MoneyInput | null | undefined;
+  /** What impairments have written off (asset-impairment.ts); depreciation restarts from the last one. */
+  impairment?: MoneyInput | null | undefined;
+  /** At the last impairment: accumulated depreciation, months in service, and units used. */
+  rebaseAccumulated?: MoneyInput | null | undefined;
+  rebaseMonths?: number | null | undefined;
+  rebaseUnits?: MoneyInput | null | undefined;
+}
+
+/** The first day of the month `months` after the date's month. */
+function monthsLater(date: string, months: number): string {
+  const index = Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1 + months;
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}-01`;
+}
+
+/**
+ * After an impairment the asset depreciates as if it were new at that point
+ * (IAS 36.63): its book value then, less its residual, over what was left of
+ * its life (or of its units). The asset as the charge functions see it:
+ * cost is the book value at the impairment plus what depreciation had charged
+ * then; depreciation before the impairment is left out of "charged so far".
+ * A reversed impairment leaves the restart point in place. Never impaired
+ * (nothing rebased), the asset is returned as it is.
+ */
+export function rebasedAsset(asset: DepreciableAsset): DepreciableAsset | null {
+  const impairment = Money.orZero(asset.impairment);
+  const before = Money.orZero(asset.rebaseAccumulated);
+  const months = asset.rebaseMonths ?? 0;
+  const units = Money.orZero(asset.rebaseUnits);
+  if (!Money.isPositive(impairment) && months === 0 && Money.isZero(before) && Money.isZero(units)) return asset;
+  const life = asset.usefulLifeMonths - months;
+  if (asset.method !== 'UNITS_OF_PRODUCTION' && life <= 0) return null;
+  if (asset.method === 'UNITS_OF_PRODUCTION' && asset.totalUnits != null && !Money.isPositive(Money.sub(asset.totalUnits, units))) return null;
+  return {
+    ...asset,
+    cost: Money.sub(Money.sub(asset.cost, impairment), before),
+    accumulated: Money.sub(asset.accumulated, before),
+    inServiceDate: monthsLater(asset.inServiceDate, months),
+    usefulLifeMonths: Math.max(life, 1),
+    totalUnits: asset.totalUnits == null ? asset.totalUnits : Money.sub(asset.totalUnits, units),
+    unitsToDate: Money.sub(Money.orZero(asset.unitsToDate), units),
+    impairment: null, rebaseAccumulated: null, rebaseMonths: null, rebaseUnits: null,
+  };
 }
 
 /** Calendar months from the in-service month through the run month, both counted. */
@@ -100,7 +143,10 @@ export function unitsOfProductionCharge(asset: DepreciableAsset, minorUnits: num
 }
 
 /** The charge for a run under the asset's method, or why the asset can't be depreciated. */
-export function depreciationCharge(asset: DepreciableAsset, runDate: string, minorUnits: number): { amount: Money } | { skip: string } {
+export function depreciationCharge(given: DepreciableAsset, runDate: string, minorUnits: number): { amount: Money } | { skip: string } {
+  const asset = rebasedAsset(given);
+  // Impaired after the end of its life: nothing is left to spread.
+  if (!asset) return { amount: Money.ZERO };
   if (asset.method === 'STRAIGHT_LINE') return { amount: straightLineCharge(asset, runDate, minorUnits) };
   if (asset.method === 'DECLINING_BALANCE') return { amount: decliningBalanceCharge(asset, runDate, minorUnits) };
   if (asset.method === 'UNITS_OF_PRODUCTION') {
@@ -110,27 +156,43 @@ export function depreciationCharge(asset: DepreciableAsset, runDate: string, min
   return { skip: `${asset.method} depreciation is not supported` };
 }
 
+/** Cost less accumulated depreciation and impairment. */
+const bookValue = (a: { acquisition_cost: MoneyInput; accumulated_depreciation: MoneyInput; accumulated_impairment?: MoneyInput | null }) =>
+  Money.sub(Money.sub(a.acquisition_cost, a.accumulated_depreciation), Money.orZero(a.accumulated_impairment));
+
 export interface ChargeLine {
   amount: Money;
   expenseAccountId: string;
   accumulatedAccountId: string;
+  /** Where the asset was on the run date (asset-placement.ts); untagged when never placed. */
+  branchId?: string | null;
+  departmentId?: string | null;
+  costCenterId?: string | null;
 }
 
-/** The journal of a run: per account pair, debit expense and credit accumulated depreciation. */
+const placementKey = (l: ChargeLine) => [l.branchId ?? '', l.departmentId ?? '', l.costCenterId ?? ''].join('|');
+
+/**
+ * The journal of a run: per account pair and placement (branch, department, cost centre), debit
+ * expense and credit accumulated depreciation, both tagged with the placement.
+ */
 export function depreciationJournalLines(lines: ChargeLine[]) {
   const byAccounts = new Map<string, ChargeLine>();
   for (const line of lines) {
-    const key = `${line.expenseAccountId}|${line.accumulatedAccountId}`;
+    const key = `${line.expenseAccountId}|${line.accumulatedAccountId}|${placementKey(line)}`;
     const seen = byAccounts.get(key);
     byAccounts.set(key, seen ? { ...seen, amount: Money.add(seen.amount, line.amount) } : line);
   }
   return [...byAccounts.values()]
     .filter((group) => Money.isPositive(group.amount))
-    .sort((a, b) => `${a.expenseAccountId}|${a.accumulatedAccountId}`.localeCompare(`${b.expenseAccountId}|${b.accumulatedAccountId}`))
-    .flatMap((group) => [
-      { accountId: group.expenseAccountId, debit: group.amount, credit: Money.ZERO },
-      { accountId: group.accumulatedAccountId, debit: Money.ZERO, credit: group.amount },
-    ]);
+    .sort((a, b) => `${a.expenseAccountId}|${a.accumulatedAccountId}|${placementKey(a)}`.localeCompare(`${b.expenseAccountId}|${b.accumulatedAccountId}|${placementKey(b)}`))
+    .flatMap((group) => {
+      const tags = { branchId: group.branchId ?? null, departmentId: group.departmentId ?? null, costCenterId: group.costCenterId ?? null };
+      return [
+        { accountId: group.expenseAccountId, debit: group.amount, credit: Money.ZERO, ...tags },
+        { accountId: group.accumulatedAccountId, debit: Money.ZERO, credit: group.amount, ...tags },
+      ];
+    });
 }
 
 export interface DepreciationRunInput {
@@ -161,7 +223,7 @@ export type DepreciationOutcome =
   | { kind: 'created'; run: DepreciationRun }
   | { kind: 'existing'; run: DepreciationRun }
   | { kind: 'nothing-due'; skipped: SkippedAsset[] }
-  | { kind: 'problem'; status: 400 | 404 | 409; error: string };
+  | { kind: 'problem'; status: 400 | 404 | 409; code: string; error: string; details?: Record<string, string | number> };
 
 async function storedRun(fastify: FastifyInstance, id: string): Promise<DepreciationRun> {
   const run = (await fastify.pg.query(
@@ -198,7 +260,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
      WHERE e.id = $1 AND e.tenant_id = $2`,
     [input.entityId, input.tenantId]
   )).rows[0];
-  if (!entity) return { kind: 'problem', status: 404, error: 'Legal entity not found' };
+  if (!entity) return { kind: 'problem', status: 404, code: 'entity_not_found', error: 'Legal entity not found' };
 
   const period = (await fastify.pg.query(
     `SELECT p.id, p.name, p.state, p.end_date FROM period p JOIN fiscal_calendar c ON c.id = p.fiscal_calendar_id
@@ -206,18 +268,18 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
      ORDER BY c.is_active DESC LIMIT 1`,
     [input.entityId, input.runDate]
   )).rows[0];
-  if (!period) return { kind: 'problem', status: 400, error: `No fiscal period covers ${input.runDate}` };
+  if (!period) return { kind: 'problem', status: 400, code: 'period_missing_on', error: `No fiscal period covers ${input.runDate}`, details: { day: input.runDate } };
   if (input.periodId && input.periodId !== period.id) {
-    return { kind: 'problem', status: 400, error: `periodId is not the period that covers ${input.runDate}` };
+    return { kind: 'problem', status: 400, code: 'period_not_covering', error: `periodId is not the period that covers ${input.runDate}`, details: { day: input.runDate } };
   }
   if (!POSTABLE.includes(period.state)) {
-    return { kind: 'problem', status: 409, error: `Period ${period.name ?? period.id} is ${period.state}, cannot post depreciation` };
+    return { kind: 'problem', status: 409, code: 'depreciation_period_closed', error: `Period ${period.name ?? period.id} is ${period.state}, cannot post depreciation`, details: { period: period.name ?? period.id, state: period.state } };
   }
   const already = await fastify.pg.query(
     'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND period_id = $2', [input.entityId, period.id]
   );
   if (already.rows.length > 0) {
-    return { kind: 'problem', status: 409, error: `Depreciation has already been run for this period (run ${already.rows[0].id})` };
+    return { kind: 'problem', status: 409, code: 'depreciation_already_run', error: `Depreciation has already been run for this period (run ${already.rows[0].id})` };
   }
 
   const minorUnits = Number(entity.minor_units ?? 2);
@@ -225,6 +287,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
     return await fastify.pg.transaction(async (client: any) => {
       const assets = await client.query(
         `SELECT f.id, f.asset_number, f.acquisition_cost, f.residual_value, f.accumulated_depreciation,
+                f.accumulated_impairment, f.rebase_accumulated, f.rebase_months, f.rebase_units,
                 f.in_service_date, f.total_units, c.depreciation_method, c.useful_life_months, c.declining_balance_factor,
                 (SELECT COALESCE(SUM(u.units), 0) FROM asset_usage u JOIN period up ON up.id = u.period_id
                  WHERE u.asset_id = f.id AND up.end_date <= $3::date) AS units_to_date,
@@ -244,6 +307,8 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
           accumulated: asset.accumulated_depreciation, inServiceDate: asset.in_service_date,
           usefulLifeMonths: asset.useful_life_months, decliningFactor: asset.declining_balance_factor,
           totalUnits: asset.total_units, unitsToDate: asset.units_to_date,
+          impairment: asset.accumulated_impairment, rebaseAccumulated: asset.rebase_accumulated,
+          rebaseMonths: asset.rebase_months, rebaseUnits: asset.rebase_units,
         }, input.runDate, minorUnits);
         if ('skip' in charge) {
           skip(charge.skip);
@@ -272,7 +337,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
       )).rows[0];
 
       for (const charge of charges) {
-        const opening = Money.sub(charge.asset.acquisition_cost, charge.asset.accumulated_depreciation);
+        const opening = bookValue(charge.asset);
         const closing = Money.sub(opening, charge.amount);
         await client.query(
           `INSERT INTO depreciation_line (run_id, asset_id, amount, opening_book_value, closing_book_value)
@@ -288,7 +353,8 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
       }
 
       let journalId: string | null = null;
-      const journalLines = depreciationJournalLines(charges);
+      const placed = await placementsOn(client, charges.map((c) => c.asset.id), input.runDate);
+      const journalLines = depreciationJournalLines(charges.map((c) => ({ ...c, ...placed.get(c.asset.id) })));
       if (journalLines.length > 0) {
         const journal = (await client.query(
           `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date,
@@ -307,9 +373,10 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
         for (const line of journalLines) {
           await client.query(
             `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn,
-               debit_func, credit_func, currency, exchange_rate)
-             VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1)`,
-            [journalId, ++lineNumber, line.accountId, Money.toString(line.debit), Money.toString(line.credit), entity.base_currency]
+               debit_func, credit_func, currency, exchange_rate, branch_id, department_id, cost_center_id)
+             VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1, $7, $8, $9)`,
+            [journalId, ++lineNumber, line.accountId, Money.toString(line.debit), Money.toString(line.credit), entity.base_currency,
+              line.branchId, line.departmentId, line.costCenterId]
           );
         }
         await client.query('UPDATE depreciation_run SET journal_id = $1 WHERE id = $2', [journalId, run.id]);
@@ -321,7 +388,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
           id: run.id, status: 'POSTED', periodId: period.id, runDate: input.runDate,
           totalDepreciation: Money.toString(total), journalId, skipped,
           lines: charges.map((c) => {
-            const opening = Money.sub(c.asset.acquisition_cost, c.asset.accumulated_depreciation);
+            const opening = bookValue(c.asset);
             return {
               assetId: c.asset.id, amount: Money.toString(c.amount),
               openingBookValue: Money.toString(opening), closingBookValue: Money.toString(Money.sub(opening, c.amount)),
@@ -337,7 +404,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
         'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [input.entityId, input.idempotencyKey]
       );
       if (raced.rows.length > 0) return { kind: 'existing', run: await storedRun(fastify, raced.rows[0].id) };
-      return { kind: 'problem', status: 409, error: 'Depreciation has already been run for this period' };
+      return { kind: 'problem', status: 409, code: 'depreciation_already_run', error: 'Depreciation has already been run for this period' };
     }
     throw error;
   }

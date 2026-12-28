@@ -1,10 +1,17 @@
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { RefusalSchema, refusal, refusalOf } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
 import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
+import { TAX_CODE_IN_USE_SQL, TAX_CODE_OVERLAP_SQL, TAX_CODE_USED_SQL, datesInOrder, lockedChanges, overlapRefusal, usedRefusal } from './tax-codes.js';
+import { isoDate } from '../../utils/request-validation.js';
+import { RATE_LIMIT, SMALLEST_RATE } from '../../utils/decimal.js';
+import { lebanonPackRoutes } from './lebanon-pack-routes.js';
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format');
+const dateSchema = isoDate;
 
 const CurrencyParamsSchema = z.object({
   code: z.string().length(3),
@@ -14,7 +21,7 @@ const CreateExchangeRateSchema = z.object({
   fromCurrency: z.string().length(3).toUpperCase(),
   toCurrency: z.string().length(3).toUpperCase(),
   rateType: z.enum(['SPOT', 'CLOSING', 'AVERAGE', 'AGREED', 'HISTORICAL']),
-  rate: z.number().positive(),
+  rate: z.number().min(SMALLEST_RATE).lt(RATE_LIMIT),
   effectiveAt: z.string().datetime(),
   source: z.enum(['CENTRAL_BANK', 'PROVIDER', 'MANUAL', 'CALCULATED']),
   sourceReference: z.string().max(500).optional(),
@@ -49,23 +56,73 @@ const CreateTaxCodeSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+/** A change to a tax code: only the fields given change (no defaults, unlike create). */
+const UpdateTaxCodeSchema = z.object({
+  code: z.string().min(1).max(50).optional(),
+  nameEn: z.string().min(1).max(255).optional(),
+  nameAr: z.string().max(255).nullable().optional(),
+  rate: z.number().min(0).max(100).optional(),
+  type: z.enum(['VAT', 'WHT', 'INCOME', 'CUSTOM']).optional(),
+  recoverability: z.enum(['FULL', 'PARTIAL', 'NONE']).nullable().optional(),
+  calculationBasis: z.string().max(50).nullable().optional(),
+  effectiveFrom: dateSchema.optional(),
+  effectiveTo: dateSchema.nullable().optional(),
+  reportingBox: z.string().max(50).nullable().optional(),
+  isActive: z.boolean().optional(),
+  /** Only cleared: the company has checked a code loaded from public sources and accepts it. */
+  source: z.null().optional(),
+}).refine((b) => Object.values(b).some((v) => v !== undefined), { message: 'Nothing to change' });
+
+const TaxCodeSchema = z.object({
+  id: z.string().uuid(), code: z.string(), nameEn: z.string(), nameAr: z.string().nullable(), rate: z.number(), type: z.string(),
+  recoverability: z.string().nullable(), calculationBasis: z.string().nullable(), effectiveFrom: z.string(), effectiveTo: z.string().nullable(),
+  reportingBox: z.string().nullable(), isActive: z.boolean(),
+  /** Something names it: what it charged can no longer change. */
+  inUse: z.boolean(),
+  /** Loaded from public sources and not yet accepted by the company (null: entered or accepted by it). */
+  source: z.string().nullable(),
+});
+
+const TAX_CODE_COLUMNS = 'id, code, name_en, name_ar, rate, type, recoverability, calculation_basis, '
+  + 'effective_from::text AS effective_from, effective_to::text AS effective_to, reporting_box, is_active, source, ' + TAX_CODE_IN_USE_SQL + ' AS in_use';
+
+const taxCodeFromRow = (t: Record<string, unknown>) => ({
+  id: t['id'] as string, code: t['code'] as string, nameEn: t['name_en'] as string, nameAr: (t['name_ar'] ?? null) as string | null,
+  rate: Number(t['rate']), type: t['type'] as string, recoverability: (t['recoverability'] ?? null) as string | null,
+  calculationBasis: (t['calculation_basis'] ?? null) as string | null, effectiveFrom: t['effective_from'] as string,
+  effectiveTo: (t['effective_to'] ?? null) as string | null, reportingBox: (t['reporting_box'] ?? null) as string | null, isActive: t['is_active'] as boolean,
+  inUse: t['in_use'] === true, source: (t['source'] ?? null) as string | null,
+});
+
 const TaxCodeParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
 const TaxCodeQuerySchema = z.object({
   type: z.enum(['VAT', 'WHT', 'INCOME', 'CUSTOM']).optional(),
-  isActive: z.boolean().optional(),
+  // In an address every value is text.
+  isActive: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   effectiveAt: dateSchema.optional(),
   limit: z.coerce.number().min(1).max(100).default(50),
   cursor: z.string().uuid().optional(),
 });
 
-export async function masterdataRoutes(fastify: any) {
+type CurrencyRow = {
+  code: string; name_en: string; name_ar: string | null; symbol: string | null; minor_units: number; precision: number; is_active: boolean;
+  enabled: boolean; entity_currency: boolean; restricted_accounts: number; cash_accounts: number; consolidation_groups: number;
+};
+type RateRow = {
+  id: string; from_currency: string; to_currency: string; rate_type: string; rate: string; effective_at: Date | string; source: string;
+  source_reference: string | null; is_official: boolean; shared: boolean; created_at: Date | string;
+};
+
+export async function masterdataRoutes(app: FastifyInstance) {
+  const fastify = app.withTypeProvider<ZodTypeProvider>();
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await fastify.requireTenantContext(request, reply);
   });
+  await lebanonPackRoutes(app);
 
   // ==================== CURRENCIES ====================
   //
@@ -103,7 +160,7 @@ export async function masterdataRoutes(fastify: any) {
            (SELECT count(*) FROM consolidation_group g
             WHERE g.tenant_id = ${tenant} AND g.functional_currency = c.code AND g.status = 'ACTIVE')::int AS consolidation_groups
     FROM currency c`;
-  const currencyOut = (c: any) => ({
+  const currencyOut = (c: CurrencyRow) => ({
     code: c.code.trim(),
     nameEn: c.name_en,
     nameAr: c.name_ar,
@@ -131,7 +188,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.currency.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { enabled, limit, cursor } = request.query;
     const params: unknown[] = [request.tenantContext!.tenantId];
     let query = `SELECT * FROM (${currencySelect('$1')} WHERE c.is_active) listed WHERE true`;
@@ -153,15 +210,15 @@ export async function masterdataRoutes(fastify: any) {
   fastify.get('/currencies/:code', {
     schema: {
       params: CurrencyParamsSchema,
-      response: { 200: CurrencySchema, 404: z.object({ error: z.string() }) },
+      response: { 200: CurrencySchema, 404: RefusalSchema },
       tags: ['Currencies'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.currency.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const result = await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [request.tenantContext!.tenantId, request.params.code.toUpperCase()]);
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Currency not found' });
+      reply.code(404).send(refusal('currency_not_found', 'Currency not found'));
       return;
     }
     reply.send(currencyOut(result.rows[0]));
@@ -175,31 +232,31 @@ export async function masterdataRoutes(fastify: any) {
     schema: {
       params: CurrencyParamsSchema,
       body: z.object({ enabled: z.boolean() }),
-      response: { 200: CurrencySchema, 400: z.object({ error: z.string() }), 404: z.object({ error: z.string() }), 409: z.object({ error: z.string() }) },
+      response: { 200: CurrencySchema, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema },
       tags: ['Currencies'],
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.currency.update')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const tenantId = request.tenantContext!.tenantId;
     const code = request.params.code.toUpperCase();
     const current = (await fastify.pg.query(`${currencySelect('$1')} WHERE c.code = $2`, [tenantId, code])).rows[0];
     if (!current) {
-      reply.code(404).send({ error: 'Currency not found' });
+      reply.code(404).send(refusal('currency_not_found', 'Currency not found'));
       return;
     }
     if (request.body.enabled) {
       if (!current.is_active) {
-        reply.code(400).send({ error: `${code} is no longer in the currency catalogue` });
+        reply.code(400).send(refusal('currency_left_catalogue', `${code} is no longer in the currency catalogue`, { currency: code }));
         return;
       }
       await fastify.pg.query(
         'INSERT INTO tenant_currency (tenant_id, currency_code, enabled_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-        [tenantId, code, request.user.userId]
+        [tenantId, code, request.user!.userId]
       );
     } else {
       if (current.entity_currency) {
-        reply.code(409).send({ error: `${code} is the base currency of one of the company's legal entities: it stays in use` });
+        reply.code(409).send(refusal('currency_is_entity_base', `${code} is the base currency of one of the company's legal entities: it stays in use`, { currency: code }));
         return;
       }
       if (current.restricted_accounts > 0) {
@@ -213,7 +270,7 @@ export async function masterdataRoutes(fastify: any) {
         );
         const codes = accounts.rows.map((a: { code: string }) => a.code).join(', ');
         const more = current.restricted_accounts > accounts.rows.length ? ` and ${current.restricted_accounts - accounts.rows.length} more` : '';
-        reply.code(409).send({ error: `${code} stays in use: accounts ${codes}${more} take only ${code}. Deactivate them first.` });
+        reply.code(409).send(refusal('currency_used_by_accounts', `${code} stays in use: accounts ${codes}${more} take only ${code}. Deactivate them first.`, { currency: code, accounts: `${codes}${more}` }));
         return;
       }
       if (current.cash_accounts > 0) {
@@ -223,7 +280,7 @@ export async function masterdataRoutes(fastify: any) {
         );
         const codes = cash.rows.map((a: { code: string }) => a.code).join(', ');
         const more = current.cash_accounts > cash.rows.length ? ` and ${current.cash_accounts - cash.rows.length} more` : '';
-        reply.code(409).send({ error: `${code} stays in use: cash accounts ${codes}${more} are in ${code}. Deactivate them first.` });
+        reply.code(409).send(refusal('currency_used_by_cash', `${code} stays in use: cash accounts ${codes}${more} are in ${code}. Deactivate them first.`, { currency: code, accounts: `${codes}${more}` }));
         return;
       }
       if (current.consolidation_groups > 0) {
@@ -233,7 +290,7 @@ export async function masterdataRoutes(fastify: any) {
         );
         const names = groups.rows.map((g: { name: string }) => g.name).join(', ');
         const more = current.consolidation_groups > groups.rows.length ? ` and ${current.consolidation_groups - groups.rows.length} more` : '';
-        reply.code(409).send({ error: `${code} stays in use: consolidation groups ${names}${more} report in ${code}.` });
+        reply.code(409).send(refusal('currency_used_by_groups', `${code} stays in use: consolidation groups ${names}${more} report in ${code}.`, { currency: code, groups: `${names}${more}` }));
         return;
       }
       await fastify.pg.query('DELETE FROM tenant_currency WHERE tenant_id = $1 AND currency_code = $2', [tenantId, code]);
@@ -264,7 +321,7 @@ export async function masterdataRoutes(fastify: any) {
   });
   const RATE_COLUMNS = `id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official,
     tenant_id IS NULL AS shared, created_at`;
-  const rateOut = (r: any) => ({
+  const rateOut = (r: RateRow) => ({
     id: r.id,
     fromCurrency: r.from_currency,
     toCurrency: r.to_currency,
@@ -277,7 +334,7 @@ export async function masterdataRoutes(fastify: any) {
     shared: r.shared,
     createdAt: new Date(r.created_at).toISOString(),
   });
-  const ErrorSchema = z.object({ error: z.string() });
+  const ErrorSchema = RefusalSchema;
 
   fastify.post('/exchange-rates', {
     schema: {
@@ -287,16 +344,16 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.create')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { fromCurrency, toCurrency, rateType, rate, effectiveAt, source, sourceReference, isOfficial } = request.body;
     if (fromCurrency === toCurrency) {
-      reply.code(400).send({ error: 'A rate is between two different currencies' });
+      reply.code(400).send(refusal('rate_same_currency', 'A rate is between two different currencies'));
       return;
     }
 
     const notInUse = await currenciesNotInUse(fastify.pg, request.tenantContext!.tenantId, [fromCurrency, toCurrency]);
     if (notInUse.length > 0) {
-      reply.code(400).send({ error: `Not a currency this company uses: ${notInUse.join(', ')}` });
+      reply.code(400).send(refusal('currency_not_used', `Not a currency this company uses: ${notInUse.join(', ')}`, { currencies: notInUse.join(', ') }));
       return;
     }
 
@@ -306,12 +363,12 @@ export async function masterdataRoutes(fastify: any) {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
          RETURNING ${RATE_COLUMNS}`,
         [request.tenantContext!.tenantId, fromCurrency, toCurrency, rateType, rate, effectiveAt, source,
-          sourceReference?.trim() || null, isOfficial, request.user.userId]
+          sourceReference?.trim() || null, isOfficial, request.user!.userId]
       );
       reply.code(201).send(rateOut(result.rows[0]));
-    } catch (error: any) {
-      if (error?.code === '23505') {
-        reply.code(409).send({ error: `A ${rateType} rate from ${fromCurrency} to ${toCurrency} is already recorded at ${effectiveAt}` });
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === '23505') {
+        reply.code(409).send(refusal('rate_exists', `A ${rateType} rate from ${fromCurrency} to ${toCurrency} is already recorded at ${effectiveAt}`, { from: fromCurrency, to: toCurrency, at: String(effectiveAt) }));
         return;
       }
       throw error;
@@ -326,7 +383,7 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { fromCurrency, toCurrency, rateType, effectiveFrom, effectiveTo, limit, cursor } = request.query;
     // Row-level security limits this to the tenant's own and the shared rates.
     let query = `SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE true`;
@@ -365,10 +422,10 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const result = await fastify.pg.query(`SELECT ${RATE_COLUMNS} FROM exchange_rate WHERE id = $1`, [request.params.id]);
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Exchange rate not found' });
+      reply.code(404).send(refusal('rate_not_found', 'Exchange rate not found'));
       return;
     }
     reply.send(rateOut(result.rows[0]));
@@ -383,19 +440,19 @@ export async function masterdataRoutes(fastify: any) {
       security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('masterdata.exchangerate.update')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const found = await fastify.pg.query('SELECT tenant_id IS NULL AS shared FROM exchange_rate WHERE id = $1', [request.params.id]);
     if (found.rows.length === 0) {
-      reply.code(404).send({ error: 'Exchange rate not found' });
+      reply.code(404).send(refusal('rate_not_found', 'Exchange rate not found'));
       return;
     }
     if (found.rows[0].shared) {
-      reply.code(403).send({ error: 'This is a shared rate: it cannot be deleted by a company' });
+      reply.code(403).send(refusal('rate_shared', 'This is a shared rate: it cannot be deleted by a company'));
       return;
     }
     const used = await fastify.pg.query(RATE_USED_SQL, [request.params.id]);
     if (used.rows.length > 0) {
-      reply.code(409).send({ error: RATE_USED_ERROR });
+      reply.code(409).send(refusal('rate_used', RATE_USED_ERROR));
       return;
     }
     await fastify.pg.query('DELETE FROM exchange_rate WHERE id = $1', [request.params.id]);
@@ -417,6 +474,9 @@ export async function masterdataRoutes(fastify: any) {
           rate: z.number(),
           type: z.string(),
         }),
+        400: RefusalSchema,
+        404: RefusalSchema,
+        409: RefusalSchema,
       },
       tags: ['Tax Codes'],
       security: [{ bearerAuth: [] }],
@@ -432,7 +492,16 @@ export async function masterdataRoutes(fastify: any) {
       [entityId, request.tenantContext!.tenantId]
     );
     if (entityCheck.rows.length === 0) {
-      reply.code(404).send({ error: 'Legal entity not found' });
+      reply.code(404).send(refusal('entity_not_found', 'Legal entity not found'));
+      return;
+    }
+    if (!datesInOrder(effectiveFrom, effectiveTo)) {
+      reply.code(400).send(refusal('dates_reversed', 'The end date (effective to) is before the start date'));
+      return;
+    }
+    const overlap = await fastify.pg.query(TAX_CODE_OVERLAP_SQL, [entityId, code, effectiveFrom, effectiveTo || null, null]);
+    if (overlap.rows.length > 0) {
+      reply.code(409).send(refusal('tax_code_overlap', overlapRefusal(code, overlap.rows[0]), { code }));
       return;
     }
 
@@ -460,18 +529,7 @@ export async function masterdataRoutes(fastify: any) {
       querystring: TaxCodeQuerySchema,
       response: {
         200: z.object({
-          taxCodes: z.array(z.object({
-            id: z.string().uuid(),
-            code: z.string(),
-            nameEn: z.string(),
-            nameAr: z.string().nullable(),
-            rate: z.number(),
-            type: z.string(),
-            recoverability: z.string().nullable(),
-            effectiveFrom: z.string(),
-            effectiveTo: z.string().nullable(),
-            isActive: z.boolean(),
-          })),
+          taxCodes: z.array(TaxCodeSchema),
           nextCursor: z.string().uuid().nullable(),
         }),
       },
@@ -483,7 +541,7 @@ export async function masterdataRoutes(fastify: any) {
     const { entityId } = request.params;
     const { type, isActive, effectiveAt, limit, cursor } = request.query;
 
-    let query = 'SELECT id, code, name_en, name_ar, rate, type, recoverability, effective_from, effective_to, is_active FROM tax_code WHERE legal_entity_id = $1';
+    let query = `SELECT ${TAX_CODE_COLUMNS} FROM tax_code WHERE legal_entity_id = $1`;
     const params: unknown[] = [entityId];
 
     if (type) {
@@ -499,12 +557,13 @@ export async function masterdataRoutes(fastify: any) {
       query += ` AND effective_from <= $${params.length} AND (effective_to IS NULL OR effective_to >= $${params.length})`;
     }
 
+    // Pages follow the order (code, start date, id): the cursor is the last row's id.
     if (cursor) {
       params.push(cursor);
-      query += ` AND id > $${params.length}`;
+      query += ` AND (code, effective_from, id) > (SELECT code, effective_from, id FROM tax_code WHERE id = $${params.length})`;
     }
 
-    query += ` ORDER BY code LIMIT $${params.length + 1}`;
+    query += ` ORDER BY code, effective_from, id LIMIT $${params.length + 1}`;
     params.push(limit + 1);
 
     const result = await fastify.pg.query(query, params);
@@ -512,18 +571,7 @@ export async function masterdataRoutes(fastify: any) {
     const nextCursor = result.rows.length > limit ? taxCodes[taxCodes.length - 1].id : null;
 
     reply.send({
-      taxCodes: taxCodes.map(t => ({
-        id: t.id,
-        code: t.code,
-        nameEn: t.name_en,
-        nameAr: t.name_ar,
-        rate: Number(t.rate),
-        type: t.type,
-        recoverability: t.recoverability,
-        effectiveFrom: t.effective_from,
-        effectiveTo: t.effective_to,
-        isActive: t.is_active,
-      })),
+      taxCodes: taxCodes.map(taxCodeFromRow),
       nextCursor,
     });
   });
@@ -532,52 +580,68 @@ export async function masterdataRoutes(fastify: any) {
     schema: {
       params: TaxCodeParamsSchema,
       response: {
-        200: z.object({
-          id: z.string().uuid(),
-          code: z.string(),
-          nameEn: z.string(),
-          nameAr: z.string().nullable(),
-          rate: z.number(),
-          type: z.string(),
-          recoverability: z.string().nullable(),
-          calculationBasis: z.string().nullable(),
-          effectiveFrom: z.string(),
-          effectiveTo: z.string().nullable(),
-          reportingBox: z.string().nullable(),
-          isActive: z.boolean(),
-        }),
-        404: z.object({ error: z.string() }),
+        200: TaxCodeSchema,
+        404: RefusalSchema,
       },
       tags: ['Tax Codes'],
       security: [{ bearerAuth: [] }],
     },
+    // Row-level security keeps it to the tenant; the permission keeps it to those who read tax codes.
+    preHandler: [requirePermission('masterdata.taxcode.read')],
   }, async (request, reply) => {
     const { id } = request.params;
 
-    const result = await fastify.pg.query(
-      'SELECT id, code, name_en, name_ar, rate, type, recoverability, calculation_basis, effective_from, effective_to, reporting_box, is_active FROM tax_code WHERE id = $1',
-      [id]
-    );
+    const result = await fastify.pg.query(`SELECT ${TAX_CODE_COLUMNS} FROM tax_code WHERE id = $1`, [id]);
 
     if (result.rows.length === 0) {
-      reply.code(404).send({ error: 'Tax code not found' });
+      reply.code(404).send(refusal('tax_code_not_found', 'Tax code not found'));
       return;
     }
 
-    const t = result.rows[0];
-    reply.send({
-      id: t.id,
-      code: t.code,
-      nameEn: t.name_en,
-      nameAr: t.name_ar,
-      rate: Number(t.rate),
-      type: t.type,
-      recoverability: t.recoverability,
-      calculationBasis: t.calculation_basis,
-      effectiveFrom: t.effective_from,
-      effectiveTo: t.effective_to,
-      reportingBox: t.reporting_box,
-      isActive: t.is_active,
+    reply.send(taxCodeFromRow(result.rows[0]));
+  });
+  // Changes a tax code. A used one keeps what it charged (lockedChanges): end it and add a new version instead.
+  fastify.patch('/entities/:entityId/tax-codes/:id', {
+    schema: {
+      params: z.object({ entityId: z.string().uuid(), id: z.string().uuid() }),
+      body: UpdateTaxCodeSchema,
+      response: {
+        200: TaxCodeSchema,
+        400: RefusalSchema,
+        404: RefusalSchema,
+        409: RefusalSchema,
+      },
+      tags: ['Tax Codes'],
+      security: [{ bearerAuth: [] }],
+    },
+    preHandler: [requireEntityContext, requirePermission('masterdata.taxcode.update')],
+  }, async (request, reply) => {
+    const { entityId, id } = request.params;
+    const change = request.body;
+    const outcome = await fastify.pg.transaction(async (client) => {
+      const found = await client.query(
+        `SELECT ${TAX_CODE_COLUMNS} FROM tax_code WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE`, [id, entityId]
+      );
+      if (found.rows.length === 0) return { status: 404 as const, ...refusal('tax_code_not_found', 'Tax code not found') };
+      const current = taxCodeFromRow(found.rows[0]);
+      const next = { ...current, ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) } as typeof current;
+      if (!datesInOrder(next.effectiveFrom, next.effectiveTo)) return { status: 400 as const, ...refusal('dates_reversed', 'The end date (effective to) is before the start date') };
+      const locked = lockedChanges(current, change);
+      if (locked.length > 0 && (await client.query(TAX_CODE_USED_SQL, [id])).rows.length > 0) {
+        return { status: 409 as const, ...refusal('tax_code_used_fixed', usedRefusal(locked)) };
+      }
+      const overlap = await client.query(TAX_CODE_OVERLAP_SQL, [entityId, next.code, next.effectiveFrom, next.effectiveTo, id]);
+      if (overlap.rows.length > 0) return { status: 409 as const, ...refusal('tax_code_overlap', overlapRefusal(next.code, overlap.rows[0]), { code: next.code }) };
+      const saved = await client.query(
+        `UPDATE tax_code SET code = $2, name_en = $3, name_ar = $4, rate = $5, type = $6, recoverability = $7, calculation_basis = $8,
+           effective_from = $9, effective_to = $10, reporting_box = $11, is_active = $12, source = $13, updated_at = NOW()
+         WHERE id = $1 RETURNING ${TAX_CODE_COLUMNS}`,
+        [id, next.code, next.nameEn, next.nameAr || null, next.rate, next.type, next.recoverability || null, next.calculationBasis || null,
+          next.effectiveFrom, next.effectiveTo || null, next.reportingBox || null, next.isActive, next.source]
+      );
+      return { status: 200 as const, taxCode: taxCodeFromRow(saved.rows[0]) };
     });
+    if (outcome.status !== 200) return reply.code(outcome.status).send(refusalOf(outcome));
+    return outcome.taxCode;
   });
 }

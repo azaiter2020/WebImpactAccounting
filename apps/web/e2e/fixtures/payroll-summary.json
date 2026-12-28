@@ -1,0 +1,206 @@
+{
+ "fromDate": "2026-01-01",
+ "toDate": "2026-12-11",
+ "currency": "LBP",
+ "runs": [
+  {
+   "id": "00000000-0000-4000-8000-0000000000a1",
+   "runNumber": "PR-2026-11",
+   "payrollDate": "2026-11-30"
+  }
+ ],
+ "items": [
+  {
+   "key": "BASIC",
+   "elementId": null,
+   "code": "BASIC",
+   "name": "Basic salary",
+   "nameAr": "الراتب الأساسي",
+   "kind": "BASIC",
+   "calculation": "BASIC"
+  },
+  {
+   "key": "00000000-0000-4000-8000-000000000205",
+   "elementId": "00000000-0000-4000-8000-000000000205",
+   "code": "LB-OVERTIME",
+   "name": "Overtime",
+   "nameAr": "ساعات إضافية",
+   "kind": "EARNING",
+   "calculation": "HOURLY"
+  },
+  {
+   "key": "00000000-0000-4000-8000-000000000201",
+   "elementId": "00000000-0000-4000-8000-000000000201",
+   "code": "LB-TRANSPORT",
+   "name": "Transport allowance",
+   "nameAr": "بدل النقل",
+   "kind": "EARNING",
+   "calculation": "FIXED"
+  },
+  {
+   "key": "00000000-0000-4000-8000-000000000203",
+   "elementId": "00000000-0000-4000-8000-000000000203",
+   "code": "LB-NSSF-EE",
+   "name": "NSSF (employee)",
+   "nameAr": "الضمان الاجتماعي (الأجير)",
+   "kind": "DEDUCTION",
+   "calculation": "PERCENT_OF_GROSS"
+  },
+  {
+   "key": "00000000-0000-4000-8000-000000000202",
+   "elementId": "00000000-0000-4000-8000-000000000202",
+   "code": "LB-SALARY-TAX",
+   "name": "Salary tax",
+   "nameAr": "ضريبة الرواتب",
+   "kind": "DEDUCTION",
+   "calculation": "BRACKETS"
+  },
+  {
+   "key": "00000000-0000-4000-8000-000000000204",
+   "elementId": "00000000-0000-4000-8000-000000000204",
+   "code": "LB-NSSF-ER",
+   "name": "NSSF (employer)",
+   "nameAr": "الضمان الاجتماعي (صاحب العمل)",
+   "kind": "CONTRIBUTION",
+   "calculation": "PERCENT_OF_GROSS"
+  }
+ ],
+ "employees": [
+  {
+   "employeeId": "00000000-0000-4000-8000-000000000101",
+   "employeeNumber": "E-1",
+   "firstName": "Rania",
+   "lastName": "Khoury",
+   "nameAr": "رانيا خوري",
+   "jobTitle": "Accountant",
+   "runs": 1,
+   "typedRuns": 0,
+   "grossPay": "59900000.0000",
+   "employeeDeductions": "2700000.0000",
+   "employerContributions": "10750000.0000",
+   "netPay": "57200000.0000",
+   "items": {
+    "BASIC": {
+     "amount": "50000000.0000",
+     "base": null,
+     "allowance": null,
+     "hours": null
+    },
+    "00000000-0000-4000-8000-000000000201": {
+     "amount": "9900000.0000",
+     "base": null,
+     "allowance": null,
+     "hours": null
+    },
+    "00000000-0000-4000-8000-000000000203": {
+     "amount": "1500000.0000",
+     "base": "50000000.0000",
+     "allowance": null,
+     "hours": null
+    },
+    "00000000-0000-4000-8000-000000000202": {
+     "amount": "1200000.0000",
+     "base": "12250000.0000",
+     "allowance": "36250000.0000",
+     "hours": null
+    },
+    "00000000-0000-4000-8000-000000000204": {
+     "amount": "10750000.0000",
+     "base": "50000000.0000",
+     "allowance": null,
+     "hours": null
+    }
+   }
+  },
+  {
+   "employeeId": "00000000-0000-4000-8000-000000000102",
+   "employeeNumber": "E-2",
+   "firstName": "Karim",
+   "lastName": "Saad",
+   "nameAr": "كريم سعد",
+   "jobTitle": null,
+   "runs": 1,
+   "typedRuns": 0,
+   "grossPay": "32163461.5400",
+   "employeeDeductions": "1400000.0000",
+   "employerContributions": "6450000.0000",
+   "netPay": "30763461.5400",
+   "items": {
+    "BASIC": {
+     "amount": "30000000.0000",
+     "base": null,
+     "allowance": null,
+     "hours": null
+    },
+    "00000000-0000-4000-8000-000000000205": {
+     "amount": "2163461.5400",
+     "base": null,
+     "allowance": null,
+     "hours": "10.0000"
+    },
+    "00000000-0000-4000-8000-000000000203": {
+     "amount": "900000.0000",
+     "base": "30000000.0000",
+     "allowance": null,
+     "hours": null
+    },
+    "00000000-0000-4000-8000-000000000202": {
+     "amount": "500000.0000",
+     "base": "5000000.0000",
+     "allowance": "27163461.5400",
+     "hours": null
+    },
+    "00000000-0000-4000-8000-000000000204": {
+     "amount": "6450000.0000",
+     "base": "30000000.0000",
+     "allowance": null,
+     "hours": null
+    }
+   }
+  }
+ ],
+ "totals": {
+  "grossPay": "92063461.5400",
+  "employeeDeductions": "4100000.0000",
+  "employerContributions": "17200000.0000",
+  "netPay": "87963461.5400",
+  "items": {
+   "BASIC": {
+    "amount": "80000000.0000",
+    "base": null,
+    "allowance": null,
+    "hours": null
+   },
+   "00000000-0000-4000-8000-000000000201": {
+    "amount": "9900000.0000",
+    "base": null,
+    "allowance": null,
+    "hours": null
+   },
+   "00000000-0000-4000-8000-000000000203": {
+    "amount": "2400000.0000",
+    "base": "80000000.0000",
+    "allowance": null,
+    "hours": null
+   },
+   "00000000-0000-4000-8000-000000000202": {
+    "amount": "1700000.0000",
+    "base": "17250000.0000",
+    "allowance": "63413461.5400",
+    "hours": null
+   },
+   "00000000-0000-4000-8000-000000000204": {
+    "amount": "17200000.0000",
+    "base": "80000000.0000",
+    "allowance": null,
+    "hours": null
+   },
+   "00000000-0000-4000-8000-000000000205": {
+    "amount": "2163461.5400",
+    "base": null,
+    "allowance": null,
+    "hours": "10.0000"
+   }
+  }
+ }
+}
