@@ -84,6 +84,9 @@ describe.skipIf(!integrationEnabled)('Editing and deleting draft invoices', () =
       invoiceNumber: 'INV-EDITED', partyId: otherCustomerId, currency: 'EUR', subtotal: '300.5000', taxAmount: '33.0000', total: '333.5000',
       exchangeRate: '1.10000000', status: 'DRAFT',
     });
+    // The number emptied: the draft keeps the one it has.
+    const emptied = await call(app, 'PUT', path(`ar-invoices/${await createAr({ invoiceNumber: 'INV-KEPT' })}`), { token: alice, body: arBody({ invoiceNumber: ' ' }) });
+    expect(emptied.body).toMatchObject({ invoice_number: 'INV-KEPT', status: 'DRAFT' });
     expect(invoice.lastEditedBy).toBeTruthy();
     expect(invoice.lines.map((l: any) => [l.lineNumber, l.description, l.lineTotal, l.accountId])).toEqual([
       [1, 'Design', '333.0000', accounts['4100']],

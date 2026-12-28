@@ -314,16 +314,17 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
       const rate = await documentRate(fastify, paramsOf(request).entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
       const table = kind === 'ar' ? 'ar_invoice' : 'ap_invoice';
-      await fastify.pg.transaction(async (client: PoolClient) => {
+      const invoiceNumber = await fastify.pg.transaction(async (client: PoolClient) => {
         await lockDraftInvoice(client, kind, request);
         await lockReceipts(client, paramsOf(request).entityId, paramsOf(request).id, receiptIds(body.lines));
         if (kind === 'ar') await lockSalesOrderLines(client, paramsOf(request).entityId, paramsOf(request).id, body.customerId, body.currency, body.lines);
-        await client.query(
-          `UPDATE ${table} SET ${kind === 'ar' ? 'customer_id' : 'supplier_id'} = $2, invoice_number = $3, invoice_date = $4, due_date = $5,
+        // The number emptied: it keeps the one it has.
+        const saved = await client.query(
+          `UPDATE ${table} SET ${kind === 'ar' ? 'customer_id' : 'supplier_id'} = $2, invoice_number = COALESCE(NULLIF(btrim($3::text), ''), invoice_number), invoice_date = $4, due_date = $5,
              currency = $6, subtotal = $7, tax_amount = $8, total_amount = $9, tax_account_id = $10,
              exchange_rate = $11, exchange_rate_id = $12, last_edited_by = $13, last_edited_at = NOW(), updated_at = NOW()
              ${kind === 'ap' ? ', supplier_reference = $14' : ''}
-           WHERE id = $1`,
+           WHERE id = $1 RETURNING invoice_number`,
           [
             paramsOf(request).id, kind === 'ar' ? body.customerId : body.supplierId, body.invoiceNumber, body.invoiceDate, body.dueDate,
             body.currency, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total), body.taxAccountId || null,
@@ -333,8 +334,9 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
         ).catch((error: unknown) => { throw (kind === 'ap' ? duplicateReferenceRefusal(error, body.supplierReference) : null) ?? error; });
         await client.query(`DELETE FROM ${table}_line WHERE invoice_id = $1`, [paramsOf(request).id]);
         await insertInvoiceLines(client, kind, paramsOf(request).id, body.lines, lineAmounts);
+        return saved.rows[0].invoice_number as string;
       });
-      reply.send({ id: paramsOf(request).id, invoice_number: body.invoiceNumber, status: 'DRAFT', exchangeRate: rate.rate });
+      reply.send({ id: paramsOf(request).id, invoice_number: invoiceNumber, status: 'DRAFT', exchangeRate: rate.rate });
     });
   }
 
