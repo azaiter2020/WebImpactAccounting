@@ -10,11 +10,12 @@ import { recordAuthEvent } from '../../services/audit.js';
 import { grantColumns } from '../../services/grants.js';
 import {
   generateTotpSecret,
-  verifyTotp,
+  totpStep,
   buildOtpauthUrl,
   generateRecoveryCodes,
   hashRecoveryCode,
 } from '../../utils/totp.js';
+import { openTotpSecret, sealTotpSecret } from './totp-secrets.js';
 import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes, isExternalAuditor } from './external-auditors.js';
 import { sodRuleRoutes } from './sod-rules.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -495,10 +496,20 @@ export async function identityRoutes(app: FastifyInstance) {
         );
       } else if (mfaCode) {
         const totpMethod = ((user.mfa_methods || []) as MfaMethod[]).find((m) => m.type === 'totp' && m.confirmed);
-        if (!totpMethod || !verifyTotp(totpMethod.secret, mfaCode)) {
+        const step = totpMethod ? totpStep(openTotpSecret(totpMethod.secret, user.id), mfaCode) : null;
+        if (step === null) {
           await recordFailure();
           await loginFailed('INVALID_MFA_CODE');
           reply.code(401).send(refusal('mfa_code_invalid', 'Invalid MFA code'));
+          return;
+        }
+        // Each code works once: of two sign-ins with it, only one moves the last step on.
+        const taken = await fastify.pg.system.query(
+          'UPDATE "user" SET totp_last_step = $1 WHERE id = $2 AND (totp_last_step IS NULL OR totp_last_step < $1)', [step, user.id]);
+        if (taken.rowCount === 0) {
+          await recordFailure();
+          await loginFailed('MFA_CODE_REUSED');
+          reply.code(401).send(refusal('mfa_code_used', 'That code was already used: wait for the next one'));
           return;
         }
       } else if (webauthnResponse) {
@@ -974,7 +985,7 @@ export async function identityRoutes(app: FastifyInstance) {
           ), '[]'::jsonb) || $1::jsonb,
           updated_at = NOW()
          WHERE id = $2`,
-        [JSON.stringify([{ type: 'totp', secret, confirmed: false, createdAt: new Date().toISOString() }]), user.userId]
+        [JSON.stringify([{ type: 'totp', secret: sealTotpSecret(secret, user.userId), confirmed: false, createdAt: new Date().toISOString() }]), user.userId]
       );
 
       // The secret is returned only to the user; the client renders the QR code locally.
@@ -999,7 +1010,8 @@ export async function identityRoutes(app: FastifyInstance) {
       const methods: MfaMethod[] = result.rows[0]?.mfa_methods || [];
       const pending = [...methods].reverse().find((m) => m.type === 'totp' && !m.confirmed);
 
-      if (!pending || !verifyTotp(pending.secret, request.body.code)) {
+      const step = pending ? totpStep(openTotpSecret(pending.secret, userId), request.body.code) : null;
+      if (step === null) {
         reply.code(400).send(refusal('mfa_setup_code_invalid', 'Invalid code or no pending MFA setup'));
         return;
       }
@@ -1011,10 +1023,10 @@ export async function identityRoutes(app: FastifyInstance) {
       const recoveryCodes = left === 0 ? generateRecoveryCodes() : [];
 
       await fastify.pg.query(
-        `UPDATE "user" SET mfa_enabled = true, mfa_methods = $1::jsonb,
+        `UPDATE "user" SET mfa_enabled = true, mfa_methods = $1::jsonb, totp_last_step = $4,
            recovery_codes = CASE WHEN $2::text[] = '{}' THEN recovery_codes ELSE $2::text[] END, updated_at = NOW()
          WHERE id = $3`,
-        [JSON.stringify([...otherMethods, confirmed]), recoveryCodes.map(hashRecoveryCode), userId]
+        [JSON.stringify([...otherMethods, confirmed]), recoveryCodes.map(hashRecoveryCode), userId, step]
       );
       await recordAuthEvent(fastify, request, {
         action: 'auth.mfa_change', userId, result: 'SUCCESS',

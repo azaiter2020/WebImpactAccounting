@@ -56,19 +56,23 @@ export function totp(secretBase32: string, timeMs = Date.now(), stepSeconds = 30
   return hotp(base32Decode(secretBase32), Math.floor(timeMs / 1000 / stepSeconds));
 }
 
-/** Accepts the current code and one step either side, to allow for clock drift. */
-export function verifyTotp(secretBase32: string, code: string, timeMs = Date.now(), window = 1): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
+/**
+ * The 30-second step the code belongs to, or null when it is not a code of now or one step
+ * either side (to allow for clock drift). The caller keeps the last step used, so that each
+ * code works once.
+ */
+export function totpStep(secretBase32: string, code: string, timeMs = Date.now(), window = 1): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
   const secret = base32Decode(secretBase32);
   const counter = Math.floor(timeMs / 1000 / 30);
   const given = Buffer.from(code);
-  let ok = false;
+  let step: number | null = null;
   for (let i = -window; i <= window; i++) {
     const expected = Buffer.from(hotp(secret, counter + i));
     // Check every candidate so timing doesn't reveal which step matched.
-    if (timingSafeEqual(expected, given)) ok = true;
+    if (timingSafeEqual(expected, given)) step = counter + i;
   }
-  return ok;
+  return step;
 }
 
 export function buildOtpauthUrl(secretBase32: string, accountName: string, issuer = 'ImpactERP'): string {

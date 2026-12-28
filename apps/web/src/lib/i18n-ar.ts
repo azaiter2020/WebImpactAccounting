@@ -5965,6 +5965,7 @@ export const ar: Record<MessageKey, string> = {
   'err.user_account_inactive': 'هذا الحساب غير نشط',
   'err.mfa_recovery_invalid': 'رمز الاسترداد غير صالح',
   'err.mfa_code_invalid': 'الرمز غير صالح',
+  'err.mfa_code_used': 'استُخدم هذا الرمز من قبل: انتظر الرمز التالي',
   'err.import_not_available': 'الاستيراد العام غير متاح: استخدم الاستيراد في شاشة السجلات نفسها',
   'err.export_not_available': 'التصدير العام غير متاح: استخدم التصدير في شاشة السجلات نفسها',
   'err.invoice_tax_account_missing': 'اختر حساب الضريبة لمبالغ الضريبة',

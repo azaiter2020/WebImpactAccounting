@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { PASSWORD, TestData, call, decodeJwt, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
 import { totp } from '../../utils/totp.js';
+import { sealStoredTotpSecrets } from './totp-secrets.js';
 
 describe.skipIf(!integrationEnabled)('identity', () => {
   let app: FastifyInstance;
@@ -185,8 +186,24 @@ describe.skipIf(!integrationEnabled)('identity', () => {
       expect(noCode.status).toBe(401);
       expect(noCode.body.mfaRequired).toBe(true);
 
-      const withCode = await login(app, user.email, { mfaCode: totp(secret) });
-      expect(decodeJwt(withCode.accessToken)['mfa_verified']).toBe(true);
+      // Each code works once: the one that set it up is spent, and so is the next after a sign-in, even with two at once.
+      const signIn = (mfaCode: string) => call(app, 'POST', '/login', { body: { email: user.email, password: PASSWORD, mfaCode } });
+      expect((await signIn(totp(secret))).status).toBe(401);
+      const next = totp(secret, Date.now() + 30_000);
+      const both = await Promise.all([signIn(next), signIn(next)]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 401]);
+      expect(both.find((r) => r.status === 401)!.body.code).toBe('mfa_code_used');
+      expect(decodeJwt(both.find((r) => r.status === 200)!.body.accessToken)['mfa_verified']).toBe(true);
+
+      // The database holds the secret encrypted; one from before is encrypted at the next start, and goes on working.
+      const methods = async () => (await data.owner.query('SELECT mfa_methods FROM "user" WHERE id = $1', [user.id])).rows[0].mfa_methods;
+      const [saved] = await methods();
+      expect(saved.secret).toMatch(/^enc:v1:/);
+      await data.owner.query('UPDATE "user" SET mfa_methods = $1::jsonb, totp_last_step = NULL WHERE id = $2', [JSON.stringify([{ ...saved, secret }]), user.id]);
+      expect((await sealStoredTotpSecrets(app)).sealed).toBeGreaterThanOrEqual(1);
+      const [again] = await methods();
+      expect(again).toMatchObject({ type: 'totp', confirmed: true, secret: expect.stringMatching(/^enc:v1:/) });
+      expect((await signIn(totp(secret))).status).toBe(200);
 
       await login(app, user.email, { mfaRecoveryCode: recovery[0] });
       const reused = await call(app, 'POST', '/login', { body: { email: user.email, password: PASSWORD, mfaRecoveryCode: recovery[0] } });

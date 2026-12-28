@@ -155,7 +155,7 @@ describe.skipIf(!integrationEnabled)('MFA (WebAuthn security keys)', () => {
     expect((await call(app, 'GET', '/me/mfa', { token: accessToken })).body.recoveryCodesLeft).toBe(10);
     const first = await passwordOnly(user.email);
     expect([...first.body.methods].sort()).toEqual(['totp', 'webauthn']);
-    expect((await login(app, user.email, { mfaCode: totp(setup.body.secret) })).accessToken).toBeTruthy();
+    expect((await login(app, user.email, { mfaCode: totp(setup.body.secret, Date.now() + 30_000) })).accessToken).toBeTruthy();
     // Adding the app kept the key.
     expect((await withKey(user.email, authenticator.answer(first.body.webauthnOptions))).status).toBe(200);
   });

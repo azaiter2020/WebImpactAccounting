@@ -5,6 +5,7 @@
 # Passwords and keys come from the environment (your shell or docker/.env, which git ignores);
 # compose stops if one is missing. DB_PASSWORD must match .secrets/db_password.txt; API_DB_PASSWORD
 # is the impact_api role's password; JWT_SECRET and ENCRYPTION_KEK are at least 32 characters.
+# Keep a copy of ENCRYPTION_KEK apart from the database backups: it opens the users' authenticator secrets.
 #
 # First start (from the repo root; the README has the same steps):
 #   docker compose -f docker/docker-compose.yml up -d postgres redis
