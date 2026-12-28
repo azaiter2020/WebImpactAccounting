@@ -6259,7 +6259,7 @@ const en = {
   'err.rate_same_currency': 'A rate is between two different currencies',
   'err.rate_exists': 'A rate from {from} to {to} is already recorded at that time',
   'err.rate_shared': 'This is a shared rate: a company cannot delete it',
-  'err.rate_used': 'A revaluation or a customer or supplier document used this rate: it is kept as their record',
+  'err.rate_used': 'A revaluation, a cash transfer, or a customer or supplier document used this rate: it is kept as their record',
   'err.tax_code_not_found': 'Tax code not found',
   'err.tax_code_overlap': 'Tax code {code} already has a version for those dates: versions of a code must not overlap',
   'err.tax_code_used_fixed': 'This tax code is already used, so its rate and treatment stay as they are. For a new rate, end this version and add the code again from the next day.',

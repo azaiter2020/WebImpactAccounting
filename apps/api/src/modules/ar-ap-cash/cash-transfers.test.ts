@@ -130,6 +130,16 @@ describe.skipIf(!integrationEnabled)('cash transfers', () => {
     expect(lines.map((l) => [l.debit_func, l.credit_func, l.currency])).toEqual([['44.0000', '0.0000', 'EUR'], ['0.0000', '44.0000', 'EUR']]);
   });
 
+  it('keeps the recorded rate a transfer names', async () => {
+    const rateId = (await data.owner.query(
+      `INSERT INTO exchange_rate (tenant_id, from_currency, to_currency, rate_type, rate, effective_at, source)
+       VALUES ($1, 'EUR', 'USD', 'SPOT', 1.2, '2026-12-01', 'test') RETURNING id`, [T.tenantId])).rows[0].id as string;
+    const made = await transfer({ fromAccountId: cash.eurA, toAccountId: cash.eurB, amount: 10, exchangeRate: 1.2, exchangeRateId: rateId });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const refused = await call(app, 'DELETE', `/exchange-rates/${rateId}`, { token: admin });
+    expect([refused.status, refused.body?.code]).toEqual([409, 'rate_used']);
+  });
+
   it('refuses what is not a transfer between two active accounts of one currency', async () => {
     expect((await transfer({ toAccountId: cash.till })).body.code).toBe('cash_transfer_same_account');
     expect((await transfer({ toAccountId: cash.eurA, exchangeRate: 1.1 })).body).toMatchObject({
