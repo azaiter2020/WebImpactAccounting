@@ -39,6 +39,9 @@ async function queuePlugin(fastify: FastifyInstance) {
   // pg-boss 12 takes no polling or retention options here: polling is set per
   // worker and retention per queue, and both keep pg-boss's defaults.
   const boss: any = new (PgBoss as any)(env.DATABASE_URL, { schema: 'public' });
+  // A lost connection or a failed poll: pg-boss tries again by itself. Unheard, it would end the process.
+  // Only the message is logged: the error can also hold the connection and its settings.
+  boss.on('error', (err: Error & { code?: string }) => fastify.log.error({ code: err.code, reason: err.message }, 'Queue error'));
 
   await boss.start();
   fastify.log.info('✅ Queue (pg-boss) started');

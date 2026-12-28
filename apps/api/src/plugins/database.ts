@@ -190,8 +190,17 @@ async function databasePlugin(fastify: FastifyInstance) {
   const poolOptions = { max: 20, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000 };
   const appPool = new Pool({ connectionString: env.DATABASE_APP_URL, ...poolOptions });
   const systemPool = new Pool({ connectionString: env.DATABASE_URL, ...poolOptions, max: 10 });
-  appPool.on('connect', serializeQueries);
-  systemPool.on('connect', serializeQueries);
+  for (const pool of [appPool, systemPool]) {
+    pool.on('connect', serializeQueries);
+    // A restart or failover of the database cuts every connection. Unheard, that error would end the
+    // process; the pool drops the connection and opens another when one is next needed.
+    // Only the message is logged: the error also holds the connection and its settings.
+    pool.on('error', (err) => fastify.log.warn({ reason: err.message }, 'Database connection lost')); // while idle in the pool
+    pool.on('connect', (client) => client.on('error', (err) => {
+      // While in use: the query running on it fails, and says so itself.
+      fastify.log.debug({ reason: err.message }, 'Database connection closed with an error');
+    }));
+  }
 
   try {
     await systemPool.query('SELECT 1');
