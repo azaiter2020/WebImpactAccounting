@@ -31,6 +31,8 @@ import {
 import { listEntities } from '../lib/session';
 import { activeChoices, itemLabel, listProjectTags, type StructureItem } from '../lib/structure';
 import { listOrderItems, type OrderItem } from '../lib/orders';
+import { lineTaxCodes, withLineTax } from '../lib/invoice-tax';
+import { useTaxCodes } from '../lib/use-tax-codes';
 
 const STATUS_TONE: Record<RecurringStatus, string> = { ACTIVE: 'tone-success', PAUSED: 'tone-warning', ENDED: 'tone-neutral' };
 const TAX_TYPES = ['LIABILITY', 'ASSET'];
@@ -351,9 +353,15 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
   onChange: (editor: Editor) => void; onSave: () => void; onCancel: () => void;
 }) {
   const { locale, t } = useLocale();
+  const { token, entityId } = useSession();
+  const taxCodes = useTaxCodes(token, entityId, true);
   const { form, schedule } = editor;
   const isNew = editor.kind === 'new';
-  const edit = (change: Partial<InvoiceForm>) => onChange({ ...editor, form: { ...form, ...change } });
+  const edit = (change: Partial<InvoiceForm>) => {
+    const next = { ...form, ...change };
+    onChange({ ...editor, form: withLineTax(form, next, taxCodes, currencies.find((c) => c.code === next.currency)?.minorUnits ?? 2) });
+  };
+  const coding = lineTaxCodes(taxCodes, form.invoiceDate, undefined).length > 0 || form.lines.some((l) => l.taxCodeId);
   const editSchedule = <K extends keyof InvoiceScheduleForm>(field: K, value: InvoiceScheduleForm[K]) =>
     onChange({ ...editor, schedule: { ...schedule, [field]: value } });
   const editLine = (index: number, change: Partial<InvoiceLineForm>) =>
@@ -434,7 +442,7 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
           <thead>
             <tr>
               {naming && <th>{t('inv.item')}</th>}
-              <th>{t('inv.description')}</th><th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th>
+              <th>{t('inv.description')}</th><th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th>{coding && <th>{t('inv.taxCode')}</th>}<th className="number">{t('inv.tax')}</th>
               <th>{t(`inv.${kind}.lineAccount`)}</th>{tagging && <th>{t('jr.dim.projects')}</th>}<th className="number">{t('inv.lineTotal')}</th><th aria-label={t('inv.actions')} />
             </tr>
           </thead>
@@ -455,6 +463,14 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
                   <td><input aria-label={label('inv.description')} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
                   <td><input aria-label={label('inv.quantity')} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
                   <td><input aria-label={label('inv.price')} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
+                  {coding && (
+                    <td>
+                      <select aria-label={label('inv.taxCode')} value={line.taxCodeId ?? ''} onChange={(e) => editLine(index, { taxCodeId: e.target.value })}>
+                        <option value="">—</option>
+                        {lineTaxCodes(taxCodes, form.invoiceDate, line.taxCodeId).map((c) => <option key={c.id} value={c.id}>{c.code} ({c.rate}%)</option>)}
+                      </select>
+                    </td>
+                  )}
                   <td><input aria-label={label('inv.tax')} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
                   <td>
                     <select aria-label={label('inv.account')} value={line.accountId} onChange={(e) => editLine(index, { accountId: e.target.value })}>

@@ -10,7 +10,7 @@ test('a failed list says so, and "Try again" loads it', async ({ page }) => {
       asked.push(path);
       if (!path.endsWith('/tax-summary')) return null;
       return broken ? { status: 500, body: { error: 'Internal Server Error' } }
-        : { body: { summary: [{ id: 'OUTPUT', direction: 'OUTPUT', taxable_base: '1000.0000', tax_amount: '110.0000' }], byCode: [] } };
+        : { body: { summary: [{ id: 'OUTPUT', direction: 'OUTPUT', taxable_amount: '1000.0000', tax_amount: '110.0000' }], byCode: [], withoutCode: [], untaxed: [] } };
     },
   });
   const problem = page.getByRole('alert').filter({ hasText: 'Part of this screen could not be loaded' });

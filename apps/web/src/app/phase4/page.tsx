@@ -22,6 +22,7 @@ import { LoadProblem } from '../../components/LoadProblem';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
+import { TaxSummaryPanel } from '../../components/TaxSummaryPanel';
 import { useSession } from '../../components/SessionProvider';
 import { useSeries } from '../../components/useSeries';
 import { Sidebar } from '../../components/Sidebar';
@@ -48,7 +49,6 @@ type SummaryItem = { id: string; name?: string; status?: string; [key: string]: 
 type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
 const SECTIONS: Section[] = ['assets', 'tax', 'payroll', 'projects', 'budgets'];
 const ASSET_TONE = { ACTIVE: 'tone-success', DRAFT: 'tone-neutral', FULLY_DEPRECIATED: 'tone-info', DISPOSED: 'tone-neutral', IMPAIRED: 'tone-warning' } as const;
-const TAX_DIRECTIONS = ['OUTPUT', 'INPUT', 'WHT'] as const;
 const COST_TYPES = ['LABOR', 'MATERIAL', 'EXPENSE', 'OTHER'] as const;
 const amount = (value: unknown) => formatAmount(String(value ?? 0));
 const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
@@ -65,7 +65,7 @@ export default function PhaseFourPage() {
     setSection(next);
     setSeen((now) => (now.has(next) ? now : new Set(now).add(next)));
   }, []);
-  const needs = { assets: seen.has('assets'), tax: seen.has('tax'), payroll: seen.has('payroll'), projects: seen.has('projects') };
+  const needs = { assets: seen.has('assets'), payroll: seen.has('payroll'), projects: seen.has('projects') };
   /** The lists that have been asked for and answered, so an empty one is not shown before its answer. */
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   // A budget or payroll run named in the address (from the approvals inbox) opens on load.
@@ -79,8 +79,6 @@ export default function PhaseFourPage() {
     setLinked({ budget: id('budget'), run: id('run'), leave: id('leave'), project: id('project'), time: id('time') ? { projectId: id('time')!, from: from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '' } : null });
   }, [openSection]);
   const [assets, setAssets] = useState<SummaryItem[]>([]);
-  const [tax, setTax] = useState<SummaryItem[]>([]);
-  const [taxByCode, setTaxByCode] = useState<SummaryItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   // The project chosen on the cost form, whose open tasks it offers.
   const [costProject, setCostProject] = useState('');
@@ -127,12 +125,10 @@ export default function PhaseFourPage() {
     setLoaded((now) => new Set(now).add(path));
   }, [entityId, token, settle]);
   const loadAssets = useCallback(() => loadPart('assets', needs.assets, (body) => setAssets(body['assets'] ?? [])), [loadPart, needs.assets]);
-  const loadTax = useCallback(() => loadPart('tax-summary', needs.tax, (body) => { setTax(body['summary'] ?? []); setTaxByCode(body['byCode'] ?? []); }), [loadPart, needs.tax]);
   const loadProjects = useCallback(() => loadPart('project-costs', needs.projects, (body) => setProjects(body['projects'] ?? [])), [loadPart, needs.projects]);
   useEffect(() => { void loadAssets(); }, [loadAssets]);
-  useEffect(() => { void loadTax(); }, [loadTax]);
   useEffect(() => { void loadProjects(); }, [loadProjects]);
-  const loadData = async () => { await Promise.all([loadAssets(), loadTax(), loadProjects()]); };
+  const loadData = async () => { await Promise.all([loadAssets(), loadProjects()]); };
 
   const loadCategories = useCallback(async () => {
     if (!entityId || !needs.assets) return;
@@ -503,45 +499,7 @@ export default function PhaseFourPage() {
           </>
         )}
 
-        {section === 'tax' && !loaded.has('tax-summary') && entityId && <p className="muted" role="status">{t('rep.loading')}</p>}
-        {section === 'tax' && (loaded.has('tax-summary') || !entityId) && (
-          <section className="panel">
-            <h2>{t('p4.taxSummary')}</h2>
-            {tax.length === 0 ? (
-              <EmptyState icon={Receipt} title={t('p4.noTax')}>{t('p4.noTaxBody')}</EmptyState>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead><tr><th>{t('p4.col.direction')}</th><th className="number">{t('p4.col.taxable')}</th><th className="number">{t('p4.col.tax')}</th></tr></thead>
-                  <tbody>{tax.map((row) => (
-                    <tr key={text(row['direction'])}><td>{(TAX_DIRECTIONS as readonly string[]).includes(text(row['direction'])) ? t(`p4.dir.${text(row['direction']) as (typeof TAX_DIRECTIONS)[number]}`) : words(row['direction'])}</td><td className="number">{amount(row['taxable_amount'])}</td><td className="number">{amount(row['tax_amount'])}</td></tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            )}
-            {taxByCode.length > 0 && (
-              <>
-                <h3 className="editor-subhead">{t('tax.byCode')}</h3>
-                <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>{t('p4.col.direction')}</th><th>{t('tax.col.code')}</th><th className="number">{t('tax.col.rate')}</th><th>{t('tax.col.box')}</th><th className="number">{t('tax.col.count')}</th><th className="number">{t('p4.col.taxable')}</th><th className="number">{t('p4.col.tax')}</th></tr></thead>
-                    <tbody>{taxByCode.map((row) => (
-                      <tr key={`${text(row['direction'])}-${text(row['tax_code_id'])}`}>
-                        <td>{(TAX_DIRECTIONS as readonly string[]).includes(text(row['direction'])) ? t(`p4.dir.${text(row['direction']) as (typeof TAX_DIRECTIONS)[number]}`) : words(row['direction'])}</td>
-                        <td><span className="account-code">{text(row['tax_code'])}</span> {locale === 'ar' && row['name_ar'] ? text(row['name_ar']) : text(row['name_en'])}</td>
-                        <td className="number">{Number(row['rate'])}%</td>
-                        <td>{text(row['reporting_box'])}</td>
-                        <td className="number">{Number(row['transactions'])}</td>
-                        <td className="number">{amount(row['taxable_amount'])}</td>
-                        <td className="number">{amount(row['tax_amount'])}</td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </section>
-        )}
+        {section === 'tax' && <TaxSummaryPanel token={token} entityId={entityId} settle={settle} />}
 
         {section === 'payroll' && !mayReadPayroll && (
           <section className="panel">

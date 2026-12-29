@@ -2,7 +2,7 @@
 
 import { FileInput, FileOutput, Paperclip, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { withFileCount } from '../lib/attachments';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { CreditNotesPanel } from './CreditNotesPanel';
@@ -42,6 +42,8 @@ import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { useLoads } from '../lib/use-loads';
+import { lineTaxCodes, withLineTax } from '../lib/invoice-tax';
+import { useTaxCodes } from '../lib/use-tax-codes';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const LINE_TYPES: Record<Kind, string[]> = { ar: ['REVENUE'], ap: ['EXPENSE', 'ASSET'] };
@@ -125,6 +127,12 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     return () => { current = false; };
   }, [kind, token, entityId, allowed.create, tr]);
 
+  // Tax codes a line can take. Every change to the form goes through changeForm, so a coded line's tax follows its amount.
+  const taxCodes = useTaxCodes(token, entityId, form !== null);
+  const retax = useRef((_before: InvoiceForm, after: InvoiceForm) => after);
+  retax.current = (before, after) => withLineTax(before, after, taxCodes, currencies.find((c) => c.code === after.currency)?.minorUnits ?? 2);
+  const changeForm = useCallback((change: (f: InvoiceForm) => InvoiceForm) => setForm((f) => (f ? retax.current(f, change(f)) : f)), []);
+
   // Projects a line can be income or cost of (none offered to someone who may not read projects).
   const [projects, setProjects] = useState<StructureItem[]>([]);
   const mayReadProjects = can(access, 'readProjects');
@@ -144,8 +152,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const pricesKey = JSON.stringify(listPrices);
   useEffect(() => {
     const prices = JSON.parse(pricesKey) as Record<string, string>;
-    if (Object.keys(prices).length > 0) setForm((f) => (f ? { ...f, lines: fillInvoicePrices(f.lines, prices) } : f));
-  }, [pricesKey]);
+    if (Object.keys(prices).length > 0) changeForm((f) => ({ ...f, lines: fillInvoicePrices(f.lines, prices) }));
+  }, [pricesKey, changeForm]);
 
   // Items a line can name (none offered to someone who may not read items).
   const [items, setItems] = useState<OrderItem[]>([]);
@@ -244,15 +252,15 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
 
   function chooseReceipt(index: number, receiptId: string) {
     const receipt = receipts.find((r) => r.id === receiptId) ?? null;
-    setForm((f) => (f && grniAccountId ? { ...f, lines: f.lines.map((l, i) => (i === index ? matchLineToReceipt(l, receipt, grniAccountId) : l)) } : f));
+    if (grniAccountId) changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? matchLineToReceipt(l, receipt, grniAccountId) : l)) }));
   }
 
   const numbered = kind === 'ar' && !editingId && series !== null;
   const problem = form ? invoiceFormProblem(form, kind, parties, baseCurrency, locale, numbered) : null;
   const totals = form ? invoiceTotals(form) : null;
-  const edit = (change: Partial<InvoiceForm>) => setForm((f) => (f ? { ...f, ...change } : f));
+  const edit = (change: Partial<InvoiceForm>) => changeForm((f) => ({ ...f, ...change }));
   const editLine = (index: number, change: Partial<InvoiceLineForm>) =>
-    setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) } : f));
+    changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) }));
 
   function chooseParty(partyId: string) {
     const party = parties.find((p) => p.id === partyId);
@@ -365,6 +373,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const detailProjects = !!selected?.lines.some((l) => l.projectId);
   const tagging = projects.some((p) => p.isActive) || !!form?.lines.some((l) => l.projectId);
   const naming = items.some((i) => i.is_active) || !!form?.lines.some((l) => l.itemId);
+  const coding = !!form && (lineTaxCodes(taxCodes, form.invoiceDate, undefined).length > 0 || form.lines.some((l) => l.taxCodeId));
+  const detailTaxCodes = !!selected?.lines.some((l) => l.taxCode);
   const pricesNote = !naming ? null : kind === 'ap'
     ? (last && last.prices.length > 0 ? tr('ord.lastPrices', { currency: last.currency }) : null)
     : priceNote(lookup, locale);
@@ -372,7 +382,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const detailDiscounts = !!selected?.lines.some((l) => Number(l.discountAmount ?? 0) !== 0);
   const linked = (line: InvoiceLineForm) => !!line.goodsReceiptId || !!line.salesOrderLineId;
   function chooseItem(index: number, itemId: string) {
-    setForm((f) => (f ? { ...f, lines: f.lines.map((l, i) => (i === index ? lineWithItem(l, itemId, items, kind, listPrices) : l)) } : f));
+    changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? lineWithItem(l, itemId, items, kind, listPrices) : l)) }));
   }
 
   return (
@@ -459,7 +469,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                     <tr>
                       {matching && <th>{tr('inv.receipt')}</th>}
                       {naming && <th>{tr('inv.item')}</th>}
-                      <th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{kind === 'ar' && <th className="number">{tr('inv.discount')}</th>}<th className="number">{tr('inv.tax')}</th>
+                      <th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{kind === 'ar' && <th className="number">{tr('inv.discount')}</th>}{coding && <th>{tr('inv.taxCode')}</th>}<th className="number">{tr('inv.tax')}</th>
                       <th>{tr(`inv.${kind}.lineAccount`)}</th>{tagging && <th>{tr('jr.dim.projects')}</th>}<th className="number">{tr('inv.lineTotal')}</th><th aria-label={tr('inv.actions')} />
                     </tr>
                   </thead>
@@ -492,6 +502,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.quantity') })} className="number" inputMode="decimal" value={line.quantity} readOnly={!!line.goodsReceiptId} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.price') })} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
                           {kind === 'ar' && <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.discount') })} className="number" inputMode="decimal" value={line.discount ?? ''} onChange={(e) => editLine(index, { discount: e.target.value })} /></td>}
+                          {coding && (
+                            <td>
+                              <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.taxCode') })} value={line.taxCodeId ?? ''} onChange={(e) => editLine(index, { taxCodeId: e.target.value })}>
+                                <option value="">—</option>
+                                {lineTaxCodes(taxCodes, form.invoiceDate, line.taxCodeId).map((c) => <option key={c.id} value={c.id}>{c.code} ({c.rate}%)</option>)}
+                              </select>
+                            </td>
+                          )}
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.tax') })} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
                           <td>
                             <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} disabled={!!line.goodsReceiptId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
@@ -521,6 +539,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 </table>
               </div>
               {matching && <p className="muted full-line">{tr('inv.receiptHint')}</p>}
+              {coding && <p className="muted full-line">{tr('inv.taxCodeHint')}</p>}
               {pricesNote && <p className="muted full-line">{pricesNote}</p>}
               <div className="actions full-line">
                 <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyInvoiceLine()] })}>{tr('inv.addLine')}</button>
@@ -624,12 +643,12 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             </dl>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{detailDiscounts && <th className="number">{tr('inv.discount')}</th>}<th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
+                <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{detailDiscounts && <th className="number">{tr('inv.discount')}</th>}{detailTaxCodes && <th>{tr('inv.taxCode')}</th>}<th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
                 <tbody>
                   {selected.lines.map((l) => (
                     <tr key={l.lineNumber}>
                       <td>{l.lineNumber}</td>{detailItems && <td className="nowrap">{l.itemCode ?? ''}</td>}<td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
-                      <td className="number">{formatAmount(l.unitPrice)}</td>{detailDiscounts && <td className="number">{Number(l.discountAmount ?? 0) === 0 ? '' : formatAmount(l.discountAmount!)}</td>}<td className="number">{formatAmount(l.taxAmount)}</td>
+                      <td className="number">{formatAmount(l.unitPrice)}</td>{detailDiscounts && <td className="number">{Number(l.discountAmount ?? 0) === 0 ? '' : formatAmount(l.discountAmount!)}</td>}{detailTaxCodes && <td className="nowrap">{l.taxCode ?? ''}</td>}<td className="number">{formatAmount(l.taxAmount)}</td>
                       <td>{accountName(l.accountId)}</td>{detailProjects && <td>{l.projectId ? projectName(l.projectId) : ''}</td>}{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
                     </tr>
                   ))}

@@ -96,7 +96,7 @@ export type Invoice = {
 };
 
 export type InvoiceDetail = Invoice & {
-  lines: Array<{ lineNumber: number; description: string | null; quantity: string; unitPrice: string; discountAmount?: string; taxAmount: string; lineTotal: string; accountId: string;
+  lines: Array<{ taxCodeId?: string; taxCode?: string | null; lineNumber: number; description: string | null; quantity: string; unitPrice: string; discountAmount?: string; taxAmount: string; lineTotal: string; accountId: string;
     /** A supplier invoice line matched to a goods receipt. */
     goodsReceiptId?: string; goodsReceiptNumber?: string | null;
     /** A customer invoice line billing a sales order line. */
@@ -486,6 +486,8 @@ export type InvoiceLineForm = {
   description: string; quantity: string; unitPrice: string; taxAmount: string; accountId: string; goodsReceiptId: string; salesOrderLineId?: string;
   /** Customer invoices only: an amount off quantity x price, before tax ('' or left out for none). */
   discount?: string;
+  /** Its tax code ('' or left out for none): lib/invoice-tax.ts works out the tax from it. */
+  taxCodeId?: string;
   /** The project the line is income or cost of ('' or left out for none). */
   projectId?: string;
   /** The item the line sells or buys ('' or left out for none). A line matched to a goods receipt or order line takes that one's. */
@@ -655,6 +657,7 @@ export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
       accountId: l.accountId,
       goodsReceiptId: l.goodsReceiptId ?? '',
       ...(l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
+      ...(l.taxCodeId ? { taxCodeId: l.taxCodeId } : {}),
       ...(l.projectId ? { projectId: l.projectId } : {}),
       ...(l.itemId && !l.goodsReceiptId && !l.salesOrderLineId ? { itemId: l.itemId } : {}),
     })),
@@ -685,6 +688,7 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
       unitPrice: amountString(parseAmount(l.unitPrice)!),
       ...(kind === 'ar' && (l.discount ?? '').trim() && parseAmount(l.discount!)! > BigInt(0) ? { discountAmount: amountString(parseAmount(l.discount!)!) } : {}),
       taxAmount: amountString(parseAmount(l.taxAmount)!),
+      ...(l.taxCodeId ? { taxCodeId: l.taxCodeId } : {}),
       accountId: l.accountId,
       ...(kind === 'ap' && l.goodsReceiptId ? { goodsReceiptId: l.goodsReceiptId } : {}),
       ...(kind === 'ar' && l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),

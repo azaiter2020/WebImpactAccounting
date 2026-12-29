@@ -136,7 +136,7 @@ export function templateInvoiceForm(t: RecurringInvoice): InvoiceForm {
     currency: t.template.currency, rate: noRate(), taxAccountId: t.template.taxAccountId ?? '',
     lines: t.template.lines.map((l) => ({
       description: l.description ?? '', quantity: typed(l.quantity), unitPrice: typed(l.unitPrice), taxAmount: typed(l.taxAmount, true),
-      accountId: l.accountId, goodsReceiptId: '', ...(l.projectId ? { projectId: l.projectId } : {}), ...(l.itemId ? { itemId: l.itemId } : {}),
+      accountId: l.accountId, goodsReceiptId: '', ...(l.taxCodeId ? { taxCodeId: l.taxCodeId } : {}), ...(l.projectId ? { projectId: l.projectId } : {}), ...(l.itemId ? { itemId: l.itemId } : {}),
     })),
   };
 }
@@ -155,6 +155,7 @@ export function invoiceTemplateRequest(kind: Kind, form: InvoiceForm, parties: P
     ...(request.taxAccountId ? { taxAccountId: request.taxAccountId } : {}),
     lines: request.lines.map((l) => ({
       ...(l.description ? { description: l.description } : {}), quantity: l.quantity, unitPrice: l.unitPrice, taxAmount: l.taxAmount, accountId: l.accountId,
+      ...(l.taxCodeId ? { taxCodeId: l.taxCodeId } : {}),
       ...(l.projectId ? { projectId: l.projectId } : {}),
       ...(l.itemId ? { itemId: l.itemId } : {}),
     })),
