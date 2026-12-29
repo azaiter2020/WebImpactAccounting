@@ -198,6 +198,8 @@ const LB: ChartRow[] = [
   row('457', '45', 'LIABILITY', 'Dividends payable', 'أنصبة أرباح مستحقة الدفع', { bs: C, cf: 'FINANCING' }),
   row('461', null, 'ASSET', 'Sundry debtors', 'مدينون مختلفون', { bs: C, cf: 'OPERATING' }),
   row('462', null, 'LIABILITY', 'Sundry creditors', 'دائنون مختلفون', { bs: C, cf: 'OPERATING' }),
+  // What the opening balances screen loads against; at zero once everything is in.
+  row('471', null, 'ASSET', 'Opening balance clearing', 'وسيط الأرصدة الافتتاحية', { bs: C, cf: 'OPERATING' }),
   row('486', null, 'ASSET', 'Prepaid expenses', 'أعباء مدفوعة مسبقاً', { bs: C, cf: 'OPERATING' }),
   row('487', null, 'LIABILITY', 'Deferred income', 'إيرادات مقبوضة مسبقاً', { bs: C, cf: 'OPERATING' }),
   row('491', null, 'ASSET', 'Provision for doubtful debts', 'مؤونة الديون المشكوك في تحصيلها', { bs: C, cf: 'OPERATING', normalBalance: 'CREDIT' }),
