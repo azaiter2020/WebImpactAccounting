@@ -42,6 +42,8 @@ export interface ClosingRate {
   id: string;
   currency: string;
   rate: MoneyInput;
+  /** Recorded the other way round (1 USD = 89,500 LBP): the balance is divided by it. */
+  inverse?: boolean;
 }
 
 export interface RevaluationLine {
@@ -64,13 +66,15 @@ export function revalue(
   const lines: RevaluationLine[] = [];
   for (const b of balances) {
     const rate = byCurrency.get(b.currency);
-    if (!rate) { missing.add(b.currency); continue; }
-    const revalued = Money.round(Money.mul(b.balanceTxn, rate.rate), minorUnits);
+    // The rate as it is stored on the lines. The amount comes from the rate as recorded, which loses nothing to rounding.
+    const stated = rate && Money.toString(rate.inverse ? Money.div(1, rate.rate) : rate.rate, 8);
+    if (!rate || !stated || Money.isZero(stated)) { missing.add(b.currency); continue; }
+    const revalued = Money.round(rate.inverse ? Money.div(b.balanceTxn, rate.rate) : Money.mul(b.balanceTxn, rate.rate), minorUnits);
     const difference = Money.sub(revalued, b.carryingFunc);
     lines.push({
       accountId: b.accountId, currency: b.currency,
       balanceTxn: Money.toString(b.balanceTxn, 6), carryingFunc: Money.toString(b.carryingFunc),
-      exchangeRateId: rate.id, rate: Money.toString(rate.rate, 8),
+      exchangeRateId: rate.id, rate: stated,
       revaluedFunc: Money.toString(revalued), difference: Money.toString(difference),
     });
   }
@@ -255,17 +259,18 @@ async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise
   }));
   const currencies = [...new Set(foreign.map((b) => b.currency))];
   const rates = currencies.length === 0 ? { rows: [] } : await pg.query(
-    `SELECT DISTINCT ON (from_currency) id, from_currency, rate
-     FROM exchange_rate
-     WHERE from_currency = ANY($1::text[]) AND to_currency = $2 AND rate_type = $3
+    // Recorded either way round: the latest one counts.
+    `SELECT DISTINCT ON (r.currency) id, r.currency, rate, r.inverse
+     FROM exchange_rate, LATERAL (SELECT from_currency = $2 AS inverse, CASE WHEN from_currency = $2 THEN to_currency ELSE from_currency END AS currency) r
+     WHERE ((from_currency = ANY($1::text[]) AND to_currency = $2) OR (from_currency = $2 AND to_currency = ANY($1::text[]))) AND rate_type = $3
        AND ($4::text IS NULL OR source = $4) AND (NOT $5 OR is_official)
        AND effective_at < ($6::date + 1)::timestamptz
        AND (tenant_id IS NULL OR tenant_id = $7)
-     ORDER BY from_currency, effective_at DESC, (tenant_id IS NOT NULL) DESC`,
+     ORDER BY r.currency, effective_at DESC, (tenant_id IS NOT NULL) DESC, r.inverse`,
     [currencies, entity.base_currency, policy.rate_type, policy.rate_source, policy.official_rates_only, asOf, input.tenantId]
   );
   const { lines, missingRates } = revalue(
-    foreign, rates.rows.map((r: any) => ({ id: r.id, currency: r.from_currency, rate: r.rate })), Number(entity.minor_units ?? 2)
+    foreign, rates.rows.map((r: any) => ({ id: r.id, currency: r.currency, rate: r.rate, inverse: r.inverse })), Number(entity.minor_units ?? 2)
   );
   if (missingRates.length > 0) {
     const which = `${policy.rate_type}${policy.rate_source ? ` (source ${policy.rate_source})` : ''}${policy.official_rates_only ? ', official' : ''}`;

@@ -33,7 +33,7 @@ Implementation and test columns checked against the code on 2026-12-26. "Built, 
 | AUTH-12 | Platform operator separation | Operators hold only `platform.*` permissions; 403 on tenant data | See T-031 in the task register | Tests | 🟢 Built, tested |
 | AUTH-13 | Break-glass procedure | — | — | — | 🔴 Not built (T-031, awaiting a decision) |
 | AUTH-14 | Audit all auth events | `auth.login`, `auth.refresh`, `auth.logout`, `auth.mfa_change` events (`identity/routes.ts`) | Audit tests | Tests | 🟢 Built, tested |
-| AUTH-15 | API rate limit | `RATE_LIMIT_MAX` per `RATE_LIMIT_WINDOW_MS` (100 a minute) for each signed-in user, by verified access token; by address without one (`utils/rate-limit-key.ts`, 2026-12-26). Until then it was by address only, and every user of the web app came from the web server's address, so they all shared one allowance. Sign-in, password reset and email confirmation have their own tighter limits | `rate-limit-key.test.ts` (two users from one address, forged and refresh tokens) | Tests | 🟢 Built, tested |
+| AUTH-15 | API rate limit | `RATE_LIMIT_USER_MAX` per `RATE_LIMIT_WINDOW_MS` (600 a minute) for each signed-in user, by verified access token; `RATE_LIMIT_MAX` (100 a minute) by address without one (`utils/rate-limit-key.ts`, 2026-12-26). Until then it was by address only, and every user of the web app came from the web server's address, so they all shared one allowance. Sign-in, password reset and email confirmation have their own tighter limits | `rate-limit-key.test.ts` (two users from one address, forged and refresh tokens) | Tests | 🟢 Built, tested |
 
 ---
 

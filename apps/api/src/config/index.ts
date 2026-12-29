@@ -43,7 +43,10 @@ const EnvSchema = z.object({
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
+  /** Requests per window: by address when signed out (signing in, above all), and per session for renewing it. */
   RATE_LIMIT_MAX: z.coerce.number().default(100),
+  /** The same for each signed-in user. One screen can make over 30 requests; never less than RATE_LIMIT_MAX. */
+  RATE_LIMIT_USER_MAX: z.coerce.number().default(600),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(60000),
   /** Proxies whose X-Forwarded-For is believed: a hop count or addresses/CIDRs (utils/rate-limit-key.ts). Unset: none. */
   TRUST_PROXY: z.string().optional(),

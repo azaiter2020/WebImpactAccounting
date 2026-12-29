@@ -48,7 +48,10 @@ export function RateField({ id, token, currency, baseCurrency, date, value, onCh
       />
       {offer && offered !== value.rate && (
         <span className="muted">
-          {t('rf.recorded', { rate: offered ?? '', type: describeRateType(offer.rateType, locale).toLowerCase(), date: offer.effectiveAt.slice(0, 10) })}{' '}
+          {t(offer.inverseOf ? 'rf.recordedInverse' : 'rf.recorded', {
+            rate: offered ?? '', type: describeRateType(offer.rateType, locale).toLowerCase(), date: offer.effectiveAt.slice(0, 10),
+            currency, base: baseCurrency, inverse: offer.inverseOf?.toLocaleString('en-US', { maximumFractionDigits: 8 }) ?? '',
+          })}{' '}
           <button
             className="link-button"
             type="button"

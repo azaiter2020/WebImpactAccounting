@@ -89,3 +89,21 @@ test('the same in Arabic', async ({ page }) => {
   await expect(page.getByLabel('تذهب البضاعة إلى').locator('option')).toHaveText(
     ['اختر إلى من تذهب البضاعة', 'استخدام داخلي (بلا عميل)', 'C-1 · متجر الأرز', 'C-2 · Olive Store (موقوف البيع)']);
 });
+
+test('the warehouse opens the sales orders without the customers it may not see', async ({ page }) => {
+  const asked: string[] = [];
+  await openApp(page, '/ar/orders', {
+    permissions: ['sales.order.read'], without: ['ar.customer.read', 'sales.order.create'],
+    answers: (call) => {
+      asked.push(call.path);
+      if (call.path === `${base}/customers` || call.path === '/api/v1/currencies') return { status: 403, body: { error: 'Insufficient permissions', code: 'permission_denied' } };
+      if (call.path === `${base}/sales-orders`) return { body: { orders: [] } };
+      if (call.path === `${base}/items`) return { body: { items: [item] } };
+      return call.path === `${base}/warehouses` ? { body: { warehouses: [warehouse] } } : null;
+    },
+  });
+  await expect.poll(() => asked).toContain(`${base}/warehouses`);
+  await expect(page.getByRole('heading', { name: 'Sales orders', exact: true })).toBeVisible();
+  await expect(page.getByText('Part of this screen could not be loaded')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New order' })).toHaveCount(0);
+});

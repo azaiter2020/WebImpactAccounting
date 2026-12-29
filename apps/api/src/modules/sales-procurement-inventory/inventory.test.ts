@@ -381,6 +381,10 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     const keeper = (await login(app, (await data.user('issue-keeper', { tenant: T, role: 'warehouse_operator' })).email)).accessToken;
     expect((await call(app, 'GET', `/entities/${T.entityId}/goods-issues/customers`, { token: keeper })).status).toBe(200);
     expect((await call(app, 'GET', `/entities/${T.entityId}/customers`, { token: keeper })).status).toBe(403);
+    // And the orders to deliver and take back, to read only.
+    expect((await call(app, 'GET', `/entities/${T.entityId}/sales-order-lines/to-deliver`, { token: keeper })).body.lines).toHaveLength(1);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/sales-order-lines/to-return`, { token: keeper })).status).toBe(200);
+    expect((await call(app, 'POST', `/entities/${T.entityId}/sales-orders/${order.body.id}/cancel`, { token: keeper })).status).toBe(403);
     const auditor = (await login(app, (await data.user('issue-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
     expect((await call(app, 'GET', `/entities/${T.entityId}/goods-issues/customers`, { token: auditor })).status).toBe(403);
     expect(await stock(main)).toMatchObject({ quantity: '19.000000' });

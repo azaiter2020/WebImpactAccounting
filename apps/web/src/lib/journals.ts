@@ -9,7 +9,7 @@ import { ApiError, readApiError } from './api-error';
 import { can, type Access } from './access';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
 import { itemLabel, type TagKind, type TagLists } from './structure';
-import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
+import { RATE_SCALE, amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
@@ -615,22 +615,32 @@ export function journalRequest(form: JournalForm, functionalCurrency: string): J
 // The currencies a journal can be in: listCurrencies in ./currencies.
 
 /** A recorded rate offered for the journal. */
-export type SuggestedRate = { id?: string; rate: number; rateType: string; effectiveAt: string; source: string };
+export type SuggestedRate = {
+  id?: string; rate: number; rateType: string; effectiveAt: string; source: string;
+  /** The rate as recorded, when that is the other way round (1 USD = 89,500 LBP): `rate` is then 1 over it. */
+  inverseOf?: number;
+};
 
 /**
  * The latest recorded rate from `from` to `to` on or before the date: a spot
- * rate if there is one, else a rate of any type. Null when none is recorded.
+ * rate if there is one, else a rate of any type. A rate recorded the other way
+ * round counts too, as the API counts it. Null when none is recorded.
  */
 export async function suggestRate(
   token: string, from: string, to: string, date: string, fetcher: Fetch = fetch
 ): Promise<SuggestedRate | null> {
-  for (const rateType of ['SPOT', null]) {
-    const query = new globalThis.URLSearchParams({ fromCurrency: from, toCurrency: to, effectiveTo: `${date}T23:59:59.999Z`, limit: '1' });
+  const latest = async (fromCurrency: string, toCurrency: string, rateType: string | null): Promise<SuggestedRate | undefined> => {
+    const query = new globalThis.URLSearchParams({ fromCurrency, toCurrency, effectiveTo: `${date}T23:59:59.999Z`, limit: '1' });
     if (rateType) query.set('rateType', rateType);
     const response = await fetcher(`/api/v1/exchange-rates?${query}`, { headers: headers(token), cache: 'no-store' });
     if (!response.ok) throw await failure(response, 'Unable to load the exchange rates');
-    const found: SuggestedRate | undefined = (await response.json()).rates[0];
-    if (found) return found;
+    return (await response.json()).rates[0];
+  };
+  for (const rateType of ['SPOT', null]) {
+    const [direct, other] = await Promise.all([latest(from, to, rateType), latest(to, from, rateType)]);
+    const rate = other ? Number((1 / other.rate).toFixed(RATE_SCALE)) : 0;
+    if (other && rate > 0 && (!direct || Date.parse(other.effectiveAt) > Date.parse(direct.effectiveAt))) return { ...other, rate, inverseOf: other.rate };
+    if (direct) return direct;
   }
   return null;
 }

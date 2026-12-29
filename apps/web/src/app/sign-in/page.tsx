@@ -1,5 +1,6 @@
 'use client';
 
+import { can } from '../../lib/access';
 import { ApiError, errorText } from '../../lib/api-error';
 import {
   ArrowRight, Briefcase, Building2, Check, ChevronRight, Eye, EyeOff, Fingerprint, LoaderCircle, Lock,
@@ -31,7 +32,7 @@ const otherFactors = (methods: string[], current: Factor): Factor[] =>
  * screens work on. Also where "Switch entity" and "Switch company" lead.
  */
 export default function SignInPage() {
-  const { ready, session, setSession, signOut } = useSession();
+  const { ready, session, setSession, signOut, access } = useSession();
   const { t } = useLocale();
   const [form, setForm] = useState({ email: '', password: '', mfaCode: '' });
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -333,6 +334,7 @@ export default function SignInPage() {
           <h2>{t('signIn.entity')}</h2>
           {!entities && !error && <p className="muted"><LoaderCircle size={16} className="spin" aria-hidden="true" /> {t('signIn.loading')}</p>}
           {entities?.length === 0 && <p className="empty">{t('signIn.noEntity')}</p>}
+          {entities?.length === 0 && can(access, 'addEntity') && <p><a className="button" href="/entities">{t('signIn.addEntity')}</a></p>}
           {entities && entities.length > 0 && (
             <ul className="choice-list">
               {entities.map((entity) => (

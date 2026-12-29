@@ -31,7 +31,7 @@ import { requireTenantContext } from './middleware/tenant-context.js';
 import { databaseRefusal, conflictRefusal, valueTooLargeRefusal } from './utils/database-refusal.js';
 import { RequestAnswered } from './middleware/answered.js';
 import { RequestValidationError, invalidUuidRefusal, validationIssue } from './utils/request-validation.js';
-import { rateLimitKey, trustProxySetting } from './utils/rate-limit-key.js';
+import { rateLimitKey, rateLimitMax, trustProxySetting } from './utils/rate-limit-key.js';
 import { tokenKeys } from './utils/jwt-keys.js';
 import {
   BUSINESS_COUNTS_SQL, REPLICATION_SQL, RequestMetrics, businessFamilies, cachedReader, parseRedisInfo, poolFamilies, queueFamilies, redisFamilies,
@@ -106,7 +106,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   // Rate limiting
   await fastify.register(rateLimit, {
-    max: env.RATE_LIMIT_MAX,
+    max: rateLimitMax(env),
     timeWindow: env.RATE_LIMIT_WINDOW_MS,
     // Per signed-in user; by address only without a valid access token.
     keyGenerator: (request) => rateLimitKey(request, tokenKeys(env), { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }),

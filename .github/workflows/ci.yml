@@ -128,6 +128,13 @@ jobs:
         run: |
           node packages/db/dist/migrate.js down 20261206100000
           node packages/db/dist/migrate.js up
+      # As on a new server: made once, then given a new password.
+      - name: Create the first platform operator
+        run: |
+          node --test scripts/create-operator.test.mjs
+          export OPERATOR_PASSWORD="$(openssl rand -hex 16)"
+          npm run operator:create -- --email operator@example.test | grep Created
+          npm run operator:create -- --email operator@example.test | grep 'New password'
       # Identity, tenant isolation (RLS), audit trail, role permissions,
       # segregation of duties and the API smoke suite.
       - name: Run API integration tests

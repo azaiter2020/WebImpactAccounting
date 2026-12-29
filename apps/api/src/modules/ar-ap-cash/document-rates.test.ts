@@ -137,6 +137,14 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     expect(usd.status).toBe(400);
     expect(usd.body.error).toBe('A USD document has exchange rate 1');
 
+    // Recorded the other way round, it counts as 1 over it.
+    const usdEur = (await data.owner.query(
+      `INSERT INTO exchange_rate (tenant_id, from_currency, to_currency, rate_type, rate, effective_at, source)
+       VALUES ($1, 'USD', 'EUR', 'SPOT', 0.9, '2026-12-01T00:00:00Z', 'MANUAL') RETURNING id`, [T.tenantId]
+    )).rows[0].id as string;
+    expect((await arInvoice({ exchangeRateId: usdEur, exchangeRate: '1.11111111' })).body.exchangeRate).toBe('1.11111111');
+    expect((await arInvoice({ exchangeRateId: usdEur, exchangeRate: 0.9 })).body.code).toBe('rate_mismatch');
+
     const created = await arInvoice({ exchangeRateId: recorded });
     expect(created.status).toBe(201);
     expect(created.body.exchangeRate).toBe('1.08000000');
