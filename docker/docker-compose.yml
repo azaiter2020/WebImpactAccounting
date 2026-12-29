@@ -2,8 +2,10 @@
 # repository. For everyday development use the docker-compose.yml at the repo root (database and
 # Redis only) with "npm run dev".
 #
-# Passwords and keys come from the environment (your shell or docker/.env, which git ignores);
-# compose stops if one is missing. DB_PASSWORD must match .secrets/db_password.txt; API_DB_PASSWORD
+# docs/SERVER_SETUP.md takes you through setting up a real server.
+#
+# Passwords, keys and settings come from the environment (your shell or docker/.env, which git ignores;
+# copy docker/.env.example); compose stops if a password or key is missing. DB_PASSWORD must match .secrets/db_password.txt; API_DB_PASSWORD
 # is the impact_api role's password; JWT_SECRET and ENCRYPTION_KEK are at least 32 characters.
 # Keep a copy of ENCRYPTION_KEK apart from the database backups: it opens the users' authenticator secrets.
 #
@@ -16,13 +18,23 @@
 #   DATABASE_URL=postgresql://impact_erp:<DB_PASSWORD>@localhost:5432/impact_erp npm run db:migrate:up
 #   docker compose -f docker/docker-compose.yml exec -T postgres psql -U impact_erp -d impact_erp \
 #     -v api_password=<API_DB_PASSWORD> < scripts/create-api-db-role.sql
-#   docker compose -f docker/docker-compose.yml up -d --build api app worker proxy
+#   docker compose -f docker/docker-compose.yml up -d --build api app worker proxy backup monitor
+#
+# These start again by themselves after a crash or a reboot. "backup" copies the database and the
+# attached files every night to BACKUP_DIR; "monitor" emails ALERT_EMAIL when something stops.
 version: '3.8'
+
+# Named without a value: passed on only if set, so an unset one keeps the app's own default.
+x-mail: &mail
+  MAIL_TRANSPORT:
+  SMTP_URL:
+  MAIL_FROM:
 
 services:
   postgres:
     image: postgres:17-alpine
     container_name: impact-erp-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: impact_erp
       POSTGRES_USER: impact_erp
@@ -48,6 +60,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: impact-erp-redis
+    restart: unless-stopped
     command: redis-server --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
     volumes:
       - redisdata:/data
@@ -64,6 +77,7 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.api
     container_name: impact-erp-api
+    restart: unless-stopped
     # Lets the browser that prints PDFs keep its sandbox (see Dockerfile.api).
     security_opt:
       - seccomp=./seccomp-chromium.json
@@ -79,7 +93,9 @@ services:
       # One proxy in front: the proxy service below. Another one before it (a CDN, a load balancer)
       # needs more than a higher number here: Caddy must be told to trust it too (trusted_proxies).
       TRUST_PROXY: ${TRUST_PROXY:-1}
+      RATE_LIMIT_MAX:
       NODE_ENV: ${NODE_ENV:-development}
+      <<: *mail
     ports:
       # This machine only: whoever reaches it directly could claim any address (TRUST_PROXY).
       - "127.0.0.1:3001:3001"
@@ -105,6 +121,7 @@ services:
         # The API's address as this container sees it; read when the image is built, not when it starts.
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api:3001}
     container_name: impact-erp-app
+    restart: unless-stopped
     ports:
       # This machine only: it passes on the X-Forwarded-For it is sent.
       - "127.0.0.1:3000:3000"
@@ -142,6 +159,7 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.worker
     container_name: impact-erp-worker
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://impact_erp:${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}@postgres:5432/impact_erp
       # RLS-restricted role (scripts/create-api-db-role.sql). Must connect directly or via a
@@ -152,6 +170,7 @@ services:
       ENCRYPTION_KEK: ${ENCRYPTION_KEK:?set ENCRYPTION_KEK (at least 32 characters)}
       CORS_ORIGIN: ${SITE_ADDRESS:-http://localhost}
       NODE_ENV: ${NODE_ENV:-development}
+      <<: *mail
     depends_on:
       postgres:
         condition: service_healthy
@@ -163,6 +182,62 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
+
+  # A copy of the database and the attached files every night (backup.sh). BACKUP_DIR should be another
+  # disk or a network folder: a copy on the same disk is lost with it.
+  backup:
+    image: postgres:17-alpine
+    container_name: impact-erp-backup
+    restart: unless-stopped
+    init: true
+    command: ["sh", "/backup.sh", "loop"]
+    environment: &backup-env
+      PGHOST: postgres
+      PGUSER: impact_erp
+      PGDATABASE: impact_erp
+      PGPASSWORD: ${DB_PASSWORD:?set DB_PASSWORD (the impact_erp password, same as .secrets/db_password.txt)}
+      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+      TZ: ${TZ:-Asia/Beirut}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:-../backups}:/backups
+      - backupstate:/state
+      - attachments:/attachments:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Not started with the others: "docker compose ... run --rm restore" (restore.sh).
+  restore:
+    image: postgres:17-alpine
+    profiles: [restore]
+    entrypoint: ["sh", "/restore.sh"]
+    environment: *backup-env
+    volumes:
+      - ./restore.sh:/restore.sh:ro
+      - ${BACKUP_DIR:-../backups}:/backups:ro
+      - attachments:/attachments
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Emails ALERT_EMAIL when a part stops, backups are late or the disk fills up (apps/api/src/monitor.ts).
+  # It is in the worker's image and holds no database password.
+  monitor:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.worker
+    container_name: impact-erp-monitor
+    restart: unless-stopped
+    command: ["node", "--use-system-ca", "apps/api/dist/monitor.js"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+      ALERT_EMAIL:
+      HEARTBEAT_URL:
+      <<: *mail
+    volumes:
+      - backupstate:/state:ro
 
   pgbouncer:
     image: edoburu/pgbouncer:latest
@@ -208,5 +283,6 @@ volumes:
   pgdata:
   redisdata:
   attachments:
+  backupstate:
   caddydata:
   pgadmindata:

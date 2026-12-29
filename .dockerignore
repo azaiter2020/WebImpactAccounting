@@ -3,6 +3,7 @@
 .github
 .secrets
 storage
+backups
 **/node_modules
 **/.next
 **/dist

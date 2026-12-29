@@ -49,6 +49,9 @@ test-results/
 # Attached files kept by the API in development (ATTACHMENT_DIR)
 /storage/
 
+# Backups made by docker/backup.sh (BACKUP_DIR)
+/backups/
+
 # Docker
 docker-compose.override.yml
 
