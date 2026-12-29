@@ -193,9 +193,9 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
     const step = async () => (await checklist()).body.steps[4];
     expect((await step())).toMatchObject({ code: 'FX_REVALUATION', fx: { hasPolicy: false, currencies: [], run: null, pending: false, settled: true } });
 
-    // A euro balance on an account marked for revaluation.
+    // A euro balance on an account that is neither marked for revaluation nor a customer's, supplier's or bank account.
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'FX') RETURNING id`, [T.entityId])).rows[0].id;
-    const [euros, equity] = await Promise.all([['1130', 'ASSET', 'DEBIT', true], ['3000', 'EQUITY', 'CREDIT', false]].map(async ([code, type, normal, fx]) => (await data.owner.query(
+    const [euros, equity] = await Promise.all([['1130', 'ASSET', 'DEBIT', false], ['3000', 'EQUITY', 'CREDIT', false]].map(async ([code, type, normal, fx]) => (await data.owner.query(
       `INSERT INTO account (chart_of_accounts_id, code, name_en, name_ar, account_type, normal_balance, active_from, fx_revaluation)
        VALUES ($1, $2, $2, $2, $3, $4, '2026-01-01', $5) RETURNING id`, [coa, code, type, normal, fx])).rows[0].id));
     const posted = await data.journal(T, author, 'POSTED');
@@ -208,6 +208,21 @@ describe.skipIf(!integrationEnabled)('period close checklist', () => {
         `INSERT INTO journal_line (journal_id, line_number, account_id, debit_func, credit_func, currency, exchange_rate)
          VALUES ($1, 2, $2, 0, 110, 'USD', 1)`, [posted, equity]);
     });
+    expect((await step()).fx).toMatchObject({ hasPolicy: false, currencies: [], settled: true });
+    // With no policy nothing is marked, but a bank account in euros still has to be revalued.
+    const bank = (await data.owner.query(
+      `INSERT INTO cash_account (tenant_id, legal_entity_id, code, name, account_type, currency, gl_account_id) VALUES ($1, $2, 'FX-EUR', 'Euro bank', 'BANK', 'EUR', $3) RETURNING id`,
+      [T.tenantId, T.entityId, euros])).rows[0].id;
+    expect((await step()).fx).toMatchObject({ hasPolicy: false, currencies: ['EUR'], run: null, settled: false });
+    expect((await sign('FX_REVALUATION', { status: 'DONE' })).body.code).toBe('fx_not_revalued');
+    // Once there is a policy, only the accounts it marks count.
+    const policy = (await data.owner.query(
+      `INSERT INTO fx_revaluation_policy (tenant_id, legal_entity_id, rate_type, unrealized_gain_account_id, unrealized_loss_account_id, approval_reference, updated_by)
+       VALUES ($1, $2, 'CLOSING', $3, $3, 'Board 2026-01', $4) RETURNING legal_entity_id`, [T.tenantId, T.entityId, equity, author])).rows[0].legal_entity_id;
+    expect((await step()).fx).toMatchObject({ hasPolicy: true, currencies: [], settled: true });
+    await data.owner.query('DELETE FROM fx_revaluation_policy WHERE legal_entity_id = $1', [policy]);
+    await data.owner.query('DELETE FROM cash_account WHERE id = $1', [bank]);
+    await data.owner.query('UPDATE account SET fx_revaluation = true WHERE id = $1', [euros]);
     expect((await step()).fx).toMatchObject({ currencies: ['EUR'], run: null, settled: false });
     expect((await sign('FX_REVALUATION', { status: 'DONE' })).body).toMatchObject({ code: 'fx_not_revalued', details: { currencies: 'EUR' } });
 
