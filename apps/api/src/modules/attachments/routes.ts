@@ -91,7 +91,7 @@ const OPENS: Readonly<Record<string, readonly string[]>> = {
   // A cash entry is opened on the cash screens or as its journal.
   cash_transaction: ['cash.transfer.create', 'cash.account.manage', 'accounting.reconcile', 'accounting.journal.read'],
   project: ['projects.project.read'],
-  bank_statement: ['accounting.reconcile'],
+  bank_statement: ['accounting.reconcile', 'cash.statement.read'],
 };
 /** The kinds of record these permissions open. */
 export const openableKinds = (permissions: readonly string[]): string[] =>

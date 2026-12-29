@@ -55,6 +55,8 @@ export default function BankReconciliationPage() {
   const loads = useLoads();
   const { settle, watch } = loads;
   const mayBook = can(access, 'bookBankEntries');
+  /** False for those who only look (auditors): nothing is entered, matched or removed. */
+  const mayReconcile = can(access, 'reconcileBank');
   const [ledger, setLedger] = useState<Account[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [booking, setBooking] = useState<Booking | null>(null);
@@ -321,9 +323,9 @@ export default function BankReconciliationPage() {
           <section className="panel">
             <div className="panel-head">
               <h2>{t('bank.statements')}</h2>
-              {!form && <button className="button" type="button" onClick={startForm} disabled={statements === null}><Plus size={16} aria-hidden="true" /> {t('bank.new')}</button>}
+              {!form && mayReconcile && <button className="button" type="button" onClick={startForm} disabled={statements === null}><Plus size={16} aria-hidden="true" /> {t('bank.new')}</button>}
             </div>
-            <p className="muted">{t('bank.intro')}</p>
+            {mayReconcile && <p className="muted">{t('bank.intro')}</p>}
 
             {form && (
               <form className="statement-form" onSubmit={(e) => void save(e)} noValidate>
@@ -467,7 +469,7 @@ export default function BankReconciliationPage() {
             <div className="panel-head">
               <h2 id="statement-title">{t('bank.statementOf', { date: selected.statementDate, code: selected.cashAccount.code })}</h2>
               <div className="actions">
-                {selected.lines.some((l) => l.status !== 'MATCHED' && l.suggestion) && (
+                {mayReconcile && selected.lines.some((l) => l.status !== 'MATCHED' && l.suggestion) && (
                   <button className="button" type="button" disabled={busy}
                     onClick={() => void act(async () => {
                       const done = await matchSuggested(token, entityId, selected.id);
@@ -477,7 +479,7 @@ export default function BankReconciliationPage() {
                   </button>
                 )}
                 <Link className="button secondary" href={`/cash/bank/print?id=${selected.id}`}><Printer size={16} aria-hidden="true" /> {t('bankprint.open')}</Link>
-                {selected.lines.every((l) => l.status !== 'MATCHED') && (
+                {mayReconcile && selected.lines.every((l) => l.status !== 'MATCHED') && (
                   <ConfirmButton key={selected.id} disabled={busy} question={t('bank.removeAsk', { count: selected.lines.length })}
                     onConfirm={() => void act(async () => { await deleteStatement(token, entityId, selected.id); setSelected(null); }, t('bank.removed'))}>
                     <Trash2 size={16} aria-hidden="true" /> {t('bank.remove')}
@@ -507,7 +509,7 @@ export default function BankReconciliationPage() {
                 <tbody>
                   {selected.lines.map((line) => (
                     <Fragment key={line.id}>
-                      <LineRow line={line} book={selected.unmatchedBook} busy={busy} choice={choice[line.id] ?? ''}
+                      <LineRow line={line} book={selected.unmatchedBook} busy={busy} mayMatch={mayReconcile} choice={choice[line.id] ?? ''}
                         onChoose={(id) => setChoice((c) => ({ ...c, [line.id]: id }))} label={entryLabel}
                         onMatch={(entry) => void act(() => matchLine(token, entityId, line.id, entry), t('bank.matched', { line: line.lineNumber, number: entry.number }))}
                         onUndo={() => void act(() => unmatchLine(token, entityId, line.id), t('bank.unmatched', { line: line.lineNumber }))}
@@ -621,8 +623,10 @@ export default function BankReconciliationPage() {
   );
 }
 
-function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, onFiles, filesOpen, label, recordHref }: {
-  line: StatementLine; book: BookEntry[]; busy: boolean; choice: string; label: (e: BookEntry) => string;
+function LineRow({ line, book, busy, mayMatch, choice, onChoose, onMatch, onUndo, onBook, onFiles, filesOpen, label, recordHref }: {
+  line: StatementLine; book: BookEntry[]; busy: boolean; choice: string;
+  /** Offer matching and undoing a match. */
+  mayMatch: boolean; label: (e: BookEntry) => string;
   onChoose: (id: string) => void; onMatch: (entry: BookEntry) => void; onUndo: () => void;
   /** Book the line against an income or expense account (null: not offered). */
   onBook: (() => void) | null;
@@ -644,7 +648,7 @@ function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, 
         {line.match ? (
           <span className="match-cell">
             <span className="state tone-success"><Check size={14} aria-hidden="true" /> {label(line.match)}</span>
-            {!bookedFromLine(line.match) && (
+            {mayMatch && !bookedFromLine(line.match) && (
               <button className="icon-button" type="button" disabled={busy} title={t('bank.undo')} aria-label={`${t('bank.undo')} ${line.lineNumber}`} onClick={onUndo}><Undo2 size={16} aria-hidden="true" /></button>
             )}
             {onFiles && (
@@ -652,6 +656,8 @@ function LineRow({ line, book, busy, choice, onChoose, onMatch, onUndo, onBook, 
                 title={t('bank.entryFiles', { number: line.match.number })} aria-label={t('bank.entryFiles', { number: line.match.number })}><Paperclip size={16} aria-hidden="true" /></button>
             )}
           </span>
+        ) : !mayMatch ? (
+          <span className="muted">{t('bank.notMatched')}</span>
         ) : options.length === 0 ? (
           <span className="match-cell">
             <span className="muted">{t('bank.noCandidate')}</span>

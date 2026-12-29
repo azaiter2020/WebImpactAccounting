@@ -42,6 +42,7 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
   let adminId: string;
   let accountant: string;
   let clerk: string;
+  let auditor: string;
   const gl: Record<string, string> = {};
   const cash: Record<string, string> = {};
   let customer: string;
@@ -64,6 +65,7 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     admin = (await login(app, adminUser.email)).accessToken;
     accountant = (await login(app, (await data.user('rec-chief', { tenant: T, role: 'chief_accountant' })).email)).accessToken;
     clerk = (await login(app, (await data.user('rec-clerk', { tenant: T, role: 'ar_clerk' })).email)).accessToken;
+    auditor = (await login(app, (await data.user('rec-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
     const coa = (await data.owner.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Rec') RETURNING id`, [T.entityId])).rows[0].id;
     for (const [key, code, type, normal] of [
       ['till', '1110', 'ASSET', 'DEBIT'], ['bank', '1120', 'ASSET', 'DEBIT'], ['receivable', '1200', 'ASSET', 'DEBIT'], ['payable', '2100', 'LIABILITY', 'CREDIT'],
@@ -148,6 +150,20 @@ describe.skipIf(!integrationEnabled)('bank reconciliation', () => {
     });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     expect((await enter({ idempotencyKey: key, closingBalance: 565, lines: [{ date: '2026-12-03', amount: 565 }] })).body.id).toBe(made.body.id);
+
+    // An auditor opens it (and picks the account), but changes nothing.
+    const look = (rest: string, token = auditor) => call(app, 'GET', path(rest), { token });
+    const seen = await look(`bank-statements/${made.body.id}`);
+    expect(seen.status, JSON.stringify(seen.body)).toBe(200);
+    expect((await look(`bank-statements?cashAccountId=${cash.bank}`)).body.statements.map((s: { id: string }) => s.id)).toContain(made.body.id);
+    expect((await look('cash-accounts')).status).toBe(200);
+    expect((await look(`attachments?ownerType=bank_statement&ownerId=${made.body.id}`)).status).toBe(200);
+    expect((await look(`bank-statements/${made.body.id}`, clerk)).status).toBe(403);
+    expect((await enter({ closingBalance: 1, lines: [{ date: '2026-12-02', amount: 1 }] }, auditor)).status).toBe(403);
+    const firstLine = seen.body.lines[0];
+    expect((await match(firstLine.id, { kind: firstLine.suggestion.kind, id: firstLine.suggestion.id }, auditor)).status).toBe(403);
+    expect((await call(app, 'POST', path(`bank-statements/${made.body.id}/match-suggested`), { token: auditor, body: {} })).status).toBe(403);
+    expect((await call(app, 'DELETE', path(`bank-statements/${made.body.id}`), { token: auditor })).status).toBe(403);
 
     const before = await read(made.body.id);
     expect(before).toMatchObject({ cashAccount: { code: 'BANK' }, statementDate: '2026-12-15', openingBalance: '0.0000', closingBalance: '565.0000', reference: 'DEC-1' });
