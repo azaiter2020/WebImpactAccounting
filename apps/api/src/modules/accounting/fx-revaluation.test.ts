@@ -20,6 +20,15 @@ describe('revalue', () => {
     expect(lines[0]).toMatchObject({ exchangeRateId: 'r-eur', rate: '1.15000000', balanceTxn: '1000.000000' });
   });
 
+  it('divides by a rate recorded the other way round, without rounding it first', () => {
+    const { lines, missingRates } = revalue([
+      { accountId: 'customers', currency: 'LBP', balanceTxn: '49672500', carryingFunc: '554.84' },
+      { accountId: 'other', currency: 'XXX', balanceTxn: '10', carryingFunc: '12' },
+    ], [{ id: 'usd-lbp', currency: 'LBP', rate: '89500', inverse: true }, { id: 'huge', currency: 'XXX', rate: '99999999999', inverse: true }], 2);
+    expect(lines).toEqual([expect.objectContaining({ exchangeRateId: 'usd-lbp', rate: '0.00001117', revaluedFunc: '555.0000', difference: '0.1600' })]);
+    expect(missingRates).toEqual(['XXX']);
+  });
+
   it('drafts the journal against the gain and loss accounts, netted when they are one account', () => {
     const lines = revalue([
       { accountId: 'bank', currency: 'EUR', balanceTxn: '1000', carryingFunc: '1100' },
@@ -205,7 +214,12 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
   });
 
   it('books only what changed since the last revaluation, with the rate used on each line', async () => {
-    await rate('LBP', '0.00001111', '2026-12-31T16:00:00Z');
+    // Dollars to pounds, as Lebanese rates are published, and newer than the one the other way round.
+    await rate('LBP', '0.00001220', '2026-12-01T16:00:00Z');
+    rateIds.push((await data.owner.query(
+      `INSERT INTO exchange_rate (from_currency, to_currency, rate_type, rate, effective_at, source) VALUES ('USD', 'LBP', 'CLOSING', 90009, '2026-12-31T16:00:00Z', $1) RETURNING id`,
+      [source]
+    )).rows[0].id);
     // Asked for three times at the same moment: one drafts it, the others find it pending.
     const all = await Promise.all([1, 2, 3].map((n) => run(T.periodId, director.token, { idempotencyKey: `december-${n}` })));
     expect(all.map((a) => a.status).sort()).toEqual([201, 409, 409]);

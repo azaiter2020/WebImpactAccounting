@@ -319,14 +319,26 @@ describe('the journal form', () => {
 describe('rates', () => {
   it('suggests the latest spot rate on or before the date, else any type, else none', async () => {
     const rate = { rate: 1.15, rateType: 'CLOSING', effectiveAt: '2026-12-01T00:00:00Z', source: 'ECB' };
-    const fallback = vi.fn().mockResolvedValueOnce(reply(200, { rates: [] })).mockResolvedValueOnce(reply(200, { rates: [rate] }));
+    const fallback = vi.fn().mockImplementation(async (url: string) => reply(200, { rates: url.includes('fromCurrency=EUR') && !url.includes('rateType') ? [rate] : [] }));
     expect(await suggestRate('tok', 'EUR', 'USD', '2026-12-08', fallback)).toEqual(rate);
     expect(fallback.mock.calls.map((c) => c[0])).toEqual([
       '/api/v1/exchange-rates?fromCurrency=EUR&toCurrency=USD&effectiveTo=2026-12-08T23%3A59%3A59.999Z&limit=1&rateType=SPOT',
+      '/api/v1/exchange-rates?fromCurrency=USD&toCurrency=EUR&effectiveTo=2026-12-08T23%3A59%3A59.999Z&limit=1&rateType=SPOT',
       '/api/v1/exchange-rates?fromCurrency=EUR&toCurrency=USD&effectiveTo=2026-12-08T23%3A59%3A59.999Z&limit=1',
+      '/api/v1/exchange-rates?fromCurrency=USD&toCurrency=EUR&effectiveTo=2026-12-08T23%3A59%3A59.999Z&limit=1',
     ]);
     const none = vi.fn().mockImplementation(async () => reply(200, { rates: [] }));
     expect(await suggestRate('tok', 'EUR', 'USD', '2026-12-08', none)).toBeNull();
+  });
+
+  it('takes a rate recorded the other way round, when it is the only one or the newer', async () => {
+    const at = (day: string, rate: number, id: string) => ({ id, rate, rateType: 'SPOT', effectiveAt: `${day}T00:00:00Z`, source: 'MANUAL' });
+    const recorded = (lbp: object[], usd: object[]) => vi.fn().mockImplementation(async (url: string) => reply(200, { rates: url.includes('fromCurrency=LBP') ? lbp : usd }));
+    const suggest = (lbp: object[], usd: object[]) => suggestRate('tok', 'LBP', 'USD', '2026-12-08', recorded(lbp, usd));
+    expect(await suggest([], [at('2026-12-01', 89500, 'usd')])).toMatchObject({ id: 'usd', rate: 0.00001117, inverseOf: 89500 });
+    expect(await suggest([at('2026-11-01', 0.00001111, 'lbp')], [at('2026-12-01', 89500, 'usd')])).toMatchObject({ id: 'usd' });
+    // On the same day the one recorded this way round stands.
+    expect(await suggest([at('2026-12-01', 0.00001111, 'lbp')], [at('2026-12-01', 89500, 'usd')])).toMatchObject({ id: 'lbp', rate: 0.00001111 });
   });
 });
 

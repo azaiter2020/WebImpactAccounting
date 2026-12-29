@@ -1,3 +1,4 @@
+import { Decimal } from 'decimal.js';
 import type { FastifyInstance } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { storedRate } from './document-fx.js';
@@ -21,8 +22,8 @@ export type DocumentRate = { rate: string | null; rateId: string | null; baseCur
 
 /**
  * The exchange rate of a document in `currency` dated `date`, as stated on it:
- * a rate (exchangeRate), a recorded rate (exchangeRateId: same pair, in effect
- * by the date), or both if they agree. The system does not pick a rate: which
+ * a rate (exchangeRate), a recorded rate (exchangeRateId: same pair, either
+ * way round, in effect by the date), or both if they agree. The system does not pick a rate: which
  * rate applies is the company's decision (LEB-FX-001/004, PD-005/PD-007).
  * In the entity's own currency the rate is 1. Throws Refusal.
  */
@@ -54,9 +55,13 @@ export async function documentRate(
     const row = found.rows[0];
     if (!row) throw new Refusal(400, refusal('rate_not_found', 'Exchange rate not found'));
     const pair = `${String(row.from_currency).trim()}/${String(row.to_currency).trim()}`;
-    if (pair !== `${currency}/${baseCurrency}`) throw new Refusal(400, refusal('rate_pair', `That rate is ${pair}, not ${currency}/${baseCurrency}`, { pair, expected: `${currency}/${baseCurrency}` }));
+    // Recorded the other way round (1 USD = 89,500 LBP): the document's rate is 1 over it.
+    const inverse = pair === `${baseCurrency}/${currency}`;
+    if (!inverse && pair !== `${currency}/${baseCurrency}`) throw new Refusal(400, refusal('rate_pair', `That rate is ${pair}, not ${currency}/${baseCurrency}`, { pair, expected: `${currency}/${baseCurrency}` }));
     if (!row.applies) throw new Refusal(400, refusal('rate_after_date', `That rate applies from ${row.day}, after the document's date`, { day: row.day }));
-    rate = (storedRate(row.rate) as { rate: string }).rate;
+    const stated = storedRate(inverse ? new Decimal(1).div(row.rate).toFixed(20) : row.rate);
+    if ('error' in stated) throw new Refusal(400, refusal(stated.code, stated.error));
+    rate = stated.rate;
     rateId = row.id;
   }
   if (given.exchangeRate != null) {
