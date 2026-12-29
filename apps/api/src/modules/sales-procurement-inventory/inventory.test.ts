@@ -23,7 +23,7 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
 
   const move = (body: Record<string, unknown>) => call(app, 'POST', `/entities/${T.entityId}/inventory-movements`, {
     token,
-    body: { movementNumber: `M-${randomUUID().slice(0, 8)}`, idempotencyKey: randomUUID(), warehouseId: main, itemId, ...body },
+    body: { movementNumber: `M-${randomUUID().slice(0, 8)}`, idempotencyKey: randomUUID(), warehouseId: main, itemId, ...(body['movementType'] === 'ISSUE' ? { referenceType: 'internal_use' } : {}), ...body },
   });
   const journalLines = async (journalId: string) => (await data.owner.query(
     `SELECT a.code, l.debit_func::text AS debit, l.credit_func::text AS credit, l.currency
@@ -357,12 +357,32 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect((await move({ movementType: 'RECEIPT', movementDate: '2026-12-11', quantity: 1, unitCost: 1, referenceType: 'sales_order_line', referenceId: lineId })).status).toBe(400);
     expect(await stock(main)).toMatchObject({ quantity: '19.000000' });
 
+    // An issue with no order still says who the goods go to, so a hold cannot be passed by leaving the order out.
+    const loose = (body: Record<string, unknown>) => move({ movementType: 'ISSUE', movementDate: '2026-12-11', quantity: 1, ...body });
+    expect((await loose({ referenceType: undefined })).body.code).toBe('validation_issue_needs_recipient');
+    expect((await loose({ referenceType: 'customer' })).status).toBe(400);
+    expect((await loose({ referenceId: customer.body.id })).status).toBe(400);
+    expect((await move({ movementType: 'RECEIPT', movementDate: '2026-12-11', quantity: 1, unitCost: 1, referenceType: 'customer', referenceId: customer.body.id })).status).toBe(400);
+    const toCustomer = (referenceId: string = customer.body.id) => loose({ referenceType: 'customer', referenceId });
+    expect((await toCustomer(randomUUID())).body.code).toBe('customer_not_found');
+
     // Nothing leaves for a customer on sales hold, until the hold is lifted.
     const hold = (body: object) => call(app, 'POST', `/entities/${T.entityId}/customers/${customer.body.id}/sales-hold`, { token, body });
     expect((await hold({ hold: true, reason: 'Unpaid balance' })).status).toBe(200);
     const whileHeld = await deliver({ quantity: 1 });
     expect(whileHeld.status).toBe(409);
     expect(whileHeld.body).toMatchObject({ code: 'customer_sales_hold', details: { name: 'Bolt Buyer', reason: 'Unpaid balance' } });
+    const looseWhileHeld = await toCustomer();
+    expect(looseWhileHeld.status).toBe(409);
+    expect(looseWhileHeld.body).toMatchObject({ code: 'customer_sales_hold', details: { name: 'Bolt Buyer', reason: 'Unpaid balance' } });
+    const issueCustomers = async () => (await call(app, 'GET', `/entities/${T.entityId}/goods-issues/customers`, { token })).body.customers;
+    expect(await issueCustomers()).toEqual([{ id: customer.body.id, code: 'C-SO', name: 'Bolt Buyer', name_ar: null, sales_hold_reason: 'Unpaid balance' }]);
+    // Whoever records stock gets that list, though not the customers themselves.
+    const keeper = (await login(app, (await data.user('issue-keeper', { tenant: T, role: 'warehouse_operator' })).email)).accessToken;
+    expect((await call(app, 'GET', `/entities/${T.entityId}/goods-issues/customers`, { token: keeper })).status).toBe(200);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/customers`, { token: keeper })).status).toBe(403);
+    const auditor = (await login(app, (await data.user('issue-auditor', { tenant: T, role: 'auditor' })).email)).accessToken;
+    expect((await call(app, 'GET', `/entities/${T.entityId}/goods-issues/customers`, { token: auditor })).status).toBe(403);
     expect(await stock(main)).toMatchObject({ quantity: '19.000000' });
     expect((await hold({ hold: false })).status).toBe(200);
 
@@ -378,6 +398,21 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(detail.body.lines[0]).toMatchObject({ delivered_quantity: '3.000000' });
     const listed = (await call(app, 'GET', `/entities/${T.entityId}/inventory-movements?itemId=${itemId}`, { token })).body.movements;
     expect(listed[0]).toMatchObject({ movement_type: 'ISSUE', order_number: 'SO-BOLT' });
+
+    // With the hold lifted an issue names the customer, on the list and on its voucher; the order is left as it was.
+    expect((await issueCustomers())[0].sales_hold_reason).toBeNull();
+    const given = await toCustomer();
+    expect(given.status, JSON.stringify(given.body)).toBe(201);
+    expect((await call(app, 'GET', `/entities/${T.entityId}/inventory-movements/${given.body.id}`, { token })).body).toMatchObject({ customerName: 'Bolt Buyer', orderNumber: null });
+    expect((await call(app, 'GET', `/entities/${T.entityId}/inventory-movements?itemId=${itemId}`, { token })).body.movements[0])
+      .toMatchObject({ customer_name: 'Bolt Buyer', reference_type: 'customer', order_number: null });
+    expect((await toDeliver())[0]).toMatchObject({ id: lineId, remaining: '1.000000' });
+    // Put back, so the stock below is what it was.
+    expect((await move({ movementType: 'ADJUSTMENT', movementDate: '2026-12-11', direction: 'INCREASE', quantity: 1 })).status).toBe(201);
+    await data.owner.query('UPDATE customer SET is_active = false WHERE id = $1', [customer.body.id]);
+    expect((await toCustomer()).body.code).toBe('party_inactive');
+    expect(await issueCustomers()).toEqual([]);
+    await data.owner.query('UPDATE customer SET is_active = true WHERE id = $1', [customer.body.id]);
 
     // Goods delivered, nothing invoiced: the order no longer changes or cancels, but closes.
     const edit = await call(app, 'PUT', `/entities/${T.entityId}/sales-orders/${order.body.id}`, {

@@ -217,7 +217,7 @@ graph TD
 | — | PD-011 | Performance targets | DEFINED | Tech Lead | 100 concurrent/entity |
 | — | PD-012 | External integrations | PENDING | — | — |
 | 2026-12-29 | — | Attached files are seen only by people who can open the record they belong to | DECIDED | Product Owner | Built: `modules/attachments/routes.ts` |
-| 2026-12-29 | — | A sales hold also stops deliveries on existing orders; returns are still taken | DECIDED | Product Owner | Built: `inventory-routes.ts` |
+| 2026-12-29 | — | A sales hold also stops deliveries on existing orders; returns are still taken | DECIDED | Product Owner | Built: `inventory-routes.ts`. An issue with no order names the customer (the hold applies) or says the goods are for internal use |
 | 2026-12-29 | — | Holds stay with the tenant administrator, chief accountant and finance director | DECIDED | Product Owner | No change needed |
 | 2026-12-29 | — | Roles limited to a company: only if the pilot has several companies. Roles limited to a branch: later | DECIDED | Product Owner | Waits on PD-002 |
 | 2026-12-29 | — | Lot or batch tracking: not for the pilot, unless its goods carry expiry dates | DECIDED | Product Owner | Waits on PD-002 |

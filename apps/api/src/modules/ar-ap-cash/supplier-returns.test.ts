@@ -220,7 +220,7 @@ describe.skipIf(!integrationEnabled)('sending goods back to the supplier', () =>
     const into = (number: string, date: string, unitCost: number) => move({ movementNumber: number, movementDate: date, movementType: 'RECEIPT', warehouseId: sideId, quantity: 2, unitCost });
     moves['GRN-S1'] = (await into('GRN-S1', '2026-12-09', 10)).body.id;
     moves['GRN-S2'] = (await into('GRN-S2', '2026-12-10', 20)).body.id;
-    expect((await move({ movementNumber: 'ISS-S', movementDate: '2026-12-11', movementType: 'ISSUE', warehouseId: sideId, quantity: 2 })).status).toBe(201);
+    expect((await move({ movementNumber: 'ISS-S', movementDate: '2026-12-11', movementType: 'ISSUE', referenceType: 'internal_use', warehouseId: sideId, quantity: 2 })).status).toBe(201);
     // Left: 2 at the average of 15. Sending back GRN-S2's 2 (cost 40) empties the warehouse at 30.
     const sent = await giveBack('SR-S', 'GRN-S2', 2, '2026-12-12', { warehouseId: sideId });
     expect(sent.status, JSON.stringify(sent.body)).toBe(201);

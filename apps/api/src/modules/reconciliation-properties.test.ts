@@ -245,7 +245,7 @@ describe.skipIf(!integrationEnabled)('subledgers reconcile to the ledger after a
         movementNumber: `M-${randomUUID().slice(0, 8)}`, idempotencyKey: randomUUID(), warehouseId, itemId,
         movementType: o.type, movementDate: date(d), quantity,
         ...(o.type === 'ADJUSTMENT' ? { direction: o.direction } : {}),
-        ...(o.type === 'ISSUE' ? {} : { unitCost: o.unitCents / 100 }),
+        ...(o.type === 'ISSUE' ? { referenceType: 'internal_use' } : { unitCost: o.unitCents / 100 }),
       },
     });
     if (res.status === 409) {

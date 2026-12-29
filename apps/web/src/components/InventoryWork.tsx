@@ -7,9 +7,9 @@ import { FormEvent, useEffect, useState } from 'react';
 import { formatAmount, isZeroAmount, sumAmounts } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
-  ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, OTHER_MOVEMENTS, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
+  INTERNAL_USE, ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, OTHER_MOVEMENTS, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
   type StockValuation, type StockValuationItem,
-  type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
+  type IssueCustomer, type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { movementPrintHref } from '../lib/movement-print';
 import { slowStockPrintHref } from '../lib/slow-stock-print';
@@ -136,17 +136,19 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
 
 const blankMovement = (): MovementForm => ({
   movementType: 'RECEIPT', movementNumber: '', movementDate: today(), itemId: '', warehouseId: '', toWarehouseId: '',
-  direction: 'INCREASE', quantity: '', unitCost: '', orderLineId: '',
+  direction: 'INCREASE', quantity: '', unitCost: '', orderLineId: '', issueTo: '',
 });
 
-export function MovementsPanel({ token, entityId, items, warehouses, movements, orderLines, deliveryLines, returnLines = [], returnableReceipts = [], baseCurrency, canRecord, onRecorded, notify }: {
+export function MovementsPanel({ token, entityId, items, warehouses, movements, orderLines, deliveryLines, returnLines = [], returnableReceipts = [], issueCustomers = [], baseCurrency, canRecord, onRecorded, notify }: {
   token: string | null; entityId: string; items: Item[] | null; warehouses: Warehouse[] | null; movements: Movement[] | null;
   /** Purchase order lines still to receive (empty when the user cannot read orders). */
   orderLines: OrderLineToReceive[];
   /** Sales order lines still to deliver (empty when the user cannot read sales orders). */
   deliveryLines: OrderLineToDeliver[];
   /** Sales order lines with goods delivered and not yet back (empty when the user cannot read sales orders). */
-  returnLines?: OrderLineToReturn[]; returnableReceipts?: ReturnableReceipt[]; baseCurrency: string;
+  returnLines?: OrderLineToReturn[]; returnableReceipts?: ReturnableReceipt[];
+  /** Who goods can be issued to with no sales order. */
+  issueCustomers?: IssueCustomer[]; baseCurrency: string;
   canRecord: boolean; onRecorded: () => Promise<void>; notify: Notify;
 }) {
   const [open, setOpen] = useState(false);
@@ -155,7 +157,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   const [key, setKey] = useState(newKey);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   // The stock movement series, read again after each movement recorded so the next number shown is current.
   const series = useSeries(token, entityId, 'STOCK_MOVEMENT', canRecord, key);
   const movable = movableItems(items ?? []);
@@ -167,6 +169,8 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   const orderLine = form.movementType === 'RECEIPT' ? orderLines.find((l) => l.id === form.orderLineId) ?? null
     : form.movementType === 'ISSUE' ? deliveryLines.find((l) => l.id === form.orderLineId) ?? null
     : form.movementType === 'RETURN' ? returnLines.find((l) => l.id === form.orderLineId) ?? null : null;
+  const customerLabel = (c: IssueCustomer) => `${c.code} · ${locale === 'ar' ? c.name_ar || c.name : c.name}${c.sales_hold_reason === null ? '' : ` (${t('hold.ar.tag')})`}`;
+  const heldReason = issueCustomers.find((c) => c.id === form.issueTo)?.sales_hold_reason ?? null;
   const returnLabel = (l: OrderLineToReturn) => t('stk.mv.returnLine', {
     order: l.order_number, line: l.line_number, item: l.item_code, left: formatAmount(l.returnable, 0), customer: l.customer_name,
   });
@@ -218,7 +222,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
         <form className="form" onSubmit={(e) => void save(e)} noValidate>
           <div className="field">
             <label htmlFor="mv-type">{t('stk.mv.type')}</label>
-            <select id="mv-type" value={form.movementType} onChange={(e) => set({ movementType: e.target.value as MovementForm['movementType'], orderLineId: '' })}>
+            <select id="mv-type" value={form.movementType} onChange={(e) => set({ movementType: e.target.value as MovementForm['movementType'], orderLineId: '', issueTo: '' })}>
               {MOVEMENT_TYPES.map((type) => <option key={type} value={type}>{t(`stk.mv.type.${type}`)}</option>)}
             </select>
           </div>
@@ -258,6 +262,17 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
                 <option value="">{t('stk.mv.noSalesOrder')}</option>
                 {deliveryLines.map((l) => <option key={l.id} value={l.id}>{deliveryLabel(l)}</option>)}
               </select>
+            </div>
+          )}
+          {form.movementType === 'ISSUE' && !form.orderLineId && (
+            <div className="field">
+              <label htmlFor="mv-issue-to">{t('stk.mv.issueTo')}</label>
+              <select id="mv-issue-to" value={form.issueTo} onChange={(e) => set({ issueTo: e.target.value })}>
+                <option value="">{t('stk.mv.chooseIssueTo')}</option>
+                <option value={INTERNAL_USE}>{t('stk.mv.internalUse')}</option>
+                {issueCustomers.map((c) => <option key={c.id} value={c.id}>{customerLabel(c)}</option>)}
+              </select>
+              {heldReason !== null && <p className="error">{t('hold.ar.formWarn', { reason: heldReason })}</p>}
             </div>
           )}
           <div className="field">
@@ -333,7 +348,9 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
             <tbody>
               {movements.map((m) => (
                 <tr key={m.id}>
-                  <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}{m.order_number && <span className="muted"> · {t('stk.mv.forOrder', { order: m.order_number })}</span>}</td>
+                  <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}{m.order_number && <span className="muted"> · {t('stk.mv.forOrder', { order: m.order_number })}</span>}
+                    {m.customer_name && <span className="muted"> · {t('stk.mv.forCustomer', { customer: m.customer_name })}</span>}
+                    {m.reference_type === INTERNAL_USE && <span className="muted"> · {t('stk.mv.forInternalUse')}</span>}</td>
                   <td>{([...MOVEMENT_TYPES, ...PRODUCTION_MOVEMENTS, ...OTHER_MOVEMENTS] as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type as (typeof MOVEMENT_TYPES)[number] | (typeof PRODUCTION_MOVEMENTS)[number] | (typeof OTHER_MOVEMENTS)[number]}`) : m.movement_type}</td>
                   <td><span className="account-code">{m.item_code}</span> {m.item_name}</td>
                   <td>{where(m)}</td>
