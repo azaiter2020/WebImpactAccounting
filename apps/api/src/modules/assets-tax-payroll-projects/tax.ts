@@ -6,11 +6,12 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { withIdempotencyLock } from '../../services/idempotency.js';
 import { TaxRefused, TaxSummaryOut, TaxTransactionOut } from './tax-schemas.js';
+import { taxSummary } from './tax-summary.js';
 import { foreignRecordProblem, taxCodeDateProblem } from '../../services/company-records.js';
 
 /**
- * Tax transactions: what tax a document carried, by tax code, kept for tax
- * returns. The amounts are recorded as given (working out Lebanese rates is
+ * Tax transactions: tax recorded by hand, by tax code, kept for tax returns. (Posted
+ * invoices and credit notes count by themselves: tax-summary.ts.) The amounts are recorded as given (working out Lebanese rates is
  * for the tax reviewer, PD-007); the tax code must be the company's own and in
  * effect on the transaction's date.
  */
@@ -65,35 +66,14 @@ export async function taxRoutes(fastify: FastifyInstance) {
     });
   });
 
-  // Totals by direction, and by tax code within each direction, over the dates given.
+  // Totals by direction, and by tax code within each direction, over the dates given: posted documents and recorded transactions (tax-summary.ts).
   fastify.get('/entities/:entityId/tax-summary', {
     schema: { querystring: Window, response: { 200: TaxSummaryOut } },
     preHandler: [requireEntityContext, requirePermission('tax.report.read')],
   }, async (request: FastifyRequest) => {
     const { entityId } = parseRequest(Params, request.params, 'params');
     const { dateFrom, dateTo } = parseRequest(Window, request.query ?? {}, 'query');
-    const byCode = await fastify.pg.query(
-      `SELECT t.direction, c.id AS tax_code_id, c.code AS tax_code, c.name_en, c.name_ar, c.rate, c.reporting_box,
-              SUM(t.taxable_amount) AS taxable_amount, SUM(t.tax_amount) AS tax_amount, COUNT(*)::int AS transactions
-         FROM tax_transaction t JOIN tax_code c ON c.id = t.tax_code_id
-        WHERE t.legal_entity_id = $1
-          AND ($2::date IS NULL OR t.transaction_date >= $2::date)
-          AND ($3::date IS NULL OR t.transaction_date <= $3::date)
-        GROUP BY t.direction, c.id
-        ORDER BY t.direction, c.code`,
-      [entityId, dateFrom ?? null, dateTo ?? null]
-    );
-    const summary = await fastify.pg.query(
-      `SELECT direction, COALESCE(SUM(taxable_amount), 0) AS taxable_amount, COALESCE(SUM(tax_amount), 0) AS tax_amount
-         FROM tax_transaction
-        WHERE legal_entity_id = $1
-          AND ($2::date IS NULL OR transaction_date >= $2::date)
-          AND ($3::date IS NULL OR transaction_date <= $3::date)
-        GROUP BY direction
-        ORDER BY direction`,
-      [entityId, dateFrom ?? null, dateTo ?? null]
-    );
-    return { summary: summary.rows, byCode: byCode.rows };
+    return taxSummary(fastify.pg, entityId, dateFrom ?? null, dateTo ?? null);
   });
 
 }

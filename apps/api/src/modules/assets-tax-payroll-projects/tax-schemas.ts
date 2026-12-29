@@ -20,6 +20,10 @@ export const TaxSummaryOut = z.object({
   summary: z.array(z.object({ direction: z.string(), taxable_amount: amount, tax_amount: amount }).loose()),
   byCode: z.array(z.object({
     direction: z.string(), tax_code_id: id, tax_code: z.string(), name_en: z.string(), name_ar: text, rate: amount.nullable(), reporting_box: text,
-    taxable_amount: amount, tax_amount: amount, transactions: z.number().int(),
+    recoverability: text, taxable_amount: amount, tax_amount: amount, transactions: z.number().int(),
   }).loose()),
+  /** Tax that names no tax code: in the summary, but not by code. */
+  withoutCode: z.array(z.object({ direction: z.string(), taxable_amount: amount, tax_amount: amount, transactions: z.number().int() })),
+  /** Document lines with neither tax nor a tax code: not in the summary. */
+  untaxed: z.array(z.object({ direction: z.string(), net_amount: amount, transactions: z.number().int() })),
 });
