@@ -159,7 +159,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
                   </td>
                   <td>{t(a.accountType === 'CASH' ? 'cashacc.type.CASH' : 'cashacc.type.BANK')}</td>
                   <td>{a.currency}</td>
-                  <td>{a.glAccountId ? accountLabel(ledger, a.glAccountId, locale).replace(a.glAccountId, '') || '—' : '—'}</td>
+                  <td>{ledger.some((l) => l.id === a.glAccountId) ? accountLabel(ledger, a.glAccountId!, locale) : '—'}</td>
                   <td>{[a.bankName, a.iban].filter(Boolean).join(' · ')}</td>
                   <td><span className={`state ${a.isActive ? 'tone-success' : 'tone-neutral'}`}>{t(a.isActive ? 'stk.wh.active' : 'stk.wh.retired')}</span></td>
                   <td className="row-actions">

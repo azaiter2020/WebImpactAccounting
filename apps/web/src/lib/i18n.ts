@@ -8236,6 +8236,8 @@ const en = {
   'opn.clearingTitle': 'Left on the clearing account',
   'opn.clearingSub': 'Zero once every file and the journal with the other balances are posted.',
   'opn.clearingZero': 'Zero: everything is in',
+  'opn.clearingZeroWaiting': 'Zero so far. Files not posted yet: {count}',
+  'acc.notShown': 'Name not available to you',
   'opn.clearingDebit': '{amount} {currency} debit',
   'opn.clearingCredit': '{amount} {currency} credit',
   'opn.listTitle': 'Files',

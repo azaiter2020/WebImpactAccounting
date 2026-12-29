@@ -176,6 +176,7 @@ describe('in Arabic', () => {
     expect(describeJournalStatus('POSTED', 'ar')).toBe('مرحّل');
     expect(describeJournalStatus(null, 'ar')).toBe('لا قيد');
     expect(accountLabel([account], 'a1')).toBe('1110 Cash');
+    expect(accountLabel([], 'a1')).toBe('Name not available to you');
     expect(accountLabel([account], 'a1', 'ar')).toBe('1110 الصندوق');
     expect(accountLabel([{ ...account, nameAr: '' }], 'a1', 'ar')).toBe('1110 Cash');
   });
