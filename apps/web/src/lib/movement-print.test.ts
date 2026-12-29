@@ -7,7 +7,7 @@ const movement: MovementDetail = {
   item: { id: 'i', code: 'BOLT', name: 'Bolt', nameAr: 'برغي', uom: 'EA' },
   from: { code: 'MAIN', name: 'Main store', nameAr: 'المستودع الرئيسي' }, to: { code: 'BR', name: 'Branch', nameAr: null },
   quantity: '3.000000', unitCost: '12.0000', quantityChange: '0.000000', valueChange: '0.0000',
-  journalNumber: null, orderNumber: null, createdByName: 'Rana', createdAt: '2026-12-20T09:00:00.000Z',
+  journalNumber: null, orderNumber: null, customerName: null, createdByName: 'Rana', createdAt: '2026-12-20T09:00:00.000Z',
 };
 const company = { name: 'Impact', legalName: 'Impact SAL', taxId: null, registrationNumber: null };
 
@@ -16,7 +16,7 @@ describe('movementDocument', () => {
     expect(movementDocument(movement, company, 'USD')).toEqual({
       number: 'M-12', date: '2026-12-20', kind: 'transfer', title: 'mvprint.title.transfer', type: 'Transfer',
       item: 'BOLT Bolt', unit: 'EA', from: 'MAIN Main store', to: 'BR Branch', quantity: '3', change: null,
-      unitCost: '12.00', value: '0.00', currency: 'USD', journal: null, order: null,
+      unitCost: '12.00', value: '0.00', currency: 'USD', journal: null, order: null, customer: null,
       company: { name: 'Impact SAL', details: [] }, recordedBy: 'Rana', recordedOn: '2026-12-20',
       signatures: ['mvprint.sign.sentBy', 'mvprint.sign.receivedBy'],
     });
@@ -28,6 +28,10 @@ describe('movementDocument', () => {
       .toEqual(['in', 'in', 'in', 'out', 'out', 'other', 'other']);
     const issue = movementDocument({ ...movement, type: 'ISSUE', to: null, valueChange: '-36.0000', journalNumber: 'JE-9', orderNumber: 'SO-1' }, company, 'USD', 'ar');
     expect(issue).toMatchObject({ title: 'mvprint.title.out', type: 'صرف', item: 'BOLT برغي', from: 'MAIN المستودع الرئيسي', to: null, value: '36.00', journal: 'JE-9', order: 'SO-1' });
+  });
+
+  it('names the customer goods were issued to with no order', () => {
+    expect(movementDocument({ ...movement, type: 'ISSUE', customerName: 'Cedar Shop' }, company, 'USD')).toMatchObject({ order: null, customer: 'Cedar Shop' });
   });
 
   it('shows the change on a count, and an unknown type as it is', () => {

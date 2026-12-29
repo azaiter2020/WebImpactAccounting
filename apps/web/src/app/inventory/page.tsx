@@ -28,9 +28,9 @@ import { can } from '../../lib/access';
 import { formatAmount } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
-  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, itemMatches, listLinesToDeliver, listLinesToReceive, listLinesToReturn, listReturnableReceipts, updateItem, listMovements, listStock, listWarehouses,
+  ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, itemMatches, listLinesToDeliver, listLinesToReceive, listLinesToReturn, listIssueCustomers, listReturnableReceipts, updateItem, listMovements, listStock, listWarehouses,
   loadGrniReconciliation, loadInventoryReconciliation, saveInventoryAccounts,
-  type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type Item, type ItemAccountsInput, type Movement,
+  type GrniReconciliation, type InventoryAccounts, type InventoryAccountsInput, type InventoryReconciliation, type IssueCustomer, type Item, type ItemAccountsInput, type Movement,
   type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse as WarehouseRecord,
 } from '../../lib/inventory';
 import { exportItems, importItems, sampleItemCsv, type ImportedItem } from '../../lib/item-import';
@@ -76,6 +76,7 @@ export default function InventoryPage() {
   const [deliveryLines, setDeliveryLines] = useState<OrderLineToDeliver[]>([]);
   const [returnLines, setReturnLines] = useState<OrderLineToReturn[]>([]);
   const [returnableReceipts, setReturnableReceipts] = useState<ReturnableReceipt[]>([]);
+  const [issueCustomers, setIssueCustomers] = useState<IssueCustomer[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_ITEM_ACCOUNTS);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
@@ -131,7 +132,7 @@ export default function InventoryPage() {
 
   const loadStock = useCallback(async () => {
     if (!entityId) return;
-    const [w, m, st, lines, deliveries, returnable, receipts] = await Promise.all([
+    const [w, m, st, lines, deliveries, returnable, receipts, customers] = await Promise.all([
       settle('listWarehouses', listWarehouses(token, entityId), []),
       settle('listMovements', listMovements(token, entityId), []),
       settle('listStock', listStock(token, entityId), []),
@@ -139,6 +140,7 @@ export default function InventoryPage() {
       mayReadSalesOrders ? settle('listLinesToDeliver', listLinesToDeliver(token, entityId), []) : Promise.resolve([]),
       mayReadSalesOrders ? settle('listLinesToReturn', listLinesToReturn(token, entityId), []) : Promise.resolve([]),
       settle('listReturnableReceipts', listReturnableReceipts(token, entityId), []),
+      mayRecord ? settle('listIssueCustomers', listIssueCustomers(token, entityId), []) : Promise.resolve([]),
     ]);
     setWarehouses(w);
     setMovements(m);
@@ -147,7 +149,8 @@ export default function InventoryPage() {
     setDeliveryLines(deliveries);
     setReturnLines(returnable);
     setReturnableReceipts(receipts);
-  }, [entityId, token, mayReadOrders, mayReadSalesOrders, settle]);
+    setIssueCustomers(customers);
+  }, [entityId, token, mayReadOrders, mayReadSalesOrders, mayRecord, settle]);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -414,7 +417,7 @@ export default function InventoryPage() {
 
         {entityId && (
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
-            orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} returnableReceipts={returnableReceipts} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
+            orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} returnableReceipts={returnableReceipts} issueCustomers={issueCustomers} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
         {entityId && <LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} />}
         {entityId && <StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} />}

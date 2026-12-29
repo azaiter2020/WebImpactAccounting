@@ -22,7 +22,7 @@ describe.skipIf(!integrationEnabled)('stock valuation', () => {
 
   const move = async (item: string, body: Record<string, unknown>) => {
     const res = await call(app, 'POST', `/entities/${T.entityId}/inventory-movements`, {
-      token, body: { movementNumber: `SV-${randomUUID().slice(0, 8)}`, idempotencyKey: randomUUID(), warehouseId: wh.MAIN, itemId: items[item], ...body },
+      token, body: { movementNumber: `SV-${randomUUID().slice(0, 8)}`, idempotencyKey: randomUUID(), warehouseId: wh.MAIN, itemId: items[item], ...(body['movementType'] === 'ISSUE' ? { referenceType: 'internal_use' } : {}), ...body },
     });
     expect(res.status).toBe(201);
   };

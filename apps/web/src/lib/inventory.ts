@@ -158,6 +158,9 @@ export type Movement = {
   journal_number: string | null;
   /** The purchase order a receipt was recorded against, or the sales order an issue or return was. */
   order_number?: string | null;
+  /** What an issue said about who the goods went to: the customer named with no order, or internal use. */
+  customer_name?: string | null;
+  reference_type?: string | null;
 };
 
 export type StockRow = {
@@ -191,7 +194,7 @@ export type MovementDetail = {
   from: { code: string; name: string; nameAr: string | null } | null;
   to: { code: string; name: string; nameAr: string | null } | null;
   quantity: string; unitCost: string; quantityChange: string; valueChange: string;
-  journalNumber: string | null; orderNumber: string | null; createdByName: string | null; createdAt: string;
+  journalNumber: string | null; orderNumber: string | null; customerName: string | null; createdByName: string | null; createdAt: string;
 };
 
 export const getMovement = (token: string | null, entityId: string, id: string, fetcher: Fetch = fetch) =>
@@ -251,7 +254,18 @@ export type MovementForm = {
   unitCost: string;
   /** What the movement is against, or blank: a purchase/sales order line, or (a supplier return) the goods receipt. */
   orderLineId: string;
+  /** Who an issue with no order goes to: a customer's id, INTERNAL_USE, or blank while not said. */
+  issueTo: string;
 };
+
+export const INTERNAL_USE = 'internal_use';
+
+/** A customer goods can be issued to with no order; the reason is there while they are on sales hold. */
+export type IssueCustomer = { id: string; code: string; name: string; name_ar: string | null; sales_hold_reason: string | null };
+
+export async function listIssueCustomers(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<IssueCustomer[]> {
+  return (await read<{ customers: IssueCustomer[] }>(fetcher, `${base(entityId)}/goods-issues/customers`, token, 'Unable to load the customers')).customers;
+}
 
 /** Whether the form asks for a unit cost, and whether it must be given. */
 export function unitCostField(form: Pick<MovementForm, 'movementType' | 'direction'>): 'required' | 'optional' | 'none' {
@@ -260,7 +274,7 @@ export function unitCostField(form: Pick<MovementForm, 'movementType' | 'directi
   return 'none';
 }
 
-export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost' | 'realisableValue' | 'returnLine' | 'receipt';
+export type MovementProblem = 'number' | 'date' | 'item' | 'warehouse' | 'toWarehouse' | 'quantity' | 'unitCost' | 'realisableValue' | 'returnLine' | 'receipt' | 'issueTo';
 
 const decimal = (value: string) => /^\d+(\.\d+)?$/.test(value.trim());
 
@@ -274,6 +288,7 @@ export function movementRequest(form: MovementForm, idempotencyKey: string, /** 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.movementDate)) return { problem: 'date' };
   if (form.movementType === 'RETURN' && !form.orderLineId) return { problem: 'returnLine' };
   if (form.movementType === 'SUPPLIER_RETURN' && !form.orderLineId) return { problem: 'receipt' };
+  if (form.movementType === 'ISSUE' && !form.orderLineId && !form.issueTo) return { problem: 'issueTo' };
   if (!form.itemId) return { problem: 'item' };
   if (!form.warehouseId) return { problem: 'warehouse' };
   const transfer = form.movementType === 'TRANSFER';
@@ -298,6 +313,8 @@ export function movementRequest(form: MovementForm, idempotencyKey: string, /** 
       ...(cost !== 'none' && costGiven ? { unitCost: form.unitCost.trim() } : {}),
       ...(form.movementType === 'RECEIPT' && form.orderLineId ? { referenceType: 'purchase_order_line', referenceId: form.orderLineId } : {}),
       ...((form.movementType === 'ISSUE' || form.movementType === 'RETURN') && form.orderLineId ? { referenceType: 'sales_order_line', referenceId: form.orderLineId } : {}),
+      ...(form.movementType === 'ISSUE' && !form.orderLineId
+        ? (form.issueTo === INTERNAL_USE ? { referenceType: INTERNAL_USE } : { referenceType: 'customer', referenceId: form.issueTo }) : {}),
       ...(form.movementType === 'SUPPLIER_RETURN' ? { referenceType: 'goods_receipt', referenceId: form.orderLineId } : {}),
       idempotencyKey,
     },

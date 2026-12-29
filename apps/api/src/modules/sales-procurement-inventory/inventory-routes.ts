@@ -10,7 +10,7 @@ import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/do
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
 import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
-import { InventoryRefused, ItemAccountsOut, MovementListOut, MovementOut, MovementSavedOut } from './inventory-schemas.js';
+import { InventoryRefused, IssueCustomersOut, ItemAccountsOut, MovementListOut, MovementOut, MovementSavedOut } from './inventory-schemas.js';
 import { InventoryAccountsOut, InventoryReconciliationOut, InventoryStockOut } from './inventory-schemas.js';
 import { personNameSql } from '../../utils/person-name.js';
 import { businessToday } from '../../utils/business-day.js';
@@ -52,13 +52,21 @@ const MovementSchema = z.object({
    * order line it delivers: that line's received or delivered quantity goes up by it.
    * A return must name the sales order line the goods were delivered on, a supplier return the goods receipt
    * (a RECEIPT movement) they came in on.
+   * An issue always says who the goods go to, so a sales hold cannot be passed by leaving the order out: the sales
+   * order line, the customer (goods given with no order), or internal_use (no customer, and no id to give).
    */
-  referenceType: z.enum(['purchase_order_line', 'sales_order_line', 'goods_receipt']).optional(),
+  referenceType: z.enum(['purchase_order_line', 'sales_order_line', 'goods_receipt', 'customer', 'internal_use']).optional(),
   referenceId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(1).max(255),
 }).superRefine((m, ctx) => {
-  if (Boolean(m.referenceType) !== Boolean(m.referenceId)) {
+  if (Boolean(m.referenceType && m.referenceType !== 'internal_use') !== Boolean(m.referenceId)) {
     ctx.addIssue({ code: 'custom', path: ['referenceId'], message: 'Give both the reference type and its id, or neither' });
+  }
+  if (m.movementType === 'ISSUE' && !m.referenceType) {
+    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'An issue names who the goods go to: a sales order line, a customer, or internal use' });
+  }
+  if ((m.referenceType === 'customer' || m.referenceType === 'internal_use') && m.movementType !== 'ISSUE') {
+    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only an issue can name a customer or internal use' });
   }
   if (m.referenceType === 'purchase_order_line' && m.movementType !== 'RECEIPT') {
     ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only a receipt can name a purchase order line' });
@@ -211,6 +219,12 @@ export async function changeStockOf(
       );
     }
     return Money.toString(change);
+}
+
+function refuseWhenHeld(customer: { name: string; sales_hold: boolean; sales_hold_reason: string | null }) {
+  if (!customer.sales_hold) return;
+  throw new Refusal(409, refusal('customer_sales_hold', `${customer.name} is on sales hold: ${customer.sales_hold_reason}`,
+    { name: customer.name, reason: customer.sales_hold_reason ?? '' }));
 }
 
 /**
@@ -376,10 +390,7 @@ export async function recordMovementIn(fastify: FastifyInstance, request: Entity
         { number: line.order_number, status: line.status }));
     }
     // Nothing leaves for a customer on sales hold: it could not be invoiced either. What they send back is still taken.
-    const held = (await fastify.pg.query('SELECT name, sales_hold_reason FROM customer WHERE id = $1 AND sales_hold FOR UPDATE', [line.customer_id])).rows[0];
-    if (held) {
-      throw new Refusal(409, refusal('customer_sales_hold', `${held.name} is on sales hold: ${held.sales_hold_reason}`, { name: held.name, reason: held.sales_hold_reason }));
-    }
+    refuseWhenHeld((await fastify.pg.query('SELECT name, sales_hold, sales_hold_reason FROM customer WHERE id = $1 FOR UPDATE', [line.customer_id])).rows[0]);
     if (line.item_id !== body.itemId) {
       throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));
     }
@@ -389,6 +400,17 @@ export async function recordMovementIn(fastify: FastifyInstance, request: Entity
       throw new Refusal(409, refusal('order_line_over_delivered',
         `Order ${line.order_number} line ${line.line_number} has ${left} left to deliver`, { ...where, remaining: left }));
     }
+  }
+
+  // An issue to a customer with no order: the company's customer, active, and not on sales hold either.
+  if (body.referenceType === 'customer') {
+    const customer = (await fastify.pg.query(
+      'SELECT name, is_active, sales_hold, sales_hold_reason FROM customer WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE',
+      [body.referenceId, entityId]
+    )).rows[0];
+    if (!customer) throw new Refusal(404, refusal('customer_not_found', 'Customer not found'));
+    if (!customer.is_active) throw new Refusal(400, refusal('party_inactive', `${customer.name} is inactive`, { name: customer.name }));
+    refuseWhenHeld(customer);
   }
 
   // A transfer posts no journal, so the period is checked here for every movement alike.
@@ -681,13 +703,15 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
                 i.code AS item_code, i.name AS item_name, fw.code AS from_warehouse, tw.code AS to_warehouse,
                 m.quantity::text AS quantity, m.unit_cost::text AS unit_cost,
                 m.quantity_change::text AS quantity_change, m.value_change::text AS value_change,
-                m.journal_id, j.journal_number, m.created_at, COALESCE(po.order_number, so.order_number) AS order_number
+                m.journal_id, j.journal_number, m.created_at, COALESCE(po.order_number, so.order_number) AS order_number,
+                m.reference_type, c.name AS customer_name
          FROM inventory_movement m
          JOIN item i ON i.id = m.item_id
          LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
          LEFT JOIN purchase_order po ON po.id = pl.order_id
          LEFT JOIN sales_order_line sl ON m.reference_type = 'sales_order_line' AND sl.id = m.reference_id
          LEFT JOIN sales_order so ON so.id = sl.order_id
+         LEFT JOIN customer c ON m.reference_type = 'customer' AND c.id = m.reference_id
          LEFT JOIN warehouse fw ON fw.id = m.from_warehouse_id
          LEFT JOIN warehouse tw ON tw.id = m.to_warehouse_id
          LEFT JOIN journal_header j ON j.id = m.journal_id
@@ -698,6 +722,19 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
       )).rows;
       return { movements: rows };
     }
+  );
+
+  // Who goods can be issued to with no order. Only names, codes and holds: whoever records stock may not read the customers themselves.
+  fastify.get<{ Params: { entityId: string } }>(
+    '/entities/:entityId/goods-issues/customers',
+    { schema: { response: { 200: IssueCustomersOut } }, preHandler: [requireEntityContext, requirePermission('inventory.movement.create')] },
+    async (request) => ({
+      customers: (await fastify.pg.query(
+        `SELECT id, code, name, name_ar, CASE WHEN sales_hold THEN COALESCE(sales_hold_reason, '') END AS sales_hold_reason
+         FROM customer WHERE legal_entity_id = $1 AND is_active ORDER BY name, code`,
+        [request.params.entityId]
+      )).rows,
+    })
   );
 
   // One movement, for its printed voucher (goods issue, receipt, transfer note): item, warehouses and who recorded it.
@@ -711,7 +748,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
                 i.id AS item_id, i.code AS item_code, i.name AS item_name, i.name_ar AS item_name_ar, u.code AS uom,
                 fw.code AS from_code, fw.name AS from_name, fw.name_ar AS from_name_ar, tw.code AS to_code, tw.name AS to_name, tw.name_ar AS to_name_ar,
                 m.quantity::text AS quantity, m.unit_cost::text AS unit_cost, m.quantity_change::text AS quantity_change, m.value_change::text AS value_change,
-                j.journal_number, COALESCE(po.order_number, so.order_number) AS order_number, m.created_at, ${personNameSql('m.created_by')} AS created_by_name
+                j.journal_number, COALESCE(po.order_number, so.order_number) AS order_number, c.name AS customer_name, m.created_at, ${personNameSql('m.created_by')} AS created_by_name
          FROM inventory_movement m
          JOIN item i ON i.id = m.item_id
          LEFT JOIN uom u ON u.id = i.base_uom_id
@@ -719,6 +756,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
          LEFT JOIN purchase_order po ON po.id = pl.order_id
          LEFT JOIN sales_order_line sl ON m.reference_type = 'sales_order_line' AND sl.id = m.reference_id
          LEFT JOIN sales_order so ON so.id = sl.order_id
+         LEFT JOIN customer c ON m.reference_type = 'customer' AND c.id = m.reference_id
          LEFT JOIN warehouse fw ON fw.id = m.from_warehouse_id
          LEFT JOIN warehouse tw ON tw.id = m.to_warehouse_id
          LEFT JOIN journal_header j ON j.id = m.journal_id
@@ -732,7 +770,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         item: { id: m.item_id, code: m.item_code, name: m.item_name, nameAr: m.item_name_ar ?? null, uom: m.uom ?? null },
         from: place(m.from_code, m.from_name, m.from_name_ar), to: place(m.to_code, m.to_name, m.to_name_ar),
         quantity: m.quantity, unitCost: m.unit_cost, quantityChange: m.quantity_change, valueChange: m.value_change,
-        journalNumber: m.journal_number ?? null, orderNumber: m.order_number ?? null,
+        journalNumber: m.journal_number ?? null, orderNumber: m.order_number ?? null, customerName: m.customer_name ?? null,
         createdByName: m.created_by_name ?? null, createdAt: new Date(m.created_at).toISOString(),
       };
     }

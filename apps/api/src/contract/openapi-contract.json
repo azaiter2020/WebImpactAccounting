@@ -10119,6 +10119,22 @@
    ]
   }
  },
+ "GET /api/v1/entities/{entityId}/goods-issues/customers": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "customers",
+    "customers[].code",
+    "customers[].id",
+    "customers[].name",
+    "customers[].name_ar",
+    "customers[].sales_hold_reason"
+   ]
+  }
+ },
  "GET /api/v1/entities/{entityId}/goods-receipts/returnable": {
   "parameters": [
    "path:entityId"
@@ -10303,6 +10319,7 @@
    "200": [
     "movements",
     "movements[].created_at",
+    "movements[].customer_name",
     "movements[].from_warehouse",
     "movements[].id",
     "movements[].item_code",
@@ -10315,6 +10332,7 @@
     "movements[].order_number",
     "movements[].quantity",
     "movements[].quantity_change",
+    "movements[].reference_type",
     "movements[].to_warehouse",
     "movements[].unit_cost",
     "movements[].value_change"
@@ -10367,6 +10385,7 @@
    "200": [
     "createdAt",
     "createdByName",
+    "customerName",
     "date",
     "from",
     "from.code",

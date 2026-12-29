@@ -190,7 +190,7 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
   it('sells the finished good at what it cost to make, and stock still agrees with the ledger', async () => {
     const sold = await call(app, 'POST', path('inventory-movements'), {
       token: token.admin!,
-      body: { movementNumber: 'S-1', idempotencyKey: randomUUID(), movementType: 'ISSUE', movementDate: '2026-12-08', warehouseId: store, itemId: item.cake, quantity: '5' },
+      body: { movementNumber: 'S-1', idempotencyKey: randomUUID(), movementType: 'ISSUE', referenceType: 'internal_use', movementDate: '2026-12-08', warehouseId: store, itemId: item.cake, quantity: '5' },
     });
     expect(sold.status).toBe(201);
     expect(await journalLines(sold.body.journal_id)).toEqual([

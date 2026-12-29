@@ -102,7 +102,7 @@ describe.skipIf(!integrationEnabled)('matching supplier invoices to goods receip
     ] as const) {
       const res = await call(app, 'POST', path('inventory-movements'), {
         token: preparer,
-        body: { movementNumber: number, movementDate: date, movementType: type, warehouseId, itemId, quantity, ...(unitCost ? { unitCost } : {}), idempotencyKey: randomUUID() },
+        body: { movementNumber: number, movementDate: date, movementType: type, warehouseId, itemId, quantity, ...(unitCost ? { unitCost } : {}), ...(type === 'ISSUE' ? { referenceType: 'internal_use' } : {}), idempotencyKey: randomUUID() },
       });
       expect(res.status).toBe(201);
       receipts[number] = res.body.id;
