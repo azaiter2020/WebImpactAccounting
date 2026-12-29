@@ -363,7 +363,7 @@ export async function recordMovementIn(fastify: FastifyInstance, request: Entity
   // An issue delivering a sales order line: the company's line, for this item, with that much still to deliver.
   if (body.referenceType === 'sales_order_line' && body.movementType === 'ISSUE') {
     const line = (await fastify.pg.query(
-      `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.delivered_quantity::text AS delivered, o.order_number, o.status
+      `SELECT l.line_number, l.item_id, l.quantity::text AS quantity, l.delivered_quantity::text AS delivered, o.order_number, o.status, o.customer_id
          FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id
         WHERE l.id = $1 AND o.legal_entity_id = $2
         FOR UPDATE OF l, o`,
@@ -374,6 +374,11 @@ export async function recordMovementIn(fastify: FastifyInstance, request: Entity
     if (line.status !== 'DRAFT') {
       throw new Refusal(409, refusal('order_not_open', `Order ${line.order_number} is ${String(line.status).toLowerCase()}: nothing more is delivered on it`,
         { number: line.order_number, status: line.status }));
+    }
+    // Nothing leaves for a customer on sales hold: it could not be invoiced either. What they send back is still taken.
+    const held = (await fastify.pg.query('SELECT name, sales_hold_reason FROM customer WHERE id = $1 AND sales_hold FOR UPDATE', [line.customer_id])).rows[0];
+    if (held) {
+      throw new Refusal(409, refusal('customer_sales_hold', `${held.name} is on sales hold: ${held.sales_hold_reason}`, { name: held.name, reason: held.sales_hold_reason }));
     }
     if (line.item_id !== body.itemId) {
       throw new Refusal(400, refusal('order_line_other_item', `Order ${line.order_number} line ${line.line_number} is for another item`, where));

@@ -357,6 +357,15 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect((await move({ movementType: 'RECEIPT', movementDate: '2026-12-11', quantity: 1, unitCost: 1, referenceType: 'sales_order_line', referenceId: lineId })).status).toBe(400);
     expect(await stock(main)).toMatchObject({ quantity: '19.000000' });
 
+    // Nothing leaves for a customer on sales hold, until the hold is lifted.
+    const hold = (body: object) => call(app, 'POST', `/entities/${T.entityId}/customers/${customer.body.id}/sales-hold`, { token, body });
+    expect((await hold({ hold: true, reason: 'Unpaid balance' })).status).toBe(200);
+    const whileHeld = await deliver({ quantity: 1 });
+    expect(whileHeld.status).toBe(409);
+    expect(whileHeld.body).toMatchObject({ code: 'customer_sales_hold', details: { name: 'Bolt Buyer', reason: 'Unpaid balance' } });
+    expect(await stock(main)).toMatchObject({ quantity: '19.000000' });
+    expect((await hold({ hold: false })).status).toBe(200);
+
     // Delivered at the average cost, to cost of sales, like any issue.
     const first = await deliver({ quantity: 3 });
     expect(first.status, JSON.stringify(first.body)).toBe(201);
@@ -441,6 +450,10 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect((await toReturn())[0]).toMatchObject({ warehouse_id: main });
     // The average in MAIN moves away from 12 first, so the return's own cost shows.
     expect((await move({ movementType: 'RECEIPT', movementDate: '2026-12-28', quantity: 1, unitCost: 100 })).status).toBe(201);
+    // A sales hold on the customer does not stop goods coming back.
+    await data.owner.query(
+      `UPDATE customer SET sales_hold = true, sales_hold_reason = 'Unpaid balance', sales_hold_at = now(), sales_hold_by = (SELECT created_by FROM sales_order WHERE order_number = 'SO-BOLT' AND legal_entity_id = $1)
+       WHERE code = 'C-SO' AND legal_entity_id = $1`, [T.entityId]);
     const back = (body: Record<string, unknown>) => move({ movementType: 'RETURN', movementDate: '2026-12-28', referenceType: 'sales_order_line', referenceId: lineId, ...body });
 
     expect((await move({ movementType: 'RETURN', movementDate: '2026-12-28', quantity: 1 })).status).toBe(400);
