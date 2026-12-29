@@ -38,7 +38,8 @@ import { takeSeriesNumber } from './document-series.js';
 export const CLAIM_CREATE = 'ap.claim.create';
 export const CLAIM_APPROVE = 'ap.claim.approve';
 export const CLAIM_PAY = 'ap.claim.pay';
-const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
+/** Any of these opens an expense claim (and the files on it). */
+export const READ = [CLAIM_CREATE, CLAIM_APPROVE, CLAIM_PAY, 'ap.invoice.read'];
 
 const DateText = isoDate;
 const LineSchema = z.object({

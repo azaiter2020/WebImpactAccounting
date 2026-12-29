@@ -4245,7 +4245,7 @@ const en = {
   'att.owner.fixed_asset': 'Fixed asset',
   'att.owner.project': 'Project',
   'att.owner.bank_statement': 'Bank statement',
-  'files.intro': 'Every file attached to this company\'s records, newest first. Open a file\'s record to add or remove files.',
+  'files.intro': 'Files attached to the records you can open, newest first. Open a file\'s record to add or remove files.',
   'files.f.kind': 'Record',
   'files.f.all': 'All',
   'files.f.search': 'File name',

@@ -4199,7 +4199,7 @@ export const ar: Record<MessageKey, string> = {
   'att.owner.fixed_asset': 'أصل ثابت',
   'att.owner.project': 'مشروع',
   'att.owner.bank_statement': 'كشف حساب مصرفي',
-  'files.intro': 'كل الملفات المرفقة بسجلات هذه الشركة، الأحدث أولاً. افتح سجل الملف لإضافة ملفات أو إزالتها.',
+  'files.intro': 'الملفات المرفقة بالسجلات التي يمكنك فتحها، الأحدث أولاً. افتح سجل الملف لإضافة ملفات أو إزالتها.',
   'files.f.kind': 'السجل',
   'files.f.all': 'الكل',
   'files.f.search': 'اسم الملف',

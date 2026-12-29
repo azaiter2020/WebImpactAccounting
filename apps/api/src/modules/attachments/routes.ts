@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../config/index.js';
-import { requirePermission } from '../../middleware/auth.js';
+import { authenticateToken, requireHeldPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { READ as CLAIM_READ } from '../ar-ap-cash/expense-claims.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal, RefusalSchema, type Refusal as RefusalBody } from '../../utils/refusal.js';
 
@@ -67,8 +68,37 @@ export const ATTACHMENT_OWNERS: Readonly<Record<string, Owner>> = {
 /** Files one record can hold. */
 export const MAX_FILES_PER_RECORD = 50;
 
+/**
+ * The permissions that open each kind of record, any one being enough: the same as its own routes ask for.
+ * A file is evidence for its record, so a person who cannot open the record sees none of its files.
+ */
+const OPENS: Readonly<Record<string, readonly string[]>> = {
+  journal: ['accounting.journal.read'],
+  ar_invoice: ['ar.invoice.read'],
+  ap_invoice: ['ap.invoice.read'],
+  ar_receipt: ['ar.invoice.read'],
+  ap_payment: ['ap.invoice.read'],
+  fixed_asset: ['assets.asset.read'],
+  expense_claim: CLAIM_READ,
+  customer: ['ar.customer.read'],
+  supplier: ['ap.supplier.read'],
+  sales_order: ['sales.order.read'],
+  purchase_order: ['purchase.order.read'],
+  sales_quotation: ['sales.quotation.read'],
+  purchase_requisition: ['purchase.requisition.read'],
+  ar_credit_note: ['ar.invoice.read'],
+  ap_credit_note: ['ap.invoice.read'],
+  // A cash entry is opened on the cash screens or as its journal.
+  cash_transaction: ['cash.transfer.create', 'cash.account.manage', 'accounting.reconcile', 'accounting.journal.read'],
+  project: ['projects.project.read'],
+  bank_statement: ['accounting.reconcile'],
+};
+/** The kinds of record these permissions open. */
+export const openableKinds = (permissions: readonly string[]): string[] =>
+  Object.keys(ATTACHMENT_OWNERS).filter((kind) => (OPENS[kind] ?? []).some((p) => permissions.includes(p)));
+
 const OwnerType = z.enum(Object.keys(ATTACHMENT_OWNERS) as [string, ...string[]]);
-/** The file register: every file of the company, newest first, by kind of record or by file name. */
+/** The file register: the files of the records the person can open, newest first, by kind of record or by file name. */
 const RegisterQuery = z.object({
   ownerType: OwnerType.optional(),
   q: z.string().trim().max(200).optional(),
@@ -182,8 +212,9 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/attachments',
     { schema: { querystring: OwnerQuery, response: { 200: AttachmentListOut } }, preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
-    async (request) => {
+    async (request, reply) => {
       const { ownerType, ownerId } = parseRequest(OwnerQuery, request.query);
+      await requireHeldPermission(request, reply, OPENS[ownerType]!);
       const rows = (await pg.query(
         `${SELECT} WHERE a.legal_entity_id = $1 AND a.owner_type = $2 AND a.owner_id = $3 ORDER BY a.uploaded_at, a.file_name`,
         [request.params.entityId, ownerType, ownerId]
@@ -195,10 +226,11 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
   fastify.get<{ Params: { entityId: string }; Querystring: Record<string, string> }>(
     '/entities/:entityId/attachments/register',
     { schema: { querystring: RegisterQuery, response: { 200: RegisterOut } }, preHandler: [requireEntityContext, requirePermission('document.attachment.read')] },
-    async (request) => {
+    async (request, reply) => {
       const query = parseRequest(RegisterQuery, request.query ?? {});
-      const where = ['a.legal_entity_id = $1'];
-      const params: unknown[] = [request.params.entityId];
+      const { permissions } = await authenticateToken(request, reply);
+      const where = ['a.legal_entity_id = $1', 'a.owner_type = ANY($2::text[])'];
+      const params: unknown[] = [request.params.entityId, openableKinds(permissions)];
       if (query.ownerType) { params.push(query.ownerType); where.push(`a.owner_type = $${params.length}`); }
       if (query.q) { params.push(`%${query.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); where.push(`a.file_name ILIKE $${params.length}`); }
       if (query.before) {
@@ -221,6 +253,7 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
     { schema: { querystring: UploadQuery, response: { 201: AttachmentOut, 400: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema, 413: RefusalSchema } }, preHandler: [requireEntityContext, requirePermission('document.attachment.create')] },
     async (request, reply) => {
       const query = parseRequest(UploadQuery, request.query);
+      await requireHeldPermission(request, reply, OPENS[query.ownerType]!);
       const { entityId } = request.params;
       const { tenantId, userId } = userOf(request);
       const content = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
@@ -259,6 +292,7 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
       const { entityId, attachmentId } = parseRequest(AttachmentParams, request.params);
       const row = (await pg.query(`${SELECT} WHERE a.id = $1 AND a.legal_entity_id = $2`, [attachmentId, entityId])).rows[0] as Row | undefined;
       if (!row) return reply.code(404).send(refusal('attachment_not_found', 'Attachment not found'));
+      await requireHeldPermission(request, reply, OPENS[row.owner_type] ?? []);
       const content = await storage.get(row.storage_key!);
       if (!content) {
         request.log.error({ attachmentId }, 'Attached file missing from storage');
@@ -284,6 +318,8 @@ export async function attachmentRoutes(fastify: FastifyInstance, options: { stor
     { preHandler: [requireEntityContext, requirePermission('document.attachment.delete')] },
     async (request, reply) => {
       const { entityId, attachmentId } = parseRequest(AttachmentParams, request.params);
+      const kind = (await pg.query('SELECT owner_type FROM attachment WHERE id = $1 AND legal_entity_id = $2', [attachmentId, entityId])).rows[0]?.['owner_type'];
+      if (kind) await requireHeldPermission(request, reply, OPENS[kind as string] ?? []);
       const outcome: { code: number; refused: RefusalBody } | { key: string } = await fastify.pg.transaction(async (client: Queryable) => {
         const row = (await client.query(
           'SELECT owner_type, owner_id, storage_key FROM attachment WHERE id = $1 AND legal_entity_id = $2 FOR UPDATE', [attachmentId, entityId]
