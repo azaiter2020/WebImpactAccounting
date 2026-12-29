@@ -93,6 +93,7 @@ const en = {
   'signIn.currentCompany': 'Signed in to this company',
   'signIn.entity': 'Legal entity',
   'signIn.noEntity': 'This company has no active legal entity yet.',
+  'signIn.addEntity': 'Add a legal entity',
   'signIn.continueWith': 'Continue with {name} →',
   'signIn.currentEntity': 'the current entity',
   'signIn.signOut': 'Sign out',
@@ -1338,6 +1339,7 @@ const en = {
   'rf.label': 'Exchange rate: 1 {currency} in {base}',
   'rf.approver': 'Or let the approver give it',
   'rf.recorded': 'Recorded: {rate} ({type}, {date}).',
+  'rf.recordedInverse': 'Recorded: 1 {base} = {inverse} {currency}, so {rate} ({type}, {date}).',
   'rf.useIt': 'Use it',
   'rf.recordedNote': 'The recorded {type} rate of {date}.',
 
