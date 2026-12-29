@@ -83,3 +83,34 @@ for (const locale of ['en', 'ar'] as const) {
     app.expectAllPublished();
   });
 }
+
+test('an invoice made from a sales order takes the tax code that gives the order its tax', async ({ page }) => {
+  const ORDER = '00000000-0000-4000-8000-0000000000d1';
+  const line = (n: number, tax: string) => ({
+    id: ORDER.replace('d1', `d${n + 1}`), line_number: n, item_id: ORDER, item_code: 'BOX', item_name: 'Box', warehouse_id: null, quantity: '10.000000', unit_price: '15.0000',
+    discount_amount: '0.0000', tax_amount: tax, line_total: '150.0000', invoiced_quantity: '0.000000', delivered_quantity: '0.000000', sales_account_id: null,
+  });
+  await openApp(page, `/ar/invoices?fromOrder=${ORDER}`, {
+    permissions: ['ar.invoice.read', 'ar.invoice.create', 'sales.order.read'],
+    answers: (call) => {
+      if (call.path === `${api}/tax-codes`) return { body: { taxCodes: [vat], nextCursor: null } };
+      if (call.path === `${api}/customers`) return { body: { customers: [{ id: CUSTOMER, code: 'C1', name: 'Cedar Books', is_active: true, account_id: null }] } };
+      if (call.path === `${api}/ar-invoices`) return { body: { invoices: [], nextCursor: null } };
+      if (call.path === `${api}/sales-orders/${ORDER}`) {
+        return { body: { id: ORDER, order_number: 'SO-1', order_date: '2026-12-01', currency: 'USD', subtotal: '300.0000', tax_amount: '23.5000', total_amount: '323.5000', status: 'DRAFT',
+          party_id: CUSTOMER, party_name: 'Cedar Books', lines: [line(1, '16.5000'), line(2, '7.0000')] } };
+      }
+      return null;
+    },
+  });
+  const field = (n: number, name: string) => page.getByLabel(`Line ${n} ${name}`, { exact: true });
+  await expect(field(1, 'Tax code')).toHaveValue(VAT);
+  await expect(field(1, 'Tax')).toHaveValue('16.5');
+  // 7 is not 11% of 150: the user is asked, and the tax stays as ordered.
+  await expect(field(2, 'Tax code')).toHaveValue('');
+  await expect(field(2, 'Tax')).toHaveValue('7');
+  const ask = page.getByText('Choose a tax code for each line with tax');
+  await expect(ask).toBeVisible();
+  await field(2, 'Tax code').selectOption(VAT);
+  await expect(ask).toHaveCount(0);
+});

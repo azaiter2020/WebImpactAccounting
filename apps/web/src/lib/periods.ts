@@ -229,7 +229,7 @@ export type ChecklistStep = {
     /** Files attached to that statement; 0 when none (or no statement). */
     files: number;
   }>;
-  /** FX revaluation only: foreign currencies held on revalued accounts, and the period's latest run. */
+  /** FX revaluation only: foreign currencies held on revalued accounts (no policy yet: on customer, supplier, bank and cash accounts), and the period's latest run. */
   fx?: {
     hasPolicy: boolean; currencies: string[]; pending: boolean; settled: boolean;
     run: { journalNumber: string | null; journalStatus: string | null; totalGain: string; totalLoss: string; revaluationDate: string } | null;

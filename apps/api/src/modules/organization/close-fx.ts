@@ -9,7 +9,10 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 
 export type FxRevaluationFacts = {
   hasPolicy: boolean;
-  /** Foreign currencies with a balance on accounts marked for revaluation, at the period's end. */
+  /**
+   * Foreign currencies with a balance at the period's end on the accounts marked for revaluation. The policy
+   * marks them, so without one: on the customers', suppliers', bank and cash accounts, which need revaluing.
+   */
   currencies: string[];
   run: { journalNumber: string | null; journalStatus: string | null; totalGain: string; totalLoss: string; revaluationDate: string } | null;
   /** The run's journal is still on its way to the ledger (draft, submitted, approved or rejected). */
@@ -26,7 +29,10 @@ export async function fxRevaluationFacts(db: Queryable, entityId: string, period
        FROM journal_line jl JOIN journal_header jh ON jh.id = jl.journal_id JOIN account a ON a.id = jl.account_id
        JOIN legal_entity e ON e.id = jh.legal_entity_id
        WHERE jh.legal_entity_id = $1 AND jh.posted_at IS NOT NULL AND jh.accounting_date <= $2::date
-         AND a.fx_revaluation AND jl.currency <> e.base_currency
+         AND jl.currency <> e.base_currency
+         AND (a.fx_revaluation OR (NOT EXISTS (SELECT 1 FROM fx_revaluation_policy WHERE legal_entity_id = $1) AND a.id IN (
+           SELECT account_id FROM customer WHERE legal_entity_id = $1 UNION SELECT account_id FROM supplier WHERE legal_entity_id = $1
+           UNION SELECT gl_account_id FROM cash_account WHERE legal_entity_id = $1)))
        GROUP BY jl.account_id, jl.currency
        HAVING SUM(COALESCE(jl.debit_txn, 0) - COALESCE(jl.credit_txn, 0)) <> 0`,
       [entityId, endDate]
