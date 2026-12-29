@@ -130,7 +130,8 @@ describe.skipIf(!integrationEnabled)('advances recovered through payroll', () =>
       const statement = (await call(app, 'GET', path(`employee-balances/${emp['E-1']}`), { token })).body;
       expect(statement).toMatchObject({ payHidden: true, closing: '50.0000' });
       expect(statement.lines.map((l: { account: { code: string } }) => l.account.code)).toEqual(['1450', '1450']);
-      expect(JSON.stringify([seen, statement])).not.toContain('650');
+      // As an amount: a journal number holds the time, which can have 650 in it.
+      expect(JSON.stringify([seen, statement])).not.toMatch(/\b650\b/);
       if (role !== 'general_accountant') continue;
       // The run's journal still shows every line, but not whose pay a line is.
       const journalOf = async (as: string) => (await call(app, 'GET', `/journals/${approved.body.journal_id}`, { token: as })).body;
