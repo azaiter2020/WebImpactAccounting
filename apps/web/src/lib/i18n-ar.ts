@@ -8190,6 +8190,8 @@ export const ar: Record<MessageKey, string> = {
   'opn.clearingTitle': 'المتبقي على الحساب الوسيط',
   'opn.clearingSub': 'يصبح صفراً عند ترحيل كل الملفات والقيد الذي يضم الأرصدة الأخرى.',
   'opn.clearingZero': 'صفر: كل الأرصدة مُدخلة',
+  'opn.clearingZeroWaiting': 'صفر حتى الآن. ملفات لم تُرحَّل بعد: {count}',
+  'acc.notShown': 'الاسم غير متاح لك',
   'opn.clearingDebit': '{amount} {currency} مدين',
   'opn.clearingCredit': '{amount} {currency} دائن',
   'opn.listTitle': 'الملفات',

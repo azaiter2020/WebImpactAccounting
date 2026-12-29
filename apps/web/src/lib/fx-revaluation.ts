@@ -255,7 +255,8 @@ export function accountName(account: Account, locale: Locale = 'en'): string {
 
 export function accountLabel(accounts: Account[], id: string, locale: Locale = 'en'): string {
   const account = accounts.find((a) => a.id === id);
-  return account ? accountName(account, locale) : id;
+  // Someone who may not read the chart has no names: say so, not the record's id.
+  return account ? accountName(account, locale) : translate(locale, 'acc.notShown');
 }
 
 // ---------- Realized FX ----------

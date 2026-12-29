@@ -79,7 +79,7 @@ Amounts are in Lebanese pounds (LBP) unless stated. Our sources for each line ar
 
 | No. | Question | What we have now | Your answer, reference and date |
 |---|---|---|---|
-| A33 | Please mark up our draft chart of accounts (`DRAFT_CHART_OF_ACCOUNTS.csv`, 131 accounts, sent with this checklist): account numbers, Arabic names, and missing accounts. Which accounts feed each VAT and income tax form? | A draft with the common accounts, not taken from an official text. | |
+| A33 | Please mark up our draft chart of accounts (`DRAFT_CHART_OF_ACCOUNTS.csv`, 132 accounts, sent with this checklist): account numbers, Arabic names, and missing accounts. Which accounts feed each VAT and income tax form? | A draft with the common accounts, not taken from an official text. | |
 
 ---
 

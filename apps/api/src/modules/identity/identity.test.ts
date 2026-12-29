@@ -177,7 +177,8 @@ describe.skipIf(!integrationEnabled)('identity', () => {
 
       const wrong = totp(secret) === '000000' ? '111111' : '000000';
       expect((await call(app, 'POST', '/me/mfa/verify', { token: accessToken, body: { code: wrong } })).status).toBe(400);
-      const verified = await call(app, 'POST', '/me/mfa/verify', { token: accessToken, body: { code: totp(secret) } });
+      const spent = totp(secret);
+      const verified = await call(app, 'POST', '/me/mfa/verify', { token: accessToken, body: { code: spent } });
       expect(verified.status).toBe(200);
       const recovery: string[] = verified.body.recoveryCodes;
       expect(recovery).toHaveLength(10);
@@ -188,7 +189,7 @@ describe.skipIf(!integrationEnabled)('identity', () => {
 
       // Each code works once: the one that set it up is spent, and so is the next after a sign-in, even with two at once.
       const signIn = (mfaCode: string) => call(app, 'POST', '/login', { body: { email: user.email, password: PASSWORD, mfaCode } });
-      expect((await signIn(totp(secret))).status).toBe(401);
+      expect((await signIn(spent)).status).toBe(401);
       const next = totp(secret, Date.now() + 30_000);
       const both = await Promise.all([signIn(next), signIn(next)]);
       expect(both.map((r) => r.status).sort()).toEqual([200, 401]);

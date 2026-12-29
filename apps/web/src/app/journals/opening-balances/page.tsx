@@ -187,11 +187,11 @@ export default function OpeningBalancesPage() {
             <h2>{t('opn.clearingTitle')}</h2>
             <p className="panel-sub">{t('opn.clearingSub')}</p>
             <dl className="facts">
-              {list.clearing.map((c) => (
+              {list.clearing.map((c) => ({ ...c, waiting: list.batches.filter((b) => b.status === 'DRAFT' && b.clearingAccount.id === c.id).length })).map((c) => (
                 <div key={c.id}>
                   <dt>{c.code} {name(c)}</dt>
                   <dd className="number">
-                    {isZeroAmount(c.balance) ? t('opn.clearingZero')
+                    {isZeroAmount(c.balance) ? (c.waiting > 0 ? t('opn.clearingZeroWaiting', { count: c.waiting }) : t('opn.clearingZero'))
                       : t(c.balance.startsWith('-') ? 'opn.clearingCredit' : 'opn.clearingDebit', { amount: formatAmount(c.balance.replace(/^-/, '')), currency: list.currency })}
                   </dd>
                 </div>

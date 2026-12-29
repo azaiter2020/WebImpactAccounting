@@ -40,7 +40,9 @@ export function fxRunDocument(
       groups.set(l.currency, g);
     }
     g.rows.push({
-      key: `${l.accountId}-${l.currency}`, account: accountLabel(accounts, l.accountId, locale),
+      key: `${l.accountId}-${l.currency}`,
+      // On paper an account the reader cannot see keeps its id: the lines must stay apart and traceable.
+      account: accounts.some((a) => a.id === l.accountId) ? accountLabel(accounts, l.accountId, locale) : l.accountId,
       balance: formatAmount(l.balanceTxn), carrying: formatAmount(l.carryingFunc), rate: rateText(l.rate),
       revalued: formatAmount(l.revaluedFunc), difference: formatAmount(l.difference),
     });

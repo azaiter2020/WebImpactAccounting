@@ -60,12 +60,14 @@ for (const locale of ['en', 'ar'] as const) {
     const app = await openApp(page, `/journals/opening-balances?id=${BATCH}`, {
       locale, permissions: ['accounting.journal.read', 'accounting.journal.approve'],
       answers: (call) => {
-        if (call.path === api) return { body: { currency: 'USD', batches: [now()], clearing: posted ? [{ ...clearingAccount, balance: '-220.0000' }] : [] } };
+        if (call.path === api) return { body: { currency: 'USD', batches: [now()], clearing: [{ ...clearingAccount, balance: posted ? '-220.0000' : '0.0000' }] } };
         if (call.path === `${api}/${BATCH}`) return { body: { ...now(), rows: [row], problems: [] } };
         if (call.path === `${api}/${BATCH}/post`) { posted = true; return { body: now() }; }
         return null;
       },
     });
+    // Nothing on the account yet, but not because everything is in.
+    await expect(page.getByText(locale === 'en' ? 'Zero so far. Files not posted yet: 1' : 'صفر حتى الآن. ملفات لم تُرحَّل بعد: 1')).toBeVisible();
     await page.getByRole('button', { name: locale === 'en' ? 'Post' : 'ترحيل', exact: true }).click();
     await expect(page.getByRole('link', { name: 'OB-1' })).toBeVisible();
     await expect(page.getByText(locale === 'en' ? '220.00 USD credit' : 'دائن')).toBeVisible();

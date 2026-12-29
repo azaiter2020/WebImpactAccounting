@@ -37,6 +37,7 @@ describe('templates', () => {
     expect(kind('411')).toEqual(['ASSET', 'DEBIT']);
     expect(kind('431')).toEqual(['LIABILITY', 'CREDIT']);
     expect(kind('4426')).toEqual(['ASSET', 'DEBIT']);
+    expect(kind('471')).toEqual(['ASSET', 'DEBIT']);
     expect(kind('4427')).toEqual(['LIABILITY', 'CREDIT']);
     expect(kind('512')).toEqual(['ASSET', 'DEBIT']);
     expect(kind('641')).toEqual(['EXPENSE', 'DEBIT']);

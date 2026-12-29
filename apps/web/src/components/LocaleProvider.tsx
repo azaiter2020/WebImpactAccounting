@@ -20,7 +20,8 @@ const firstArabic = () => (first ??= loadArabic());
 export function LocaleProvider({ initial, children }: { initial: Locale; children: ReactNode }) {
   // The Arabic text is there before the first paint, on the server and here (hydration waits for it).
   // Once only: if it cannot be fetched, the screens show in English rather than not at all.
-  if (!localeReady(initial)) use(firstArabic());
+  // Asked for on every render, ready or not: React counts a render that waited and then did not ask as an error.
+  if (initial === 'ar') use(firstArabic());
   const [locale, setState] = useState<Locale>(initial);
   const setLocale = useCallback(async (next: Locale) => {
     if (!localeReady(next) && !await loadArabic()) return;

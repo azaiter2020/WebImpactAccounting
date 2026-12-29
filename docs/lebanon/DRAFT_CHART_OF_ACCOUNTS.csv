@@ -74,6 +74,7 @@
 457,45,Dividends payable,أنصبة أرباح مستحقة الدفع,LIABILITY,,
 461,,Sundry debtors,مدينون مختلفون,ASSET,,
 462,,Sundry creditors,دائنون مختلفون,LIABILITY,,
+471,,Opening balance clearing,وسيط الأرصدة الافتتاحية,ASSET,,
 486,,Prepaid expenses,أعباء مدفوعة مسبقاً,ASSET,,
 487,,Deferred income,إيرادات مقبوضة مسبقاً,LIABILITY,,
 491,,Provision for doubtful debts,مؤونة الديون المشكوك في تحصيلها,ASSET,,

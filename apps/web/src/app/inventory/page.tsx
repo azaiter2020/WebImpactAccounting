@@ -382,7 +382,7 @@ export default function InventoryPage() {
                       <td>{valuationLabel(item.valuation_method)}</td>
                       <td className="number">{formatAmount(item.standard_cost)}</td>
                       <td>{item.inventory_account_id
-                        ? accountLabel(accounts ?? [], item.inventory_account_id, locale)
+                        ? accounts ? accountLabel(accounts, item.inventory_account_id, locale) : '…'
                         : <span className="state tone-warning">{t('stk.ia.notSet')}</span>}</td>
                       <td><span className={`state ${item.is_active ? 'tone-success' : 'tone-neutral'}`}>{item.is_active ? t('stk.active') : t('stk.inactive')}</span></td>
                       {mayCreate && (
@@ -662,10 +662,10 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }:
       {saved === null && !editing && <p className="empty">{t('stk.acc.none')}</p>}
       {saved && !editing && (
         <dl className="facts">
-          <dt>{t('stk.acc.grni')}</dt><dd>{accountLabel(accounts ?? [], saved.grniAccountId, locale)}</dd>
-          <dt>{t('stk.acc.adjustment')}</dt><dd>{accountLabel(accounts ?? [], saved.adjustmentAccountId, locale)}</dd>
+          <dt>{t('stk.acc.grni')}</dt><dd>{accounts ? accountLabel(accounts, saved.grniAccountId, locale) : '…'}</dd>
+          <dt>{t('stk.acc.adjustment')}</dt><dd>{accounts ? accountLabel(accounts, saved.adjustmentAccountId, locale) : '…'}</dd>
           <dt>{t('stk.acc.variance')}</dt>
-          <dd>{saved.priceVarianceAccountId ? accountLabel(accounts ?? [], saved.priceVarianceAccountId, locale) : <span className="muted">{t('stk.acc.varianceNone')}</span>}</dd>
+          <dd>{saved.priceVarianceAccountId ? (accounts ? accountLabel(accounts, saved.priceVarianceAccountId, locale) : '…') : <span className="muted">{t('stk.acc.varianceNone')}</span>}</dd>
         </dl>
       )}
       {canEdit && saved !== undefined && !editing && (
