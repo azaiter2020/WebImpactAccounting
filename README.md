@@ -104,9 +104,10 @@ The export holds the whole database, passwords' hashes included: keep it out of 
 
 `docker/docker-compose.yml` runs everything in containers built from this repository. The top of that
 file lists the passwords and keys it needs and the first-start steps (tables, the API's database role).
+For a real server, with email, backups and alerts, follow [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md).
 
 ```bash
-docker compose -f docker/docker-compose.yml up -d --build api app worker proxy
+docker compose -f docker/docker-compose.yml up -d --build api app worker proxy backup monitor
 
 # View logs
 docker compose -f docker/docker-compose.yml logs -f api

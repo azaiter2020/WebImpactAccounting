@@ -18,8 +18,8 @@ RUN npm ci --ignore-scripts
 
 COPY . .
 
-# Bundled into one file; the runtime image has no node_modules.
-RUN npm run build:packages && ./node_modules/.bin/esbuild apps/api/src/worker.ts --bundle --platform=node --target=node22 --outfile=apps/api/dist/worker.js
+# Each bundled into one file (the worker, and the monitor that runs from the same image); the runtime image has no node_modules.
+RUN npm run build:packages && ./node_modules/.bin/esbuild apps/api/src/worker.ts apps/api/src/monitor.ts --bundle --platform=node --target=node22 --outdir=apps/api/dist
 
 # Production stage
 FROM node:22-slim AS runner
@@ -41,8 +41,8 @@ RUN apt-get update \
 RUN addgroup --system --gid 1001 nodejs \
     && adduser --system --uid 1001 worker
 
-# Copy the bundled worker entrypoint
-COPY --from=builder /app/apps/api/dist/worker.js ./apps/api/dist/worker.js
+# Copy the bundled entrypoints
+COPY --from=builder /app/apps/api/dist/worker.js /app/apps/api/dist/monitor.js ./apps/api/dist/
 
 USER worker
 

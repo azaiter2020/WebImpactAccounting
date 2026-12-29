@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the built Docker images against a fresh database and checks that each one works: the API is
-# ready (database and Redis reached), the worker is healthy, and the web app serves its sign-in page
+# ready (database and Redis reached), the worker is healthy, the monitor in its image starts, and the web app serves its sign-in page
 # and passes /api calls on to the API. Behind the front proxy (docker/Caddyfile) the API must count
 # each caller by its real address, whatever X-Forwarded-For it sends. Everything it starts is removed at the end.
 #
@@ -16,9 +16,9 @@ RUN="impact-image-check-$$"
 cleanup() {
   status=$?
   if [ $status -ne 0 ]; then
-    for name in api worker web proxy; do echo "--- $name log"; docker logs --tail 40 "$RUN-$name" 2>&1 || true; done
+    for name in api worker monitor web proxy; do echo "--- $name log"; docker logs --tail 40 "$RUN-$name" 2>&1 || true; done
   fi
-  docker rm -fv "$RUN-proxy" "$RUN-web" "$RUN-worker" "$RUN-api" "$RUN-redis" "$RUN-db" >/dev/null 2>&1 || true
+  docker rm -fv "$RUN-monitor" "$RUN-proxy" "$RUN-web" "$RUN-worker" "$RUN-api" "$RUN-redis" "$RUN-db" >/dev/null 2>&1 || true
   docker network rm "$RUN" >/dev/null 2>&1 || true
   exit $status
 }
@@ -70,6 +70,9 @@ docker exec -i "$RUN-proxy" sh -c 'cat > /tmp/new && mv /tmp/new /tmp/Caddyfile'
 until_ok 'API is ready' answers "$RUN-api" http://127.0.0.1:3001/health/ready 200
 until_ok 'API can keep attached files' docker exec "$RUN-api" sh -c 'touch storage/attachments/.check && rm storage/attachments/.check'
 until_ok 'worker is healthy' answers "$RUN-worker" http://127.0.0.1:3002/health 200
+# Without settings it only writes that it cannot send email, and keeps watching.
+docker run -d --name "$RUN-monitor" --network "$RUN" "$WORKER_IMAGE" node --use-system-ca apps/api/dist/monitor.js >/dev/null
+until_ok 'monitor starts' sh -c "docker logs $RUN-monitor 2>&1 | grep -q Watching"
 until_ok 'web app serves the sign-in page' answers "$RUN-web" http://127.0.0.1:3000/sign-in 200
 until_ok 'web app reaches the API' answers "$RUN-web" http://127.0.0.1:3000/api/v1/me 401
 until_ok 'proxy serves the sign-in page' answers "$RUN-worker" http://proxy/sign-in 200

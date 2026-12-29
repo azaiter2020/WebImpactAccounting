@@ -1,0 +1,2 @@
+# Run inside Linux containers, so never with Windows line endings.
+docker/*.sh text eol=lf
