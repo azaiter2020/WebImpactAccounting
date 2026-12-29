@@ -95,9 +95,9 @@ export function chooseTenant({ requested, memberships: allMemberships, tenants: 
 }
 
 /** Reads a line from the terminal without echoing it. */
-async function promptHidden(question) {
+export async function promptHidden(question, variable = 'DEV_USER_PASSWORD') {
   const { stdin, stdout } = process;
-  if (!stdin.isTTY) throw new Error('No terminal to ask for the password: set DEV_USER_PASSWORD instead');
+  if (!stdin.isTTY) throw new Error(`No terminal to ask for the password: set ${variable} instead`);
   stdout.write(question);
   stdin.setRawMode(true);
   stdin.resume();

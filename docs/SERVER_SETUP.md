@@ -52,6 +52,19 @@ alias dc='docker compose -f docker/docker-compose.yml'
    Then restart the server once and check that `dc ps` shows everything running again. Docker itself must
    start with the server: `sudo systemctl enable docker`.
 
+5. **The first person.** Nobody can sign in yet. Make the platform operator, who adds companies; it asks
+   for a password (at least 12 characters):
+
+   ```bash
+   DATABASE_URL=postgresql://impact_erp:<DB_PASSWORD>@localhost:5432/impact_erp npm run operator:create -- --email <email> --first <name> --last <name>
+   ```
+
+   Sign in at the site with that email. Under **Tenants**, add the company and invite its first administrator.
+   They get an email to choose a password, sign in, and add the first legal entity.
+
+   The operator sees no company's books, so use a separate email for anyone who will also work in one. If an
+   operator forgets their password, run the same command with their email to set a new one.
+
 ## Alerts
 
 The monitor checks every minute that the API, web app, worker and front proxy answer, that the last backup
