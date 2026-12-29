@@ -42,7 +42,7 @@ import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { useLoads } from '../lib/use-loads';
-import { lineTaxCodes, withLineTax } from '../lib/invoice-tax';
+import { lineTaxCodes, withLineTax, withOrderTaxCodes } from '../lib/invoice-tax';
 import { useTaxCodes } from '../lib/use-tax-codes';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -130,8 +130,14 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   // Tax codes a line can take. Every change to the form goes through changeForm, so a coded line's tax follows its amount.
   const taxCodes = useTaxCodes(token, entityId, form !== null);
   const retax = useRef((_before: InvoiceForm, after: InvoiceForm) => after);
-  retax.current = (before, after) => withLineTax(before, after, taxCodes, currencies.find((c) => c.code === after.currency)?.minorUnits ?? 2);
+  const decimalsOf = (currency: string) => currencies.find((c) => c.code === currency)?.minorUnits ?? 2;
+  retax.current = (before, after) => withLineTax(before, after, taxCodes, decimalsOf(after.currency));
   const changeForm = useCallback((change: (f: InvoiceForm) => InvoiceForm) => setForm((f) => (f ? retax.current(f, change(f)) : f)), []);
+  // A sales order holds its tax without a code: its lines take the code that gives that tax once the codes are here.
+  const billedDecimals = billing && form ? decimalsOf(form.currency) : 2;
+  useEffect(() => {
+    if (billing && taxCodes.length > 0) setForm((f) => (f ? withOrderTaxCodes(f, taxCodes, billedDecimals) : f));
+  }, [billing, taxCodes, billedDecimals]);
 
   // Projects a line can be income or cost of (none offered to someone who may not read projects).
   const [projects, setProjects] = useState<StructureItem[]>([]);
@@ -415,6 +421,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             {billing && !editingId && (
               <p className="muted">
                 {tr('inv.fromOrder', { order: billing.number })}{billing.inexact ? ` ${tr('inv.fromOrderRounded')}` : ''}
+                {coding && form.lines.some((l) => l.taxAmount.trim() && !l.taxCodeId) ? ` ${tr('inv.fromOrderNoCode')}` : ''}
               </p>
             )}
             <form className="form" onSubmit={(e) => void save(e)}>

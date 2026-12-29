@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyInvoiceLine, newInvoiceForm, type InvoiceForm, type InvoiceLineForm } from './ar-ap';
-import { lineTaxCodes, taxAtRate, withLineTax, type LineTaxCode } from './invoice-tax';
+import { lineTaxCodes, taxAtRate, withLineTax, withOrderTaxCodes, type LineTaxCode } from './invoice-tax';
 
 const code = (id: string, rate: number, over: Partial<LineTaxCode> = {}): LineTaxCode => ({
   id, code: id, nameEn: id, nameAr: null, rate, type: 'VAT', effectiveFrom: '2026-01-01', effectiveTo: null, isActive: true, ...over,
@@ -16,6 +16,23 @@ describe('the tax code of an invoice line', () => {
       code('off', 5, { isActive: false }), code('wht', 7.5, { type: 'WHT' })];
     expect(lineTaxCodes(codes, '2026-06-01', undefined).map((c) => c.id)).toEqual(['v11', 'v0']);
     expect(lineTaxCodes(codes, '2026-06-01', 'old').map((c) => c.id)).toEqual(['v11', 'v0', 'old']);
+  });
+
+  it('finds the code of a sales order line from its tax, keeping the tax, and only when one code fits', () => {
+    const coded = (line: Partial<InvoiceLineForm>, codes = CODES) => withOrderTaxCodes(form(line), codes, 2).lines[0]!;
+    // 11% of 30 is 3.30; of 10.05 it is 1.1055, on the order as 1.11 or cut to 1.10.
+    expect(coded({ quantity: '3', unitPrice: '10', taxAmount: '3.3' })).toMatchObject({ taxCodeId: 'v11', taxAmount: '3.3' });
+    expect(coded({ quantity: '1', unitPrice: '10.05', taxAmount: '1.11' })).toMatchObject({ taxCodeId: 'v11', taxAmount: '1.11' });
+    // A third of a line billed: the share of its tax was rounded.
+    expect(coded({ quantity: '1', unitPrice: '10', discount: '0.3333', taxAmount: '1.0633' }).taxCodeId).toBe('v11');
+    expect(coded({ quantity: '1', unitPrice: '100', taxAmount: '10' }).taxCodeId).toBeUndefined();
+    expect(coded({ quantity: '1', unitPrice: '100', taxAmount: '' }).taxCodeId).toBeUndefined();
+    // Two codes at the same rate, or so small a line that two rates fit: the user says which.
+    expect(coded({ quantity: '1', unitPrice: '100', taxAmount: '11' }, [...CODES, code('other', 11)]).taxCodeId).toBeUndefined();
+    expect(coded({ quantity: '1', unitPrice: '0.5', taxAmount: '0.05' }, [...CODES, code('v10', 10)]).taxCodeId).toBeUndefined();
+    // A code no longer in effect does not count.
+    expect(coded({ quantity: '1', unitPrice: '100', taxAmount: '11' }, [code('v11', 11), code('old', 11, { effectiveTo: '2026-05-31' })]).taxCodeId).toBe('v11');
+    expect(coded({ quantity: '1', unitPrice: '100', taxAmount: '11', taxCodeId: 'mine' }).taxCodeId).toBe('mine');
   });
 
   it('works out the tax after the discount, rounded half-up to the currency', () => {
