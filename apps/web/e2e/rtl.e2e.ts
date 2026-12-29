@@ -14,6 +14,19 @@ const box = async (page: Page, selector: string) => {
 };
 
 test.describe('Arabic, right to left', () => {
+  test('a page opened in Arabic starts without an error', async ({ page, baseURL }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    // Not through openApp: answering the API's calls turns the browser's cache off, and it is
+    // the Arabic text coming from the cache that arrives early enough to go wrong.
+    await page.context().addCookies([{ name: 'impact.locale', value: 'ar', url: baseURL! }]);
+    for (let i = 0; i < 6; i += 1) {
+      await page.goto('/sign-in');
+      await expect(page.locator('#si-email')).toBeVisible();
+    }
+    expect(errors).toEqual([]);
+  });
+
   test('overview: the menu sits on the right of the screen', async ({ page }) => {
     const app = await openApp(page, '/', { locale: 'ar' });
     await expect(page.locator('main.main h1')).toBeVisible();
