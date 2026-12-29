@@ -194,7 +194,7 @@ export class MissingRateError extends ApiError {}
 /** The settlement makes a realized gain or loss and the entity has no accounts for it (422). */
 export class MissingRealizedAccountsError extends ApiError {}
 
-async function failure(response: Response, fallback: string): Promise<Error> {
+async function describedFailure(response: Response, fallback: string): Promise<Error> {
   try {
     const body = await response.json();
     const message = body?.issues?.[0]?.message ?? body?.error;
@@ -211,6 +211,13 @@ async function failure(response: Response, fallback: string): Promise<Error> {
 }
 
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;
+
+/** With the reply's status, so a screen can tell a list the user may not see from one that failed (useLoads). */
+async function failure(response: Response, fallback: string) {
+  const error = await describedFailure(response, fallback);
+  if (error instanceof ApiError) error.status = response.status;
+  return error;
+}
 
 async function getJson<T>(url: string, token: string, fallback: string, fetcher: Fetch): Promise<T> {
   const response = await fetcher(url, { headers: headers(token), cache: 'no-store' });
