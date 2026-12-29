@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { SignJWT } from 'jose';
-import { rateLimitKey, trustProxySetting } from './rate-limit-key.js';
+import { rateLimitKey, rateLimitMax, trustProxySetting } from './rate-limit-key.js';
 
 const KEY = 'rate-limit-test-key-0123456789-0123456789';
 const keys = { current: KEY };
@@ -21,7 +21,7 @@ describe('rate limit key', () => {
   let app: FastifyInstance;
   beforeAll(async () => {
     app = Fastify();
-    await app.register(rateLimit, { max: 3, timeWindow: 60_000, keyGenerator: (request) => rateLimitKey(request, keys, options) });
+    await app.register(rateLimit, { max: rateLimitMax({ RATE_LIMIT_MAX: 3, RATE_LIMIT_USER_MAX: 5 }), timeWindow: 60_000, keyGenerator: (request) => rateLimitKey(request, keys, options) });
     app.get('/x', async () => ({ ok: true }));
     await app.ready();
   });
@@ -37,10 +37,14 @@ describe('rate limit key', () => {
   it('gives each signed-in user an allowance of their own, from the same address', async () => {
     const a = await sign('user-a');
     const b = await sign('user-b');
-    expect(await statuses(4, a)).toEqual([200, 200, 200, 429]);
+    expect(await statuses(6, a)).toEqual([200, 200, 200, 200, 200, 429]);
     expect(await statuses(3, b)).toEqual([200, 200, 200]);
-    // Calls without a token have the address's allowance, untouched by the users'.
+    // Calls without a token have the address's smaller allowance, untouched by the users'.
     expect(await statuses(4)).toEqual([200, 200, 200, 429]);
+  });
+
+  it('never gives a signed-in user less than an address', () => {
+    expect(rateLimitMax({ RATE_LIMIT_MAX: 1000, RATE_LIMIT_USER_MAX: 600 })(null, 'user:a')).toBe(1000);
   });
 
   it('counts a forged, foreign or refresh token against the address', async () => {

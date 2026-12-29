@@ -42,6 +42,10 @@ export async function rateLimitKey(request: FastifyRequest, keys: TokenKeys, opt
   return `ip:${request.ip}`;
 }
 
+/** How many requests that key may make in a window: signed-in users have more, a screen makes many at once. */
+export const rateLimitMax = (env: { RATE_LIMIT_MAX: number; RATE_LIMIT_USER_MAX: number }) => (_request: unknown, key: string): number =>
+  key.startsWith('user:') ? Math.max(env.RATE_LIMIT_MAX, env.RATE_LIMIT_USER_MAX) : env.RATE_LIMIT_MAX;
+
 /**
  * TRUST_PROXY as Fastify's trustProxy: a hop count, or a comma-separated list of proxy
  * addresses, CIDR ranges or the names loopback, linklocal and uniquelocal. Unset, no

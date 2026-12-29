@@ -94,6 +94,7 @@ services:
       # needs more than a higher number here: Caddy must be told to trust it too (trusted_proxies).
       TRUST_PROXY: ${TRUST_PROXY:-1}
       RATE_LIMIT_MAX:
+      RATE_LIMIT_USER_MAX:
       NODE_ENV: ${NODE_ENV:-development}
       <<: *mail
     ports:
