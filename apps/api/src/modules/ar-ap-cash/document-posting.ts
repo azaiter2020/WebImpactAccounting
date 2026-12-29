@@ -125,6 +125,8 @@ export async function createPostedJournal(
     description: string;
     idempotencyKey: string;
     source: string;
+    /** Its number, when the caller makes several in one go (else the source and the time). */
+    journalNumber?: string;
     documentReference: Record<string, unknown>;
     lines: PostingLine[];
   }
@@ -167,7 +169,7 @@ export async function createPostedJournal(
   if (!Money.eq(total('debit', (l) => l.txn), total('credit', (l) => l.txn))) throw new Error('Journal is unbalanced');
   if (!Money.eq(total('debit', (l) => l.func), total('credit', (l) => l.func))) throw new Error('Journal is unbalanced in the functional currency');
 
-  const journalNumber = `${params.source}-${Date.now()}`;
+  const journalNumber = params.journalNumber ?? `${params.source}-${Date.now()}`;
   return fastify.pg.transaction(async (client) => {
     const header = await client.query(
       `INSERT INTO journal_header (

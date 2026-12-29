@@ -59,7 +59,7 @@ type InvoiceRow = {
   paid_amount: unknown; open_amount: unknown; status: string; exchange_rate: unknown; exchange_rate_id: string | null; total_func: unknown;
   journal_id: string | null; tax_account_id: string | null; created_by: string; created_at: Date | string;
   last_edited_by?: string | null; edited_by_all?: string[]; last_edited_at?: Date | string | null; credit_override?: Record<string, unknown> | null;
-  file_count?: number;
+  file_count?: number; original_date?: unknown;
 };
 /** A receipt or payment row as the queries select it. */
 type SettlementRow = {
@@ -82,6 +82,8 @@ function invoiceOut(row: InvoiceRow) {
     supplierReference: row.supplier_reference ?? null,
     invoiceDate: day(row.invoice_date),
     dueDate: day(row.due_date),
+    /** Loaded as an opening balance: the date on the document (invoiceDate is the opening date). */
+    originalDate: row.original_date ? day(row.original_date) : null,
     currency: String(row.currency).trim(),
     subtotal: text(row.subtotal),
     taxAmount: text(row.tax_amount),
@@ -369,9 +371,9 @@ export async function arApReadRoutes(app: FastifyInstance) {
         // A supplier invoice that may be the same bill entered twice: another from the same supplier
         // for the same total in the same currency, dated within a week of it.
         const lookalikes = kind === 'ap' ? (await fastify.pg.query(
-          `SELECT o.id, o.invoice_number, o.supplier_reference, o.invoice_date::text AS invoice_date, o.total_amount::text AS total, o.status
+          `SELECT o.id, o.invoice_number, o.supplier_reference, COALESCE(o.original_date, o.invoice_date)::text AS invoice_date, o.total_amount::text AS total, o.status
            FROM ap_invoice i JOIN ap_invoice o ON o.legal_entity_id = i.legal_entity_id AND o.supplier_id = i.supplier_id AND o.id <> i.id
-             AND o.currency = i.currency AND o.total_amount = i.total_amount AND abs(o.invoice_date - i.invoice_date) <= 7
+             AND o.currency = i.currency AND o.total_amount = i.total_amount AND abs(COALESCE(o.original_date, o.invoice_date) - COALESCE(i.original_date, i.invoice_date)) <= 7
            WHERE i.id = $1 ORDER BY o.invoice_date, o.invoice_number LIMIT 20`,
           [id]
         )).rows : [];

@@ -65,7 +65,7 @@ const rate = (value: string) => (value.includes('.') ? value.replace(/0+$/, '').
 /** The customer invoice $2 of company $1, or null when it is not the company's. */
 export async function loadInvoicePdfData(pg: Queryable, entityId: string, invoiceId: string): Promise<InvoicePdfData | null> {
   const row = (await pg.query(
-    `SELECT i.invoice_number, i.invoice_date::text AS invoice_date, i.due_date::text AS due_date, i.currency, i.status,
+    `SELECT i.invoice_number, COALESCE(i.original_date, i.invoice_date)::text AS invoice_date, i.due_date::text AS due_date, i.currency, i.status,
             i.subtotal::text AS subtotal, i.tax_amount::text AS tax_amount, i.total_amount::text AS total_amount, i.paid_amount::text AS paid_amount,
             i.exchange_rate::text AS exchange_rate, i.total_func::text AS total_func,
             e.base_currency, COALESCE(NULLIF(e.legal_name, ''), e.name) AS seller_name, e.tax_id AS seller_tax_id, e.registration_number,

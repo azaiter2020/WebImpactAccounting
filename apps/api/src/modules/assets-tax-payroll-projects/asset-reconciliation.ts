@@ -6,9 +6,10 @@ import { Money } from '@impact-erp/domain';
  * date is out of both: its disposal journal took its cost and depreciation off):
  *
  *   cost          each category's asset account: the cost of the assets
- *                 acquired on or before the date
+ *                 acquired (or loaded as an opening balance) on or before the date
  *   accumulated   each category's accumulated depreciation account: the
- *                 depreciation charged by runs dated on or before the date
+ *                 depreciation charged by runs dated on or before the date, and
+ *                 what an asset loaded as an opening balance brought with it
  *
  * Ledger: the posted lines on those accounts up to the date (cost as a debit
  * balance, accumulated depreciation as a credit balance, both shown positive).
@@ -60,10 +61,10 @@ const SIDES = {
     // What the register says sits on each account.
     register: `SELECT c.asset_account_id AS account_id, SUM(f.acquisition_cost)::text AS amount
                FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
-               WHERE f.legal_entity_id = $1 AND f.acquisition_date <= $2::date
+               WHERE f.legal_entity_id = $1 AND COALESCE(f.opening_date, f.acquisition_date) <= $2::date
                  AND (f.disposal_date IS NULL OR f.disposal_date > $2::date)
                GROUP BY c.asset_account_id`,
-    sources: ['ASSET_ACQUISITION', 'ASSET_DISPOSAL'],
+    sources: ['ASSET_ACQUISITION', 'ASSET_DISPOSAL', 'OPENING_BALANCE'],
     sign: 1,
   },
   accumulated: {
@@ -79,11 +80,15 @@ const SIDES = {
                  FROM asset_impairment i JOIN fixed_asset f ON f.id = i.asset_id JOIN asset_category c ON c.id = f.category_id
                  WHERE i.legal_entity_id = $1 AND i.impairment_date <= $2::date
                  UNION ALL
+                 SELECT c.accumulated_depreciation_account_id, f.opening_accumulated_depreciation
+                 FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
+                 WHERE f.legal_entity_id = $1 AND f.opening_date <= $2::date AND f.opening_accumulated_depreciation <> 0
+                 UNION ALL
                  SELECT c.accumulated_depreciation_account_id, -(f.disposal_accumulated_depreciation + COALESCE(f.disposal_accumulated_impairment, 0))
                  FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
                  WHERE f.legal_entity_id = $1 AND f.disposal_date <= $2::date
                ) charged GROUP BY account_id`,
-    sources: ['DEPRECIATION', 'ASSET_IMPAIRMENT', 'ASSET_IMPAIRMENT_REVERSAL', 'ASSET_DISPOSAL'],
+    sources: ['DEPRECIATION', 'ASSET_IMPAIRMENT', 'ASSET_IMPAIRMENT_REVERSAL', 'ASSET_DISPOSAL', 'OPENING_BALANCE'],
     sign: -1,
   },
 } as const;
@@ -162,7 +167,7 @@ async function side(db: Queryable, entityId: string, asOf: string, kind: keyof t
 export async function reconcileAssets(db: Queryable, entityId: string, asOf: string): Promise<AssetReconciliation> {
   const entity = (await db.query('SELECT base_currency FROM legal_entity WHERE id = $1', [entityId])).rows[0] as { base_currency: string } | undefined;
   const count = (await db.query(
-    `SELECT count(*)::int AS n FROM fixed_asset WHERE legal_entity_id = $1 AND acquisition_date <= $2::date
+    `SELECT count(*)::int AS n FROM fixed_asset WHERE legal_entity_id = $1 AND COALESCE(opening_date, acquisition_date) <= $2::date
      AND (disposal_date IS NULL OR disposal_date > $2::date)`, [entityId, asOf]
   )).rows[0] as { n: number };
   const cost = await side(db, entityId, asOf, 'cost');

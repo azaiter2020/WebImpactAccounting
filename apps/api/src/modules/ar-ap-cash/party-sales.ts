@@ -124,7 +124,7 @@ export async function partySalesRoutes(app: FastifyInstance) {
            SELECT i.${s.partyColumn} AS party_id, i.invoice_date AS day, 1 AS invoice, 0 AS credit,
                   ROUND(i.subtotal * COALESCE(i.exchange_rate, 1), 4) AS amount, ROUND(i.tax_amount * COALESCE(i.exchange_rate, 1), 4) AS tax
              FROM ${s.invoice} i
-            WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.invoice_date BETWEEN $4::date AND $3::date
+            WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.original_date IS NULL AND i.invoice_date BETWEEN $4::date AND $3::date
            UNION ALL
            SELECT c.${s.partyColumn}, c.credit_date, 0, 1,
                   -ROUND(c.subtotal * COALESCE(c.exchange_rate, 1), 4), -ROUND(c.tax_amount * COALESCE(c.exchange_rate, 1), 4)
@@ -180,7 +180,7 @@ export async function partySalesRoutes(app: FastifyInstance) {
            SELECT l.item_id, i.id AS doc_id, i.invoice_date AS day, 1 AS invoice, l.quantity,
                   ROUND((l.line_total - l.tax_amount) * COALESCE(i.exchange_rate, 1), 4) AS amount, 0::numeric AS cost
              FROM ${s.invoice}_line l JOIN ${s.invoice} i ON i.id = l.invoice_id
-            WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.invoice_date BETWEEN $4::date AND $3::date
+            WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.original_date IS NULL AND i.invoice_date BETWEEN $4::date AND $3::date
            UNION ALL
            SELECT l.item_id, c.id, c.credit_date, 0, l.quantity,
                   -ROUND((l.line_total - l.tax_amount) * COALESCE(c.exchange_rate, 1), 4), 0::numeric
@@ -254,7 +254,7 @@ export async function partySalesRoutes(app: FastifyInstance) {
            SELECT i.${s.partyColumn} AS party_id, i.id AS doc_id, i.invoice_date AS day, 1 AS invoice, l.quantity,
                   ROUND((l.line_total - l.tax_amount) * COALESCE(i.exchange_rate, 1), 4) AS amount
              FROM ${s.invoice}_line l JOIN ${s.invoice} i ON i.id = l.invoice_id
-            WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.invoice_date BETWEEN $4::date AND $3::date
+            WHERE i.legal_entity_id = $1 AND i.journal_id IS NOT NULL AND i.original_date IS NULL AND i.invoice_date BETWEEN $4::date AND $3::date
               AND l.item_id IS NOT DISTINCT FROM $6::uuid
            UNION ALL
            SELECT c.${s.partyColumn}, c.id, c.credit_date, 0, l.quantity,

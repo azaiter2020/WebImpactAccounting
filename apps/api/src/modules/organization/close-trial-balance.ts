@@ -71,7 +71,7 @@ export async function trialBalanceFacts(
     ),
     db.query(
       `SELECT count(*)::int AS count FROM ap_invoice i
-       WHERE i.legal_entity_id = $1 AND i.status <> 'DRAFT' AND i.invoice_date BETWEEN $2::date AND $3::date
+       WHERE i.legal_entity_id = $1 AND i.status <> 'DRAFT' AND i.original_date IS NULL AND i.invoice_date BETWEEN $2::date AND $3::date
          AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.owner_type = 'ap_invoice' AND a.owner_id = i.id)`,
       [entityId, startDate, endDate]
     ),

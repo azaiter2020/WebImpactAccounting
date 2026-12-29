@@ -61,6 +61,7 @@ const PATTERNS: Array<{ sqlState: string; pattern: RegExp; code: string | ((m: R
   { sqlState: 'JIM04', pattern: /^Expense claim (.+) is posted: it cannot be changed$/, code: 'expense_claim_posted', details: (m) => ({ number: m[1]! }) },
   { sqlState: 'JIM04', pattern: /^Production order (.+) is posted: it cannot be changed$/, code: 'production_order_posted', details: (m) => ({ number: m[1]! }) },
   { sqlState: 'JIM04', pattern: /^Fixed asset (.+) is posted: it cannot be changed$/, code: 'fixed_asset_posted', details: (m) => ({ number: m[1]! }) },
+  { sqlState: 'JIM04', pattern: /^Opening balances (.+) is posted: it cannot be changed$/, code: 'opening_posted', details: (m) => ({ file: m[1]! }) },
   { sqlState: 'JIM04', pattern: /^Recurring journal occurrence (.+) is posted: it cannot be changed$/, code: 'recurring_occurrence_posted', details: (m) => ({ date: m[1]! }) },
   // 20261226350000_posted_journal_balances
   {

@@ -84,7 +84,7 @@ export async function disposalAccountProblem(pg: Queryable, entityId: string, id
 }
 
 type AssetRow = {
-  id: string; asset_number: string; status: string; acquisition_date: string; acquisition_cost: string;
+  id: string; asset_number: string; status: string; acquisition_date: string; opening_date: string | null; acquisition_cost: string;
   accumulated_depreciation: string; accumulated_impairment: string; disposal_date: string | null; disposal_proceeds: string | null;
   disposal_proceeds_account_id: string | null; category_code: string; asset_account_id: string | null;
   accumulated_depreciation_account_id: string | null; disposal_account_id: string | null;
@@ -145,7 +145,7 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
         const status = await fastify.pg.transaction(async () => {
           // Locking the asset waits out a depreciation run, which locks it too.
           const asset = (await pg.query(
-            `SELECT f.id, f.asset_number, f.status, f.acquisition_date::text AS acquisition_date, f.acquisition_cost,
+            `SELECT f.id, f.asset_number, f.status, f.acquisition_date::text AS acquisition_date, f.opening_date::text AS opening_date, f.acquisition_cost,
                     f.accumulated_depreciation, f.accumulated_impairment, f.disposal_date::text AS disposal_date, f.disposal_proceeds,
                     f.disposal_proceeds_account_id, c.code AS category_code, c.asset_account_id,
                     c.accumulated_depreciation_account_id, c.disposal_account_id
@@ -162,6 +162,9 @@ export async function assetDisposalRoutes(fastify: FastifyInstance) {
           }
           if (body.disposalDate < asset.acquisition_date) {
             throw new Refusal(400, refusal('disposal_before_acquisition', `An asset cannot be disposed of before it was acquired, ${asset.acquisition_date}`, { day: asset.acquisition_date }));
+          }
+          if (asset.opening_date && body.disposalDate < asset.opening_date) {
+            throw new Refusal(400, refusal('asset_before_opening', `Asset ${asset.asset_number} was loaded as an opening balance on ${asset.opening_date}: nothing earlier can be recorded on it`, { asset: asset.asset_number, day: asset.opening_date }));
           }
           if (Money.isPositive(proceeds) && !body.proceedsAccountId) throw new Refusal(400, refusal('proceeds_account_needed', 'Say which account the proceeds went to'));
           if (!asset.asset_account_id || !asset.accumulated_depreciation_account_id) {

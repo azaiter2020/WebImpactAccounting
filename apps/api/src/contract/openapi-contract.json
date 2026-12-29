@@ -1519,6 +1519,7 @@
     "invoices[].lastEditedAt",
     "invoices[].lastEditedBy",
     "invoices[].open",
+    "invoices[].originalDate",
     "invoices[].paid",
     "invoices[].partyId",
     "invoices[].partyName",
@@ -1621,6 +1622,7 @@
     "lines[].taxAmount",
     "lines[].unitPrice",
     "open",
+    "originalDate",
     "paid",
     "partyId",
     "partyName",
@@ -3158,6 +3160,7 @@
     "invoices[].lastEditedAt",
     "invoices[].lastEditedBy",
     "invoices[].open",
+    "invoices[].originalDate",
     "invoices[].paid",
     "invoices[].partyId",
     "invoices[].partyName",
@@ -3259,6 +3262,7 @@
     "lines[].taxAmount",
     "lines[].unitPrice",
     "open",
+    "originalDate",
     "paid",
     "partyId",
     "partyName",
@@ -4575,6 +4579,9 @@
     "journalNumber",
     "name",
     "number",
+    "opening",
+    "opening.accumulatedDepreciation",
+    "opening.date",
     "residualValue",
     "status",
     "totalUnits"
@@ -11290,6 +11297,275 @@
     "otherEntries[].source",
     "register",
     "unexplained"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/opening-balances": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "batches",
+    "batches[].clearingAccount",
+    "batches[].clearingAccount.code",
+    "batches[].clearingAccount.id",
+    "batches[].clearingAccount.nameAr",
+    "batches[].clearingAccount.nameEn",
+    "batches[].createdAt",
+    "batches[].createdBy",
+    "batches[].createdBy.id",
+    "batches[].createdBy.name",
+    "batches[].fileName",
+    "batches[].id",
+    "batches[].journals",
+    "batches[].journals[].id",
+    "batches[].journals[].number",
+    "batches[].kind",
+    "batches[].openingDate",
+    "batches[].postedAt",
+    "batches[].postedBy",
+    "batches[].postedBy.id",
+    "batches[].postedBy.name",
+    "batches[].rowCount",
+    "batches[].status",
+    "batches[].total",
+    "clearing",
+    "clearing[].balance",
+    "clearing[].code",
+    "clearing[].id",
+    "clearing[].nameAr",
+    "clearing[].nameEn",
+    "currency"
+   ]
+  }
+ },
+ "POST /api/v1/entities/{entityId}/opening-balances": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "clearingAccountId",
+   "csv",
+   "dryRun?",
+   "fileName",
+   "idempotencyKey",
+   "kind",
+   "openingDate"
+  ],
+  "responses": {
+   "200": [
+    "batchId",
+    "currency",
+    "dryRun",
+    "existed",
+    "problems",
+    "problems[].code",
+    "problems[].line",
+    "problems[].message",
+    "problems[].subject",
+    "rows",
+    "rows[].amount",
+    "rows[].currency",
+    "rows[].date",
+    "rows[].depreciation",
+    "rows[].dueDate",
+    "rows[].line",
+    "rows[].name",
+    "rows[].quantity",
+    "rows[].reference",
+    "rows[].total",
+    "total"
+   ],
+   "201": [
+    "batchId",
+    "currency",
+    "dryRun",
+    "existed",
+    "problems",
+    "problems[].code",
+    "problems[].line",
+    "problems[].message",
+    "problems[].subject",
+    "rows",
+    "rows[].amount",
+    "rows[].currency",
+    "rows[].date",
+    "rows[].depreciation",
+    "rows[].dueDate",
+    "rows[].line",
+    "rows[].name",
+    "rows[].quantity",
+    "rows[].reference",
+    "rows[].total",
+    "total"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/opening-balances/sample": {
+  "parameters": [
+   "path:entityId",
+   "query:kind"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "csv"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/opening-balances/{batchId}": {
+  "parameters": [
+   "path:batchId",
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "clearingAccount",
+    "clearingAccount.code",
+    "clearingAccount.id",
+    "clearingAccount.nameAr",
+    "clearingAccount.nameEn",
+    "createdAt",
+    "createdBy",
+    "createdBy.id",
+    "createdBy.name",
+    "fileName",
+    "id",
+    "journals",
+    "journals[].id",
+    "journals[].number",
+    "kind",
+    "openingDate",
+    "postedAt",
+    "postedBy",
+    "postedBy.id",
+    "postedBy.name",
+    "problems",
+    "problems[].code",
+    "problems[].line",
+    "problems[].message",
+    "problems[].subject",
+    "rowCount",
+    "rows",
+    "rows[].amount",
+    "rows[].currency",
+    "rows[].date",
+    "rows[].depreciation",
+    "rows[].dueDate",
+    "rows[].line",
+    "rows[].name",
+    "rows[].quantity",
+    "rows[].reference",
+    "rows[].total",
+    "status",
+    "total"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
+  }
+ },
+ "DELETE /api/v1/entities/{entityId}/opening-balances/{batchId}": {
+  "parameters": [
+   "path:batchId",
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "204": [],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
+   ]
+  }
+ },
+ "POST /api/v1/entities/{entityId}/opening-balances/{batchId}/post": {
+  "parameters": [
+   "path:batchId",
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "clearingAccount",
+    "clearingAccount.code",
+    "clearingAccount.id",
+    "clearingAccount.nameAr",
+    "clearingAccount.nameEn",
+    "createdAt",
+    "createdBy",
+    "createdBy.id",
+    "createdBy.name",
+    "fileName",
+    "id",
+    "journals",
+    "journals[].id",
+    "journals[].number",
+    "kind",
+    "openingDate",
+    "postedAt",
+    "postedBy",
+    "postedBy.id",
+    "postedBy.name",
+    "rowCount",
+    "status",
+    "total"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ],
+   "422": [
+    "error"
    ]
   }
  },

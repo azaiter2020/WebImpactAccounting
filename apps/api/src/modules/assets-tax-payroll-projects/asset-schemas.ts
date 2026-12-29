@@ -51,6 +51,8 @@ export const AssetDetailOut = z.object({
   cost: money, residualValue: money, accumulatedDepreciation: money, accumulatedImpairment: money, bookValue: money, totalUnits: money.nullable(),
   category: z.object({ id, code: z.string(), name: z.string(), method: z.string(), usefulLifeMonths: z.number().int(), decliningFactor: money.nullable() }).loose(),
   journalNumber: text,
+  /** Loaded as an opening balance: when, and the depreciation it brought. */
+  opening: z.object({ date: z.string(), accumulatedDepreciation: money }).loose().nullable(),
   disposal: z.object({ date: z.string(), proceeds: money.nullable(), gainLoss: money.nullable(), journalNumber: text }).loose().nullable(),
   createdByName: text, createdAt: z.string(),
   depreciation: z.array(z.object({

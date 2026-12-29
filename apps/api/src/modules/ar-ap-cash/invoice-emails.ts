@@ -113,7 +113,7 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
     const refused = await fastify.pg.transaction(async () => {
       await lockIdempotencyKey(fastify.pg, 'ar_invoice_email', entityId, id);
       const inv = (await fastify.pg.query(
-        `SELECT i.id, i.invoice_number, i.invoice_date::text AS invoice_date, i.due_date::text AS due_date, i.currency, i.status,
+        `SELECT i.id, i.invoice_number, COALESCE(i.original_date, i.invoice_date)::text AS invoice_date, i.due_date::text AS due_date, i.currency, i.status,
                 i.subtotal::text AS subtotal, i.tax_amount::text AS tax_amount, i.total_amount::text AS total_amount, i.paid_amount::text AS paid_amount,
                 c.name, c.name_ar, c.email
          FROM ar_invoice i JOIN customer c ON c.id = i.customer_id

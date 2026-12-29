@@ -72,6 +72,19 @@ export function monthsInService(inServiceDate: string, runDate: string): number 
 }
 
 /**
+ * Where depreciation restarts for an asset loaded as an opening balance. Straight line and by
+ * units: what is left is spread over the life (the units) left, as after an impairment.
+ * Declining balance keeps its own schedule from the start; a difference is caught up in the next run.
+ */
+export function openingRestart(asset: { method: string; inServiceDate: string; usefulLifeMonths: number }, openingDate: string, accumulated: MoneyInput) {
+  return {
+    rebaseAccumulated: asset.method === 'DECLINING_BALANCE' ? '0' : Money.toString(accumulated),
+    rebaseMonths: asset.method === 'STRAIGHT_LINE' ? Math.min(monthsInService(asset.inServiceDate, openingDate), asset.usefulLifeMonths) : 0,
+    rebaseUnits: '0',
+  };
+}
+
+/**
  * Straight-line depreciation to charge in a run: what should have been charged
  * by the end of the run's month, (cost - residual) x months / life, rounded to
  * the currency, less what has been charged already. A month missed (an asset
@@ -294,6 +307,8 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
                 c.depreciation_expense_account_id, c.accumulated_depreciation_account_id
          FROM fixed_asset f JOIN asset_category c ON c.id = f.category_id
          WHERE f.legal_entity_id = $1 AND f.status = 'ACTIVE' AND f.in_service_date <= $2::date
+           -- An opening balance already holds the depreciation to its date.
+           AND (f.opening_date IS NULL OR f.opening_date < $2::date)
          ORDER BY f.asset_number
          FOR UPDATE OF f`,
         [input.entityId, input.runDate, period.end_date]
