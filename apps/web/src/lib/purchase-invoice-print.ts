@@ -38,7 +38,7 @@ export function purchaseVoucher(invoice: InvoiceDetail, company: PrintSeller, ba
   const foreign = !!baseCurrency && invoice.currency.trim() !== baseCurrency.trim();
   return {
     number: invoice.invoiceNumber, supplierReference: present(invoice.supplierReference) ? invoice.supplierReference.trim() : null,
-    date: invoice.invoiceDate, dueDate: invoice.dueDate, currency: invoice.currency.trim(), status: invoiceStatusLabel(invoice.status, locale),
+    date: invoice.originalDate ?? invoice.invoiceDate, dueDate: invoice.dueDate, currency: invoice.currency.trim(), status: invoiceStatusLabel(invoice.status, locale),
     supplier: invoice.partyName,
     company: {
       name: company.legalName || company.name,

@@ -7,7 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Refusal, createPostedJournal } from '../ar-ap-cash/document-posting.js';
 import { placementTags } from './asset-placement.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
-import { depreciationCharge, monthsInService, type DepreciableAsset } from './depreciation.js';
+import { depreciationCharge, monthsInService, openingRestart, type DepreciableAsset } from './depreciation.js';
 import { AssetRefused, ImpairmentListOut, ImpairmentOut } from './asset-schemas.js';
 import { isoDate } from '../../utils/request-validation.js';
 
@@ -62,12 +62,17 @@ const ReversalSchema = z.object({
 /**
  * The book value the asset would have had with no impairment, after the
  * depreciation charged by its last run (none: its cost): the ceiling of a reversal.
+ * An asset loaded as an opening balance starts from the depreciation it brought.
  */
-export function unimpairedBookValue(asset: DepreciableAsset, lastRunDate: string | null, minorUnits: number): Money {
-  if (!lastRunDate) return Money.round(asset.cost);
-  const plain = { ...asset, accumulated: 0, impairment: 0, rebaseAccumulated: 0, rebaseMonths: 0, rebaseUnits: 0 };
+export function unimpairedBookValue(asset: DepreciableAsset, lastRunDate: string | null, minorUnits: number, opening?: { date: string; accumulated: MoneyInput } | null): Money {
+  const start = Money.sub(Money.round(asset.cost), Money.round(opening?.accumulated ?? 0));
+  if (!lastRunDate || (opening && lastRunDate <= opening.date)) return start;
+  const plain = {
+    ...asset, accumulated: opening?.accumulated ?? 0, impairment: 0,
+    ...(opening ? openingRestart(asset, opening.date, opening.accumulated) : { rebaseAccumulated: 0, rebaseMonths: 0, rebaseUnits: 0 }),
+  };
   const charged = depreciationCharge(plain, lastRunDate, minorUnits);
-  return Money.sub(Money.round(asset.cost), 'amount' in charged ? charged.amount : Money.ZERO);
+  return Money.sub(start, 'amount' in charged ? charged.amount : Money.ZERO);
 }
 
 /**
@@ -136,7 +141,7 @@ export async function impairmentAccountProblem(pg: Queryable, entityId: string, 
 }
 
 type AssetRow = {
-  id: string; asset_number: string; status: string; acquisition_date: string; in_service_date: string;
+  id: string; asset_number: string; status: string; acquisition_date: string; in_service_date: string; opening_date: string | null; opening_accumulated_depreciation: string | null;
   acquisition_cost: string; residual_value: string; total_units: string | null; accumulated_depreciation: string; accumulated_impairment: string;
   depreciation_method: string; useful_life_months: number; declining_balance_factor: string | null;
   disposal_date: string | null; category_code: string; accumulated_depreciation_account_id: string | null;
@@ -186,6 +191,7 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
         // Locking the asset waits out a depreciation run or a disposal, which lock it too.
         const asset = (await pg.query(
           `SELECT f.id, f.asset_number, f.status, f.acquisition_date::text AS acquisition_date, f.in_service_date::text AS in_service_date,
+                  f.opening_date::text AS opening_date, f.opening_accumulated_depreciation::text AS opening_accumulated_depreciation,
                   f.acquisition_cost, f.residual_value, f.total_units, f.accumulated_depreciation, f.accumulated_impairment,
                   f.disposal_date::text AS disposal_date, c.code AS category_code, c.depreciation_method, c.useful_life_months,
                   c.declining_balance_factor, c.accumulated_depreciation_account_id, c.depreciation_expense_account_id, c.impairment_account_id
@@ -208,6 +214,9 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
         }
         if (body.impairmentDate < asset.acquisition_date) {
           throw new Refusal(400, refusal('impairment_before_acquisition', `An asset cannot be impaired before it was acquired, ${asset.acquisition_date}`, { day: asset.acquisition_date }));
+        }
+        if (asset.opening_date && body.impairmentDate < asset.opening_date) {
+          throw new Refusal(400, refusal('asset_before_opening', `Asset ${asset.asset_number} was loaded as an opening balance on ${asset.opening_date}: nothing earlier can be recorded on it`, { asset: asset.asset_number, day: asset.opening_date }));
         }
         if (reversal && !Money.isPositive(asset.accumulated_impairment)) {
           throw new Refusal(409, refusal('asset_not_impaired', `Asset ${asset.asset_number} has no impairment to reverse`, { asset: asset.asset_number }));
@@ -248,7 +257,9 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
            ORDER BY r.run_date DESC LIMIT 1`,
           [entityId, body.impairmentDate, asset.in_service_date]
         )).rows[0] as { run_date: string; period_end: string } | undefined;
-        const months = lastRun ? monthsInService(asset.in_service_date, lastRun.run_date) : 0;
+        // An opening balance counted the months to its date.
+        const countedTo = [lastRun?.run_date, asset.opening_date].filter((d): d is string => !!d).sort().pop();
+        const months = countedTo ? monthsInService(asset.in_service_date, countedTo) : 0;
         const units = lastRun ? ((await pg.query(
           `SELECT COALESCE(SUM(u.units), 0)::text AS units FROM asset_usage u JOIN period p ON p.id = u.period_id
            WHERE u.asset_id = $1 AND p.end_date <= $2::date`,
@@ -266,7 +277,8 @@ export async function assetImpairmentRoutes(fastify: FastifyInstance) {
             method: asset.depreciation_method, cost: asset.acquisition_cost, residual: asset.residual_value, accumulated: 0,
             inServiceDate: asset.in_service_date, usefulLifeMonths: asset.useful_life_months, decliningFactor: asset.declining_balance_factor,
             totalUnits: asset.total_units, unitsToDate: units,
-          }, lastRun?.run_date ?? null, minorUnits);
+          }, lastRun?.run_date ?? null, minorUnits,
+            asset.opening_date ? { date: asset.opening_date, accumulated: asset.opening_accumulated_depreciation ?? '0' } : null);
           const result = reversalAmount(before, asset.accumulated_impairment, ceiling, body);
           if ('error' in result) throw new Refusal(400, result);
           amount = result;

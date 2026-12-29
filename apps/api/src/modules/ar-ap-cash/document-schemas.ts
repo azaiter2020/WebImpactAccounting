@@ -13,7 +13,7 @@ const money = z.string();
 export const DocumentRefused = { 400: RefusalSchema, 403: RefusalSchema, 404: RefusalSchema, 409: RefusalSchema } as const;
 
 const invoice = {
-  id, invoiceNumber: z.string(), partyId: id, partyName: z.string(), supplierReference: text, invoiceDate: z.string(), dueDate: z.string(),
+  id, invoiceNumber: z.string(), partyId: id, partyName: z.string(), supplierReference: text, invoiceDate: z.string(), dueDate: z.string(), originalDate: text,
   currency: z.string(), subtotal: money.nullable(), taxAmount: money.nullable(), total: money.nullable(), paid: money.nullable(),
   open: money.nullable(), status: z.string(), exchangeRate: money.nullable(), exchangeRateId: id.nullable(), totalFunc: money.nullable(), journalId: id.nullable(), taxAccountId: id.nullable(),
   createdBy: id, createdAt: z.string(), lastEditedBy: id.nullable(), editedByIds: z.array(id), lastEditedAt: text, fileCount: z.number().int(),

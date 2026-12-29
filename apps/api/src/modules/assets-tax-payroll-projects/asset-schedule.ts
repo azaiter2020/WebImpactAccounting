@@ -20,7 +20,9 @@ import { isoDate } from '../../utils/request-validation.js';
  * notes. Opening is as of the day before the window, closing as of its last
  * day, both counted as the asset reconciliation counts the register: an asset
  * is in from its acquisition date and out from its disposal date; depreciation
- * is what posted runs charged, less what a disposal took off.
+ * is what posted runs charged, less what a disposal took off. An asset loaded as an
+ * opening balance is in from its opening date, with the depreciation it brought, and
+ * always under opening (never an addition), also in the window it was loaded in.
  */
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
@@ -81,24 +83,24 @@ export async function buildAssetSchedule(db: Queryable, entityId: string, fromDa
      )
      SELECT f.id AS asset_id, f.asset_number, f.name, f.acquisition_date::text AS acquisition_date, f.disposal_date::text AS disposal_date,
             c.id AS category_id, c.code AS category_code, c.name AS category_name,
-            CASE WHEN f.acquisition_date < $2::date AND (f.disposal_date IS NULL OR f.disposal_date >= $2::date) THEN f.acquisition_cost ELSE 0 END::text AS cost_opening,
-            CASE WHEN f.acquisition_date BETWEEN $2::date AND $3::date THEN f.acquisition_cost ELSE 0 END::text AS additions,
+            CASE WHEN (f.acquisition_date < $2::date OR f.opening_date IS NOT NULL) AND (f.disposal_date IS NULL OR f.disposal_date >= $2::date) THEN f.acquisition_cost ELSE 0 END::text AS cost_opening,
+            CASE WHEN f.opening_date IS NULL AND f.acquisition_date BETWEEN $2::date AND $3::date THEN f.acquisition_cost ELSE 0 END::text AS additions,
             CASE WHEN f.disposal_date BETWEEN $2::date AND $3::date THEN f.acquisition_cost ELSE 0 END::text AS cost_disposals,
             CASE WHEN f.acquisition_date <= $3::date AND (f.disposal_date IS NULL OR f.disposal_date > $3::date) THEN f.acquisition_cost ELSE 0 END::text AS cost_closing,
-            (COALESCE(ch.before, 0) + COALESCE(im.before, 0)
+            (COALESCE(f.opening_accumulated_depreciation, 0) + COALESCE(ch.before, 0) + COALESCE(im.before, 0)
               - CASE WHEN f.disposal_date < $2::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) + COALESCE(f.disposal_accumulated_impairment, 0) ELSE 0 END)::text AS dep_opening,
             COALESCE(ch.within, 0)::text AS charge,
             COALESCE(im.within, 0)::text AS impairment,
             COALESCE(im.reversed, 0)::text AS reversal,
             CASE WHEN f.disposal_date BETWEEN $2::date AND $3::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) + COALESCE(f.disposal_accumulated_impairment, 0) ELSE 0 END::text AS dep_disposals,
-            (COALESCE(ch.before, 0) + COALESCE(ch.within, 0) + COALESCE(im.before, 0) + COALESCE(im.within, 0) - COALESCE(im.reversed, 0)
+            (COALESCE(f.opening_accumulated_depreciation, 0) + COALESCE(ch.before, 0) + COALESCE(ch.within, 0) + COALESCE(im.before, 0) + COALESCE(im.within, 0) - COALESCE(im.reversed, 0)
               - CASE WHEN f.disposal_date <= $3::date THEN COALESCE(f.disposal_accumulated_depreciation, 0) + COALESCE(f.disposal_accumulated_impairment, 0) ELSE 0 END)::text AS dep_closing
      FROM fixed_asset f
      JOIN asset_category c ON c.id = f.category_id
      LEFT JOIN charged ch ON ch.asset_id = f.id
      LEFT JOIN impaired im ON im.asset_id = f.id
      WHERE f.legal_entity_id = $1
-       AND f.acquisition_date <= $3::date
+       AND COALESCE(f.opening_date, f.acquisition_date) <= $3::date
        AND (f.disposal_date IS NULL OR f.disposal_date >= $2::date)
      ORDER BY c.code, f.asset_number`,
     [entityId, fromDate, toDate]

@@ -278,6 +278,8 @@ export type AssetDetail = {
   cost: string; residualValue: string; accumulatedDepreciation: string; accumulatedImpairment: string; bookValue: string; totalUnits: string | null;
   category: { id: string; code: string; name: string; method: string; usefulLifeMonths: number | null; decliningFactor: string | null };
   journalNumber: string | null;
+  /** Loaded as an opening balance: when, and the depreciation it brought. */
+  opening?: { date: string; accumulatedDepreciation: string } | null;
   disposal: { date: string; proceeds: string; gainLoss: string; journalNumber: string | null } | null;
   createdByName: string | null; createdAt: string;
   depreciation: Array<{ period: string; periodEnd: string; runDate: string; amount: string; opening: string; closing: string; journalNumber: string | null }>;

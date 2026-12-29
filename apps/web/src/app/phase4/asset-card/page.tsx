@@ -76,6 +76,7 @@ export default function PrintAssetCardPage() {
               <dt>{t('p4.acquisitionDate')}</dt><dd><bdi>{doc.acquisitionDate}</bdi></dd>
               {doc.inServiceDate && <><dt>{t('acard.inService')}</dt><dd><bdi>{doc.inServiceDate}</bdi></dd></>}
               {doc.acquisitionJournal && <><dt>{t('acard.journal')}</dt><dd><bdi>{doc.acquisitionJournal}</bdi></dd></>}
+              {doc.opening && <><dt>{t('acard.openingLabel')}</dt><dd>{doc.opening}</dd></>}
               <dt>{t('p4.col.status')}</dt><dd>{doc.status}</dd>
             </dl>
           </section>

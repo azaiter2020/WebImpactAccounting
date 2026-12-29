@@ -73,6 +73,15 @@ describe('impairment reversal', () => {
     expect(Money.toString(unimpairedBookValue(asset, null, 2))).toBe('3600.0000');
   });
 
+  it('starts the unimpaired book value of an opening asset from the depreciation it brought', () => {
+    // 1200 brought after 10 of 36 months: 2400 left over 26 months, one of them charged by December.
+    const asset: DepreciableAsset = { method: 'STRAIGHT_LINE', cost: 3600, residual: 0, accumulated: 0, inServiceDate: '2026-02-01', usefulLifeMonths: 36 };
+    const opening = { date: '2026-11-30', accumulated: '1200' };
+    expect(Money.toString(unimpairedBookValue(asset, null, 2, opening))).toBe('2400.0000');
+    expect(Money.toString(unimpairedBookValue(asset, '2026-11-30', 2, opening))).toBe('2400.0000');
+    expect(Money.toString(unimpairedBookValue(asset, '2026-12-31', 2, opening))).toBe('2307.6900');
+  });
+
   it('keeps depreciating from the restart point once the impairments are all reversed', () => {
     // Nothing impaired any more, but rebased after two months at 200 charged: 3400 over 34 months.
     expect(charge({ method: 'STRAIGHT_LINE', cost: 3600, residual: 0, accumulated: 200, inServiceDate: '2026-11-01', usefulLifeMonths: 36,

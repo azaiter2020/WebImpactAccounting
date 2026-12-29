@@ -171,8 +171,8 @@ export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'CO
 export const revaluesStock = (type: string) => type === 'WRITE_DOWN' || type === 'WRITE_DOWN_REVERSAL';
 /** Movements production orders make (recorded on /manufacturing, listed here). */
 export const PRODUCTION_MOVEMENTS = ['PRODUCTION_ISSUE', 'PRODUCTION_RETURN', 'PRODUCTION_RECEIPT'] as const;
-/** Movements other screens or panels make (a landed cost adds value, no quantity), listed with the rest. */
-export const OTHER_MOVEMENTS = ['LANDED_COST'] as const;
+/** Movements other screens or panels make (a landed cost adds value, no quantity; opening balances), listed with the rest. */
+export const OTHER_MOVEMENTS = ['LANDED_COST', 'OPENING'] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
 /** The account types each item account takes (the API checks the same). */

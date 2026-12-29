@@ -48,13 +48,13 @@ export type Reconciliation = { asOfDate: string; currency: string; ar: Reconcili
 const SIDES = {
   ar: {
     party: 'customer', partyColumn: 'customer_id', invoice: 'ar_invoice', document: 'ar_receipt', documentDate: 'receipt_date',
-    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'AR_WRITE_OFF', 'AR_APPLICATION', 'AR_REFUND', 'AR_CHEQUE_BOUNCE'],
+    allocation: 'ar_receipt_allocation', documentColumn: 'receipt_id', credit: 'ar_credit_note', creditAllocation: 'ar_credit_note_allocation', sources: ['AR_INVOICE', 'AR_RECEIPT', 'AR_CREDIT_NOTE', 'AR_WRITE_OFF', 'AR_APPLICATION', 'AR_REFUND', 'AR_CHEQUE_BOUNCE', 'OPENING_BALANCE'],
     // A receipt relieves the account by its cash less its realized gain; balances are debits.
     relief: '-', sign: 1,
   },
   ap: {
     party: 'supplier', partyColumn: 'supplier_id', invoice: 'ap_invoice', document: 'ap_payment', documentDate: 'payment_date',
-    allocation: 'ap_payment_allocation', documentColumn: 'payment_id', credit: 'ap_credit_note', creditAllocation: 'ap_credit_note_allocation', sources: ['AP_INVOICE', 'AP_PAYMENT', 'AP_CREDIT_NOTE', 'AP_APPLICATION', 'AP_REFUND', 'AP_CHEQUE_VOID'],
+    allocation: 'ap_payment_allocation', documentColumn: 'payment_id', credit: 'ap_credit_note', creditAllocation: 'ap_credit_note_allocation', sources: ['AP_INVOICE', 'AP_PAYMENT', 'AP_CREDIT_NOTE', 'AP_APPLICATION', 'AP_REFUND', 'AP_CHEQUE_VOID', 'OPENING_BALANCE'],
     relief: '+', sign: -1,
   },
 } as const;

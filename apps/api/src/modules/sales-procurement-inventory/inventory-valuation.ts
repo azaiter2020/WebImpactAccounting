@@ -221,7 +221,7 @@ export async function reconcileInventory(db: Queryable, entityId: string, asOf: 
             SUM(l.debit_func - l.credit_func)::text AS amount
      FROM journal_line l JOIN journal_header h ON h.id = l.journal_id JOIN account a ON a.id = l.account_id
      WHERE h.legal_entity_id = $1 AND h.posted_at IS NOT NULL AND h.accounting_date <= $2::date AND l.account_id = ANY($3::uuid[])
-       AND h.source NOT IN ('INVENTORY', 'PRODUCTION')
+       AND h.source NOT IN ('INVENTORY', 'PRODUCTION', 'OPENING_BALANCE')
      GROUP BY h.id, a.code
      ORDER BY h.accounting_date, h.journal_number, a.code`,
     [entityId, asOf, ids]

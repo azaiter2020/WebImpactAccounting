@@ -36,12 +36,12 @@ const DOCUMENTS = `
   document_line AS (
     SELECT 'OUTPUT' AS direction, d.id AS document_id, 1 AS sign, COALESCE(d.exchange_rate, 1) AS rate, l.tax_code_id, l.line_total - l.tax_amount AS net, l.tax_amount AS tax
       FROM ar_invoice d JOIN ar_invoice_line l ON l.invoice_id = d.id
-     WHERE d.legal_entity_id = $1 AND d.status IN ('POSTED', 'PAID')
+     WHERE d.legal_entity_id = $1 AND d.status IN ('POSTED', 'PAID') AND d.original_date IS NULL
        AND ($2::date IS NULL OR d.invoice_date >= $2::date) AND ($3::date IS NULL OR d.invoice_date <= $3::date)
     UNION ALL
     SELECT 'INPUT', d.id, 1, COALESCE(d.exchange_rate, 1), l.tax_code_id, l.line_total - l.tax_amount, l.tax_amount
       FROM ap_invoice d JOIN ap_invoice_line l ON l.invoice_id = d.id
-     WHERE d.legal_entity_id = $1 AND d.status IN ('POSTED', 'PAID')
+     WHERE d.legal_entity_id = $1 AND d.status IN ('POSTED', 'PAID') AND d.original_date IS NULL
        AND ($2::date IS NULL OR d.invoice_date >= $2::date) AND ($3::date IS NULL OR d.invoice_date <= $3::date)
     UNION ALL
     SELECT 'OUTPUT', d.id, -1, COALESCE(d.exchange_rate, 1), ${creditNoteCode('ar')}, l.line_total - l.tax_amount, l.tax_amount

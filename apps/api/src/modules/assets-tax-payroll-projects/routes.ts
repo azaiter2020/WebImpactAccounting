@@ -326,6 +326,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
                 f.acquisition_cost::text AS acquisition_cost, f.residual_value::text AS residual_value, f.accumulated_depreciation::text AS accumulated_depreciation,
                 f.accumulated_impairment::text AS accumulated_impairment, f.current_book_value::text AS current_book_value, f.total_units::text AS total_units,
                 f.disposal_date::text AS disposal_date, f.disposal_proceeds::text AS disposal_proceeds, f.disposal_gain_loss::text AS disposal_gain_loss,
+                f.opening_date::text AS opening_date, f.opening_accumulated_depreciation::text AS opening_accumulated_depreciation,
                 aj.journal_number AS journal_number, dj.journal_number AS disposal_journal_number, f.created_at, ${personNameSql('f.created_by')} AS created_by_name,
                 c.id AS category_id, c.code AS category_code, c.name AS category_name, c.depreciation_method, c.useful_life_months,
                 c.declining_balance_factor::text AS declining_balance_factor
@@ -350,6 +351,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         accumulatedImpairment: a.accumulated_impairment, bookValue: a.current_book_value, totalUnits: a.total_units ?? null,
         category: { id: a.category_id, code: a.category_code, name: a.category_name, method: a.depreciation_method, usefulLifeMonths: a.useful_life_months, decliningFactor: a.declining_balance_factor ?? null },
         journalNumber: a.journal_number ?? null,
+        opening: a.opening_date ? { date: a.opening_date, accumulatedDepreciation: a.opening_accumulated_depreciation } : null,
         disposal: a.disposal_date ? { date: a.disposal_date, proceeds: a.disposal_proceeds, gainLoss: a.disposal_gain_loss, journalNumber: a.disposal_journal_number ?? null } : null,
         createdByName: a.created_by_name ?? null, createdAt: new Date(a.created_at).toISOString(),
         depreciation,

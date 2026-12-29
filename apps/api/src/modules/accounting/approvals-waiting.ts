@@ -8,7 +8,7 @@ import { moduleOfPermission } from '../../services/modules.js';
  * Work outside journals waiting for the reader's approval: budgets, payroll runs,
  * supplier payment runs, purchase requisitions, prepayment / deferred income schedules, employee expense claims and advances, and stock and
  * asset counts filled in for every line (to post or complete), leave, and project hours (one item per project, the hours as
- * its amount), draft customer and supplier invoices and credit notes to post, and period reopen requests (in a capacity
+ * its amount), draft customer and supplier invoices and credit notes to post, opening balance files to post, and period reopen requests (in a capacity
  * still needed), that they hold the right to approve (in a module switched on)
  * and that segregation of duties lets them approve: they neither prepared nor
  * changed it, nor (for a payment run) last changed a payee's bank details. Read only:
@@ -31,6 +31,7 @@ export const APPROVAL_KINDS = {
   ap_invoice: 'ap.invoice.approve',
   ar_credit_note: 'ar.invoice.approve',
   ap_credit_note: 'ap.invoice.approve',
+  opening_balance: 'accounting.journal.approve',
   // A period reopen request: approved in any capacity it still needs that the reader holds.
   period_reopen: [
     'organization.period.reopen_approve_controller', 'organization.period.reopen_approve_finance_director',
@@ -188,6 +189,11 @@ const QUERIES: Record<ApprovalKind, string> = {
            c.invoice_id AS parent_id
     FROM ap_credit_note c JOIN ap_invoice i ON i.id = c.invoice_id JOIN supplier p ON p.id = c.supplier_id JOIN "user" u ON u.id = c.created_by
     WHERE c.legal_entity_id = $1 AND c.status = 'DRAFT' AND c.created_by <> $2`,
+  opening_balance: `
+    SELECT 'opening_balance' AS kind, b.id, b.file_name AS reference, NULL::text AS detail, b.opening_date::text AS date,
+           b.total::text AS amount, trim(le.base_currency) AS currency, b.created_by AS prepared_by_id, ${NAME('u')} AS prepared_by, b.created_at AS since
+    FROM opening_balance_batch b JOIN legal_entity le ON le.id = b.legal_entity_id JOIN "user" u ON u.id = b.created_by
+    WHERE b.legal_entity_id = $1 AND b.status = 'DRAFT' AND b.created_by <> $2`,
   // Pending reopen requests asked by someone else, not yet approved by the reader, still needing a capacity the reader holds ($3).
   period_reopen: `
     SELECT 'period_reopen' AS kind, r.id, p.name AS reference, r.from_state || ' > ' || r.to_state AS detail, p.start_date::text AS date,
