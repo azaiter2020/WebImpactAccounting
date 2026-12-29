@@ -70,6 +70,8 @@ export type Invoice = {
   supplierReference: string | null;
   invoiceDate: string;
   dueDate: string;
+  /** Loaded as an opening balance: the date on the document (invoiceDate is the opening date). */
+  originalDate?: string | null;
   currency: string;
   subtotal: string;
   taxAmount: string;

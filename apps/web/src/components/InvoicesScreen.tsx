@@ -595,7 +595,8 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   </dd>
                 </>
               )}
-              <dt>{tr('inv.dates')}</dt><dd>{tr('inv.datesValue', { date: selected.invoiceDate, due: selected.dueDate })}</dd>
+              <dt>{tr('inv.dates')}</dt><dd>{tr('inv.datesValue', { date: selected.originalDate ?? selected.invoiceDate, due: selected.dueDate })}</dd>
+              {selected.originalDate && (<><dt>{tr('inv.opening')}</dt><dd>{tr('inv.openingValue', { date: selected.invoiceDate })}</dd></>)}
               <dt>{tr('inv.total')}</dt><dd>{tr('inv.totalValue', { amount: formatAmount(selected.total), currency: selected.currency, tax: formatAmount(selected.taxAmount) })}</dd>
               <dt>{tr('inv.stillOwed')}</dt><dd>{formatAmount(selected.open)} {selected.currency}</dd>
               {selected.email && (

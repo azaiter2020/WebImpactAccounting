@@ -77,7 +77,7 @@ export function invoiceDocument(invoice: InvoiceDetail, seller: PrintSeller, buy
     title: isZero(invoice.taxAmount) ? 'print.invoice' : 'print.taxInvoice',
     draft: invoice.status === 'DRAFT',
     number: invoice.invoiceNumber,
-    date: invoice.invoiceDate,
+    date: invoice.originalDate ?? invoice.invoiceDate,
     dueDate: invoice.dueDate,
     currency: invoice.currency,
     seller: { name: seller.legalName || seller.name, details: sellerDetails },

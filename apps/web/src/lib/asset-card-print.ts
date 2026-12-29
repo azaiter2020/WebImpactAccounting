@@ -18,6 +18,8 @@ export type AssetCardDocument = {
   category: string; method: string;
   acquisitionDate: string; inServiceDate: string | null; acquisitionJournal: string | null;
   where: string | null; custodian: string | null;
+  /** Said of an asset loaded as an opening balance. */
+  opening: string | null;
   figures: Array<{ label: MessageKey; value: string; strong?: boolean }>;
   depreciation: Array<{ period: string; periodEnd: string; amount: string; closing: string; journal: string }>;
   depreciationTotal: string;
@@ -56,6 +58,7 @@ export function assetCardDocument(
     category: `${c.code} ${c.name}`, method: methodParts.join(' · '),
     acquisitionDate: asset.acquisitionDate.slice(0, 10), inServiceDate: asset.inServiceDate, acquisitionJournal: asset.journalNumber,
     where: where.length ? where.join(' · ') : null, custodian,
+    opening: asset.opening ? T('acard.opening', { amount: formatAmount(asset.opening.accumulatedDepreciation), date: asset.opening.date }) : null,
     figures,
     depreciation: asset.depreciation.map((d) => ({ period: d.period, periodEnd: d.periodEnd, amount: formatAmount(d.amount), closing: formatAmount(d.closing), journal: d.journalNumber ?? '' })),
     depreciationTotal: formatAmount(amountString(total)),

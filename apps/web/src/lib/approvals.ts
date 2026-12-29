@@ -108,7 +108,7 @@ export function batchSummary(results: BatchResult[], action: BatchAction, t: Tra
 // ---------- Other work waiting: budgets, payroll runs, supplier payment runs, purchase requisitions, prepayment schedules, expense claims ----------
 
 /** The permission that approves each kind, or the permissions of which any one does (GET …/approvals/waiting answers those the user holds). */
-export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve', amortization_schedule: 'accounting.amortization.approve', expense_claim: 'ap.claim.approve', employee_advance: 'ap.claim.approve', stock_count: 'inventory.count.post', asset_verification: 'assets.verification.complete', employee_leave: 'payroll.leave.approve', project_time: 'projects.time.approve', ar_invoice: 'ar.invoice.approve', ap_invoice: 'ap.invoice.approve', ar_credit_note: 'ar.invoice.approve', ap_credit_note: 'ap.invoice.approve',
+export const OTHER_APPROVALS = { budget: 'budget.approve', payroll_run: 'payroll.run.approve', payment_run: 'ap.payment.release', purchase_requisition: 'purchase.requisition.approve', amortization_schedule: 'accounting.amortization.approve', expense_claim: 'ap.claim.approve', employee_advance: 'ap.claim.approve', stock_count: 'inventory.count.post', asset_verification: 'assets.verification.complete', employee_leave: 'payroll.leave.approve', project_time: 'projects.time.approve', ar_invoice: 'ar.invoice.approve', ap_invoice: 'ap.invoice.approve', ar_credit_note: 'ar.invoice.approve', ap_credit_note: 'ap.invoice.approve', opening_balance: 'accounting.journal.approve',
   // A period reopen request: approved in a capacity (controller, finance director, CFO, external auditor), each its own permission.
   period_reopen: ['organization.period.reopen_approve_controller', 'organization.period.reopen_approve_finance_director', 'organization.period.reopen_approve_cfo', 'organization.period.reopen_approve_external_auditor'] } as const;
 export type OtherApprovalKind = keyof typeof OTHER_APPROVALS;
@@ -151,6 +151,7 @@ export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'> & { date?: st
   if (item.kind === 'payroll_run') return `/phase4?section=payroll&run=${id}`;
   if (item.kind === 'purchase_requisition') return `/ap/requisitions?id=${id}`;
   if (item.kind === 'amortization_schedule') return `/journals/prepayments?id=${id}`;
+  if (item.kind === 'opening_balance') return `/journals/opening-balances?id=${id}`;
   if (item.kind === 'expense_claim') return `/ap/expense-claims?id=${id}`;
   if (item.kind === 'employee_advance') return `/ap/employee-advances?id=${id}`;
   if (item.kind === 'stock_count') return `/inventory?count=${id}`;

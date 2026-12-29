@@ -83,13 +83,15 @@ describe('runBatch and batchSummary', () => {
 describe('other work waiting', () => {
   it('is for those who approve budgets, payroll runs or supplier payment runs, and links each to where it is approved', async () => {
     expect(approvesOtherWork({ roles: [], permissions: ['ap.payment.release'] })).toBe(true);
-    expect(approvesOtherWork({ roles: [], permissions: ['accounting.journal.approve'] })).toBe(false);
+    expect(approvesOtherWork({ roles: [], permissions: ['accounting.journal.approve'] })).toBe(true); // opening balances
+    expect(approvesOtherWork({ roles: [], permissions: ['accounting.journal.post'] })).toBe(false);
     expect(approvesOtherWork({ roles: [], permissions: ['organization.period.reopen_approve_cfo'] })).toBe(true);
     expect(approvesOtherWork(null)).toBe(false);
     expect(waitingHref({ kind: 'budget', id: 'b 1' })).toBe('/phase4?section=budgets&budget=b%201');
     expect(waitingHref({ kind: 'payroll_run', id: 'r1' })).toBe('/phase4?section=payroll&run=r1');
     expect(waitingHref({ kind: 'payment_run', id: 'p1' })).toBe('/ap/payment-runs?id=p1');
     expect(waitingHref({ kind: 'amortization_schedule', id: 's1' })).toBe('/journals/prepayments?id=s1');
+    expect(waitingHref({ kind: 'opening_balance', id: 'o1' })).toBe('/journals/opening-balances?id=o1');
     expect(waitingHref({ kind: 'expense_claim', id: 's1' })).toBe('/ap/expense-claims?id=s1');
     expect(waitingHref({ kind: 'employee_advance', id: 's1' })).toBe('/ap/employee-advances?id=s1');
     expect(waitingHref({ kind: 'stock_count', id: 's1' })).toBe('/inventory?count=s1');
