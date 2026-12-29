@@ -8,7 +8,7 @@ import { IN_USE_SQL, currenciesNotInUse } from './currencies-in-use.js';
 import { RATE_USED_ERROR, RATE_USED_SQL } from './rate-usage.js';
 import { TAX_CODE_IN_USE_SQL, TAX_CODE_OVERLAP_SQL, TAX_CODE_USED_SQL, datesInOrder, lockedChanges, overlapRefusal, usedRefusal } from './tax-codes.js';
 import { isoDate } from '../../utils/request-validation.js';
-import { RATE_LIMIT, SMALLEST_RATE } from '../../utils/decimal.js';
+import { RATE_LIMIT, SMALLEST_RATE, rateText } from '../../utils/decimal.js';
 import { lebanonPackRoutes } from './lebanon-pack-routes.js';
 
 const dateSchema = isoDate;
@@ -362,7 +362,7 @@ export async function masterdataRoutes(app: FastifyInstance) {
         `INSERT INTO exchange_rate (tenant_id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_by, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
          RETURNING ${RATE_COLUMNS}`,
-        [request.tenantContext!.tenantId, fromCurrency, toCurrency, rateType, rate, effectiveAt, source,
+        [request.tenantContext!.tenantId, fromCurrency, toCurrency, rateType, rateText(rate), effectiveAt, source,
           sourceReference?.trim() || null, isOfficial, request.user!.userId]
       );
       reply.code(201).send(rateOut(result.rows[0]));

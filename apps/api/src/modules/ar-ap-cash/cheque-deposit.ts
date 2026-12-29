@@ -17,6 +17,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Decimal } from 'decimal.js';
+import { rateText } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -113,7 +114,7 @@ export async function chequeDepositRoutes(fastify: FastifyInstance) {
           // The cheques at the value they were booked at.
           const amount = Money.toString(Money.sum(rows.map((r) => r.amount)));
           const func = Money.toString(Money.sum(rows.map((r) => r.func)));
-          const rate = new D(func).div(amount).toFixed(8);
+          const rate = rateText(new D(func).div(amount));
           const numbers = rows.map((r) => r.cheque_number).join(', ');
           number = body.depositNumber || await takeSeriesNumber(client, entityId, 'CASH_TRANSFER') || '';
           if (!number) throw new Refusal(400, refusal('transfer_number_needed', 'Give the deposit a number: the company has no numbering series for transfers'));

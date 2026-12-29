@@ -1,6 +1,7 @@
 import { Decimal } from 'decimal.js';
 import type { FastifyInstance } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import { inverseRateText, rateText } from '../../utils/decimal.js';
 import { storedRate } from './document-fx.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
@@ -59,7 +60,7 @@ export async function documentRate(
     const inverse = pair === `${baseCurrency}/${currency}`;
     if (!inverse && pair !== `${currency}/${baseCurrency}`) throw new Refusal(400, refusal('rate_pair', `That rate is ${pair}, not ${currency}/${baseCurrency}`, { pair, expected: `${currency}/${baseCurrency}` }));
     if (!row.applies) throw new Refusal(400, refusal('rate_after_date', `That rate applies from ${row.day}, after the document's date`, { day: row.day }));
-    const stated = storedRate(inverse ? new Decimal(1).div(row.rate).toFixed(20) : row.rate);
+    const stated = storedRate(inverse ? inverseRateText(row.rate) : row.rate);
     if ('error' in stated) throw new Refusal(400, refusal(stated.code, stated.error));
     rate = stated.rate;
     rateId = row.id;
@@ -67,10 +68,12 @@ export async function documentRate(
   if (given.exchangeRate != null) {
     const typed = storedRate(given.exchangeRate);
     if ('error' in typed) throw new Refusal(400, refusal(typed.code, typed.error));
-    if (rate !== null && typed.rate !== rate) {
+    // A draft from before rates kept more than 8 decimals has the recorded rate rounded to 8.
+    const same = rate !== null && (typed.rate === rate || new Decimal(typed.rate).eq(new Decimal(rate).toDecimalPlaces(8, Decimal.ROUND_HALF_UP)));
+    if (rate !== null && !same) {
       throw new Refusal(400, refusal('rate_mismatch', `The rate given (${typed.rate}) is not the recorded rate (${rate})`, { given: typed.rate, recorded: rate }));
     }
-    rate = typed.rate;
+    rate ??= typed.rate;
   }
   if (rate === null && required) {
     throw new Refusal(422, {
@@ -188,7 +191,7 @@ export async function createPostedJournal(
       [
         request.tenantContext.tenantId, params.entityId, journalNumber, params.source,
         JSON.stringify(params.documentReference), params.accountingDate, period.rows[0].id,
-        params.transactionCurrency, params.exchangeRate, baseCurrency, params.description,
+        params.transactionCurrency, rateText(params.exchangeRate), baseCurrency, params.description,
         params.idempotencyKey, request.tenantContext.userId,
       ]
     );
@@ -211,7 +214,7 @@ export async function createPostedJournal(
           line.side === 'debit' ? func : '0',
           line.side === 'credit' ? func : '0',
           inDocument ? params.transactionCurrency : baseCurrency,
-          inDocument ? (line.rate ?? params.exchangeRate) : 1,
+          rateText(inDocument ? (line.rate ?? params.exchangeRate) : 1),
           line.customerId || null,
           line.supplierId || null,
           line.projectId || null,

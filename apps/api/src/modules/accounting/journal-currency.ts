@@ -1,9 +1,9 @@
 import { Decimal } from 'decimal.js';
+import { RATE_SCALE } from '../../utils/decimal.js';
 
-/** Storage precision of journal_line: transaction amounts, functional amounts, rates. */
+/** Storage precision of journal_line: transaction amounts, functional amounts. */
 export const TXN_SCALE = 6;
 export const FUNC_SCALE = 4;
-export const RATE_SCALE = 8;
 
 const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
 
@@ -18,7 +18,7 @@ export type CurrencyLine = {
 
 /**
  * The functional amount of a transaction amount: txn x rate, both as stored
- * (6 and 8 decimals), rounded half-up to 4 decimals.
+ * (6 and up to 16 decimals), rounded half-up to 4 decimals.
  */
 export function functionalAmount(txn: Decimal.Value, rate: Decimal.Value): string {
   const amount = new D(txn).toDecimalPlaces(TXN_SCALE).times(new D(rate).toDecimalPlaces(RATE_SCALE));

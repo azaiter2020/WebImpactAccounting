@@ -375,7 +375,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
           `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date,
              period_id, transaction_currency, exchange_rate, functional_currency, description, status,
              idempotency_key, created_by, posted_by, posted_at)
-           VALUES ($1, $2, $3, 'DEPRECIATION', $4, $4, $5, $6, 1, $6, $7, 'POSTED', $8, $9, $9, NOW())
+           VALUES ($1, $2, $3, 'DEPRECIATION', $4, $4, $5, $6, 1.00000000, $6, $7, 'POSTED', $8, $9, $9, NOW())
            RETURNING id`,
           [
             input.tenantId, input.entityId, `DEP-${input.runDate.slice(0, 7)}-${run.id.slice(0, 8)}`, input.runDate,
@@ -389,7 +389,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
           await client.query(
             `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn,
                debit_func, credit_func, currency, exchange_rate, branch_id, department_id, cost_center_id)
-             VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1, $7, $8, $9)`,
+             VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1.00000000, $7, $8, $9)`,
             [journalId, ++lineNumber, line.accountId, Money.toString(line.debit), Money.toString(line.credit), entity.base_currency,
               line.branchId, line.departmentId, line.costCenterId]
           );

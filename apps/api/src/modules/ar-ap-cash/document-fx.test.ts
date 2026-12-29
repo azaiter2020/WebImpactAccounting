@@ -6,9 +6,10 @@ const invoice = (over: Partial<OpenInvoice> = {}): OpenInvoice => ({
 });
 
 describe('AR/AP functional amounts', () => {
-  it('stores a rate to 8 decimals and refuses one at or below zero', () => {
+  it('stores a rate with 8 to 16 decimals and refuses one at or below zero', () => {
     expect(storedRate(1.0821)).toEqual({ rate: '1.08210000' });
     expect(storedRate('89500')).toEqual({ rate: '89500.00000000' });
+    expect(storedRate('0.0000111731843575')).toEqual({ rate: '0.0000111731843575' });
     expect(storedRate(0)).toEqual({ error: 'The exchange rate must be above zero', code: 'rate_not_positive' });
     expect(storedRate(0.000000001)).toEqual({ error: 'The exchange rate must be above zero', code: 'rate_not_positive' });
   });

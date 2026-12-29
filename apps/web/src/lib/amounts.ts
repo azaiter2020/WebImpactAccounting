@@ -21,25 +21,25 @@ export function parseAmount(text: string): bigint | null {
   return BigInt(match[1] || '0') * FACTOR + BigInt((match[2] ?? '').padEnd(SCALE, '0') || '0');
 }
 
-/** Decimal places the ledger stores for exchange rates. */
-export const RATE_SCALE = 8;
+/** The most decimal places the ledger stores for an exchange rate. */
+export const RATE_SCALE = 16;
 const RATE_FACTOR = BigInt(10) ** BigInt(RATE_SCALE);
 
-/** A typed exchange rate as hundred-millionths: positive, at most eight decimals; anything else is null. */
+/** A typed exchange rate scaled by RATE_SCALE: at least 0.00000001, at most sixteen decimals; anything else is null. */
 export function parseRate(text: string): bigint | null {
-  const match = /^(\d*)(?:\.(\d{0,8}))?$/.exec(text.trim());
+  const match = /^(\d*)(?:\.(\d{0,16}))?$/.exec(text.trim());
   if (!match || (match[1] === '' && !match[2])) return null;
   const rate = BigInt(match[1] || '0') * RATE_FACTOR + BigInt((match[2] ?? '').padEnd(RATE_SCALE, '0') || '0');
-  return rate > BigInt(0) ? rate : null;
+  return rate >= RATE_FACTOR / BigInt(100_000_000) ? rate : null;
 }
 
-/** A rate in hundred-millionths as a plain decimal string ("1.15"). */
+/** A scaled rate as a plain decimal string ("1.15"). */
 export function rateString(rate: bigint): string {
   const fraction = (rate % RATE_FACTOR).toString().padStart(RATE_SCALE, '0').replace(/0+$/, '');
   return `${rate / RATE_FACTOR}${fraction ? `.${fraction}` : ''}`;
 }
 
-/** An amount (ten-thousandths) at a rate (hundred-millionths), rounded half-up to ten-thousandths, as the API checks it. */
+/** An amount (ten-thousandths) at a scaled rate, rounded half-up to ten-thousandths, as the API checks it. */
 export function convert(amount: bigint, rate: bigint): bigint {
   const product = amount * rate;
   const half = RATE_FACTOR / BigInt(2);

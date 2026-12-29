@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { refusal, type RefusalDetails } from '../../utils/refusal.js';
+import { SMALLEST_RATE, inverseRateText, rateText } from '../../utils/decimal.js';
 import { personNameSql } from '../../utils/person-name.js';
 /**
  * Period-end FX revaluation (unrealized gains and losses), migration 20261208190000.
@@ -67,8 +68,8 @@ export function revalue(
   for (const b of balances) {
     const rate = byCurrency.get(b.currency);
     // The rate as it is stored on the lines. The amount comes from the rate as recorded, which loses nothing to rounding.
-    const stated = rate && Money.toString(rate.inverse ? Money.div(1, rate.rate) : rate.rate, 8);
-    if (!rate || !stated || Money.isZero(stated)) { missing.add(b.currency); continue; }
+    const stated = rate && (rate.inverse ? inverseRateText(rate.rate) : rateText(rate.rate));
+    if (!rate || !stated || Number(stated) < SMALLEST_RATE) { missing.add(b.currency); continue; }
     const revalued = Money.round(rate.inverse ? Money.div(b.balanceTxn, rate.rate) : Money.mul(b.balanceTxn, rate.rate), minorUnits);
     const difference = Money.sub(revalued, b.carryingFunc);
     lines.push({
@@ -175,7 +176,7 @@ export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | n
     lines: lines.rows.map((l: any) => ({
       accountId: l.account_id, currency: l.currency,
       balanceTxn: Money.toString(l.balance_txn, 6), carryingFunc: Money.toString(l.carrying_func),
-      exchangeRateId: l.exchange_rate_id, rate: Money.toString(l.rate, 8),
+      exchangeRateId: l.exchange_rate_id, rate: rateText(l.rate),
       revaluedFunc: Money.toString(l.revalued_func), difference: Money.toString(l.difference),
     })),
   };
@@ -302,7 +303,7 @@ async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise
       const header = (await client.query(
         `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
            transaction_currency, exchange_rate, functional_currency, description, status, idempotency_key, created_by, document_reference)
-         VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 1, $7, $8, 'DRAFT', $9, $10, $11) RETURNING id`,
+         VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 1.00000000, $7, $8, 'DRAFT', $9, $10, $11) RETURNING id`,
         [input.tenantId, input.entityId, `FXR-${asOf.slice(0, 7)}-${run.id.slice(0, 8)}`, FX_REVALUATION_SOURCE, asOf, period.id,
           entity.base_currency, `FX revaluation at ${asOf} (${policy.rate_type} rates; policy ${policy.approval_reference})`,
           `fx-revaluation:${run.id}`, input.actorId, JSON.stringify({ type: 'fx_revaluation_run', id: run.id })]
@@ -314,7 +315,7 @@ async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise
           `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func,
              currency, exchange_rate, description, source_line_reference)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-          [header.id, ++n, l.accountId, txn ?? l.debit, txn ?? l.credit, l.debit, l.credit, l.currency, l.rate, l.description,
+          [header.id, ++n, l.accountId, txn ?? l.debit, txn ?? l.credit, l.debit, l.credit, l.currency, rateText(l.rate), l.description,
             l.exchangeRateId ? `exchange_rate:${l.exchangeRateId}` : null]
         );
       }
