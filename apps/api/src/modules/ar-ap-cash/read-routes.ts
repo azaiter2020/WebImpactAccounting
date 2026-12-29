@@ -144,7 +144,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
   // Cash and bank accounts: whoever enters receipts or payments picks one.
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/cash-accounts',
-    { schema: { response: { 200: CashAccountListOut } }, preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'ar.receipt.create', 'ap.payment.create', 'accounting.reconcile')] },
+    { schema: { response: { 200: CashAccountListOut } }, preHandler: [requireEntityContext, requireAnyPermission('cash.account.manage', 'ar.receipt.create', 'ap.payment.create', 'accounting.reconcile', 'cash.statement.read')] },
     async (request) => {
       const rows = (await fastify.pg.query(
         `SELECT id, code, name, account_type, currency, gl_account_id, bank_name, iban, is_active

@@ -185,6 +185,15 @@ export function requirePermission(permission: string) {
   return check;
 }
 
+/**
+ * The same check inside a handler, for a permission known only once the request is read
+ * (the kind of record a file belongs to). Not a route's only check: see requirePermission.
+ */
+export async function requireHeldPermission(request: FastifyRequest, reply: FastifyReply, permissions: readonly string[]): Promise<void> {
+  const user = await authenticateToken(request, reply);
+  if (!permissions.some((p) => user.permissions.includes(p))) refuseMissing(reply, user, [...permissions]);
+}
+
 /** Passes when the user holds at least one of the permissions. */
 export function requireAnyPermission(...permissions: string[]) {
   for (const p of permissions) requiredPermissions.add(p);

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { attachmentDirectory } from './routes.js';
+import { ATTACHMENT_OWNERS, attachmentDirectory, openableKinds } from './routes.js';
 
 /**
  * Files attached to journals and documents (T-033): checked by name and content, kept
@@ -239,6 +239,39 @@ describe.skipIf(!integrationEnabled)('attachments', () => {
     await data.owner.query(`DELETE FROM attachment WHERE owner_type = 'cash_transaction' AND owner_id = $1`, [entry]);
     await data.owner.query('DELETE FROM cash_transaction WHERE id = $1', [entry]);
     await data.owner.query('DELETE FROM cash_account WHERE id = ANY($1)', [accounts]);
+  });
+
+  it('shows, serves, takes and removes files only for the kinds of record the person can open', async () => {
+    const seller = (await login(app, (await data.user('at-seller', { tenant: T, role: 'sales_officer' })).email)).accessToken;
+    const journal = await data.journal(T, adminId, 'DRAFT');
+    const customer = (await data.owner.query(
+      `INSERT INTO customer (tenant_id, legal_entity_id, code, name) VALUES ($1, $2, 'OPN-C', 'Openable customer') RETURNING id`, [T.tenantId, T.entityId]
+    )).rows[0].id as string;
+    const closed = await upload(admin, T.entityId, 'journal', journal, 'opens-journal.pdf', PDF);
+    const open = await upload(admin, T.entityId, 'customer', customer, 'opens-customer.pdf', PDF);
+    expect([closed.status, open.status]).toEqual([201, 201]);
+
+    const register = async (query: string, token: string) => (await call(app, 'GET', `/entities/${T.entityId}/attachments/register?q=opens-${query}`, { token })).body
+      .attachments.map((a: { fileName: string }) => a.fileName);
+    expect(await register('', admin)).toEqual(['opens-customer.pdf', 'opens-journal.pdf']);
+    expect(await register('', seller)).toEqual(['opens-customer.pdf']);
+    expect(await register('&ownerType=journal', seller)).toEqual([]);
+
+    expect(await list(seller, T.entityId, 'journal', journal)).toMatchObject({ status: 403, body: { code: 'permission_denied' } });
+    expect((await download(seller, T.entityId, closed.body.id)).statusCode).toBe(403);
+    expect((await upload(seller, T.entityId, 'journal', journal, 'more.pdf', PDF)).status).toBe(403);
+    expect((await call(app, 'DELETE', `/entities/${T.entityId}/attachments/${closed.body.id}`, { token: seller })).status).toBe(403);
+    expect((await download(admin, T.entityId, closed.body.id)).statusCode).toBe(200);
+
+    expect((await list(seller, T.entityId, 'customer', customer)).body.attachments).toHaveLength(1);
+    expect((await download(seller, T.entityId, open.body.id)).statusCode).toBe(200);
+    expect((await call(app, 'DELETE', `/entities/${T.entityId}/attachments/${open.body.id}`, { token: seller })).status).toBe(204);
+  });
+
+  it('knows what opens every kind of record that takes files', async () => {
+    const all = (await data.owner.query(`SELECT module || '.' || action AS name FROM permission`)).rows.map((r: { name: string }) => r.name);
+    expect(openableKinds(all)).toEqual(Object.keys(ATTACHMENT_OWNERS));
+    expect(openableKinds(['document.attachment.read'])).toEqual([]);
   });
 
   it("keeps a project's files once it is closed", async () => {

@@ -154,3 +154,23 @@ for (const [name, path, record] of [
     expect(opened).toHaveLength(1);
   });
 }
+
+test('who may only look at bank statements is offered nothing that changes them', async ({ page }) => {
+  const entry = { kind: 'receipt', id: RECORD, number: 'R-1', date: '2026-12-03', amount: '500.0000', partyName: 'Cedar Books', reference: null };
+  const line = { description: 'Cedar Books', reference: null, status: 'UNMATCHED', match: null, suggestion: null };
+  const summary = { id: CUSTOMER, statementDate: '2026-12-15', openingBalance: '0.0000', closingBalance: '700.0000', reference: 'DEC-1',
+    cashAccount: { id: BANK, code: 'BANK', name: 'Main bank', currency: 'LBP' } };
+  const answers = (call: Call) => {
+    if (call.path === `${api}/cash-accounts`) return { body: cashAccounts };
+    if (call.path === `${api}/bank-statements`) return { body: { statements: [{ ...summary, lineCount: 2, matchedCount: 0, createdAt: '2026-12-15T08:00:00.000Z' }] } };
+    if (call.path !== `${api}/bank-statements/${CUSTOMER}`) return null;
+    return { body: { ...summary, previous: null, openingDiffers: false, ledger: null, reconciliation: null, unmatchedBook: [entry],
+      totals: { unmatchedLines: '700.0000', unmatchedBook: '500.0000' },
+      lines: [{ ...line, id: 'l1', lineNumber: 1, date: '2026-12-03', amount: '500.0000', suggestion: entry }, { ...line, id: 'l2', lineNumber: 2, date: '2026-12-04', amount: '200.0000' }] } };
+  };
+  const changes = page.locator('main').getByRole('button', { name: /^(Enter a statement|Match|Match all|Remove)/ });
+  await openApp(page, '/cash/bank', { permissions: ['cash.statement.read'], without: ['accounting.reconcile', 'cash.entry.create'], answers });
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('main').getByText('Not matched', { exact: true })).toHaveCount(2);
+  await expect(changes).toHaveCount(0);
+});
