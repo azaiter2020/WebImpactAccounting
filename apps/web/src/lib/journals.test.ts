@@ -257,7 +257,7 @@ describe('the journal form', () => {
   it('asks for a rate for a foreign journal', () => {
     expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], ''), 'USD')).toMatch(/Give the rate: how many USD one EUR is worth/);
     expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '0'), 'USD')).toMatch(/Give the rate/);
-    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '1.123456789'), 'USD')).toMatch(/Give the rate/);
+    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '1.12345678901234567'), 'USD')).toMatch(/Give the rate/);
   });
 
   it('points out a rounding difference, which a line in the entity currency settles', () => {
@@ -335,7 +335,7 @@ describe('rates', () => {
     const at = (day: string, rate: number, id: string) => ({ id, rate, rateType: 'SPOT', effectiveAt: `${day}T00:00:00Z`, source: 'MANUAL' });
     const recorded = (lbp: object[], usd: object[]) => vi.fn().mockImplementation(async (url: string) => reply(200, { rates: url.includes('fromCurrency=LBP') ? lbp : usd }));
     const suggest = (lbp: object[], usd: object[]) => suggestRate('tok', 'LBP', 'USD', '2026-12-08', recorded(lbp, usd));
-    expect(await suggest([], [at('2026-12-01', 89500, 'usd')])).toMatchObject({ id: 'usd', rate: 0.00001117, inverseOf: 89500 });
+    expect(await suggest([], [at('2026-12-01', 89500, 'usd')])).toMatchObject({ id: 'usd', rate: 0.0000111731843575, inverseOf: 89500 });
     expect(await suggest([at('2026-11-01', 0.00001111, 'lbp')], [at('2026-12-01', 89500, 'usd')])).toMatchObject({ id: 'usd' });
     // On the same day the one recorded this way round stands.
     expect(await suggest([at('2026-12-01', 0.00001111, 'lbp')], [at('2026-12-01', 89500, 'usd')])).toMatchObject({ id: 'lbp', rate: 0.00001111 });

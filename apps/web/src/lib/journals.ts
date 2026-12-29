@@ -621,6 +621,13 @@ export type SuggestedRate = {
   inverseOf?: number;
 };
 
+/** The rate the other way round as the API works it out (inverseRateText): 12 significant digits, at least 8 decimals. */
+export function inverseOfRate(rate: number): number {
+  const value = 1 / rate;
+  const exponent = Number(value.toExponential().split('e')[1]);
+  return Number(value.toFixed(Math.min(RATE_SCALE, Math.max(8, 11 - exponent))));
+}
+
 /**
  * The latest recorded rate from `from` to `to` on or before the date: a spot
  * rate if there is one, else a rate of any type. A rate recorded the other way
@@ -638,7 +645,7 @@ export async function suggestRate(
   };
   for (const rateType of ['SPOT', null]) {
     const [direct, other] = await Promise.all([latest(from, to, rateType), latest(to, from, rateType)]);
-    const rate = other ? Number((1 / other.rate).toFixed(RATE_SCALE)) : 0;
+    const rate = other ? inverseOfRate(other.rate) : 0;
     if (other && rate > 0 && (!direct || Date.parse(other.effectiveAt) > Date.parse(direct.effectiveAt))) return { ...other, rate, inverseOf: other.rate };
     if (direct) return direct;
   }

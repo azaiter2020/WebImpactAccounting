@@ -48,20 +48,21 @@ describe('formatAmount', () => {
 });
 
 describe('rates', () => {
-  it('reads rates to eight decimals and refuses the rest', () => {
-    expect(parseRate('1.15')).toBe(BigInt(115_000_000));
-    expect(parseRate('0.00001111')).toBe(BigInt(1111));
-    for (const bad of ['0', '', '-1', '1.123456789', 'x']) expect(parseRate(bad)).toBeNull();
-    expect(rateString(BigInt(115_000_000))).toBe('1.15');
-    expect(rateString(BigInt(100_000_000))).toBe('1');
+  it('reads rates to sixteen decimals and refuses the rest', () => {
+    expect(parseRate('1.15')).toBe(BigInt('11500000000000000'));
+    expect(parseRate('0.0000111731843575')).toBe(BigInt(111_731_843_575));
+    for (const bad of ['0', '', '-1', '0.000000009', '1.12345678901234567', 'x']) expect(parseRate(bad)).toBeNull();
+    expect(rateString(BigInt('11500000000000000'))).toBe('1.15');
+    expect(rateString(BigInt('10000000000000000'))).toBe('1');
   });
 
   it('converts half-up to ten-thousandths, like the API', () => {
-    // 8,950,000 LBP at 0.00001111 = 99.4345 USD
-    expect(convert(BigInt(89_500_000_000), BigInt(1111))).toBe(BigInt(994_345));
-    expect(convert(BigInt(1), BigInt(50_000_000))).toBe(BigInt(1)); // 0.0001 x 0.5 = 0.00005 -> 0.0001
-    expect(convert(BigInt(1), BigInt(49_999_999))).toBe(BigInt(0));
-    expect(convert(BigInt(-1), BigInt(50_000_000))).toBe(BigInt(-1));
+    // 8,950,000 LBP at 0.00001111 = 99.4345 USD; 49,672,500 LBP at 1 / 89,500 = 555 USD
+    expect(convert(BigInt(89_500_000_000), parseRate('0.00001111')!)).toBe(BigInt(994_345));
+    expect(convert(BigInt(496_725_000_000), parseRate('0.0000111731843575')!)).toBe(BigInt(5_550_000));
+    expect(convert(BigInt(1), parseRate('0.5')!)).toBe(BigInt(1)); // 0.0001 x 0.5 = 0.00005 -> 0.0001
+    expect(convert(BigInt(1), parseRate('0.49999999')!)).toBe(BigInt(0));
+    expect(convert(BigInt(-1), parseRate('0.5')!)).toBe(BigInt(-1));
   });
 });
 

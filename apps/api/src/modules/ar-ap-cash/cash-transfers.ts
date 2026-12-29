@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { decimal } from '../../utils/decimal.js';
+import { decimal, rateDecimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -29,7 +29,7 @@ const TransferSchema = z.object({
   transferNumber: z.string().trim().max(100).default(''),
   transferDate: isoDate,
   amount: decimal('positive'),
-  exchangeRate: decimal('positive', 8).optional(),
+  exchangeRate: rateDecimal().optional(),
   exchangeRateId: z.string().uuid().optional(),
   reference: z.string().trim().max(255).optional(),
   description: z.string().trim().max(1000).optional(),

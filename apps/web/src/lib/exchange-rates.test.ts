@@ -47,7 +47,7 @@ describe('the entry form', () => {
     expect(rateFormProblem(form({ toCurrency: '' }))).toMatch(/quoted in/);
     expect(rateFormProblem(form({ toCurrency: 'EUR' }))).toMatch(/two different currencies/);
     expect(rateFormProblem(form({ date: '' }))).toMatch(/date/);
-    for (const rate of ['', '0', '-1', '1.123456789', 'abc']) expect(rateFormProblem(form({ rate }))).toMatch(/Give the rate/);
+    for (const rate of ['', '0', '-1', '1.12345678901234567', 'abc']) expect(rateFormProblem(form({ rate }))).toMatch(/Give the rate/);
   });
 
   it('sends the rate from the start of its date, with a reference only when given', () => {

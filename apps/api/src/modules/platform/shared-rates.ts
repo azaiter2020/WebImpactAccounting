@@ -1,4 +1,4 @@
-import { Decimal } from 'decimal.js';
+import { rateText } from '../../utils/decimal.js';
 
 /**
  * Loading shared exchange rates (exchange_rate.tenant_id NULL), used by a
@@ -19,8 +19,8 @@ export type Problem = { index: number; error: string };
 
 export const SHARED_RATE_COLUMNS = 'id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at';
 
-/** The stored value of a rate (NUMERIC(19,8)), for comparing a reloaded row with the one on file. */
-export const storedRate = (rate: number | string) => new Decimal(rate).toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toFixed(8);
+/** The stored value of a rate, for comparing a reloaded row with the one on file. */
+export const storedRate = (rate: number | string) => rateText(rate);
 const key = (r: SharedRateRow) => `${r.fromCurrency}/${r.toCurrency}/${r.rateType}/${new Date(r.effectiveAt).toISOString()}`;
 
 /** What stops the rows loading before the database is asked about values: pairs, repeats, inactive currencies. */
@@ -60,7 +60,7 @@ export async function insertSharedRates(client: Queryable, rates: SharedRateRow[
        VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
        ON CONFLICT ON CONSTRAINT exchange_rate_unique_per_owner DO NOTHING
        RETURNING ${SHARED_RATE_COLUMNS}`,
-      [r.fromCurrency, r.toCurrency, r.rateType, String(r.rate), r.effectiveAt, r.source ?? meta.source, meta.sourceReference, meta.isOfficial, meta.createdBy]
+      [r.fromCurrency, r.toCurrency, r.rateType, storedRate(r.rate), r.effectiveAt, r.source ?? meta.source, meta.sourceReference, meta.isOfficial, meta.createdBy]
     );
     if (inserted.rows.length > 0) {
       created.push(inserted.rows[0]);

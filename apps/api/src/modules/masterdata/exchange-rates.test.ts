@@ -133,6 +133,6 @@ describe.skipIf(!integrationEnabled)('exchange rates', () => {
     } finally {
       await db.end();
     }
-    expect((await data.owner.query('SELECT rate::text FROM exchange_rate WHERE id = $1', [shared[0]])).rows[0].rate).toBe('170.00000000');
+    expect(Number((await data.owner.query('SELECT rate FROM exchange_rate WHERE id = $1', [shared[0]])).rows[0].rate)).toBe(170);
   });
 });

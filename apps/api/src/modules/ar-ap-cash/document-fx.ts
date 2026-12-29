@@ -1,5 +1,6 @@
 import { Decimal } from 'decimal.js';
-import { FUNC_SCALE, RATE_SCALE, functionalAmount } from '../accounting/journal-currency.js';
+import { SMALLEST_RATE, rateText } from '../../utils/decimal.js';
+import { FUNC_SCALE, functionalAmount } from '../accounting/journal-currency.js';
 
 /**
  * The functional-currency arithmetic of AR/AP documents (migration 20261208230000).
@@ -16,12 +17,12 @@ import { FUNC_SCALE, RATE_SCALE, functionalAmount } from '../accounting/journal-
 const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
 const fixed = (value: Decimal.Value) => new D(value).toFixed(FUNC_SCALE);
 
-/** A rate as stored (8 decimals), or why it can't be one. */
+/** A rate as stored (rateText), or why it can't be one. */
 export function storedRate(rate: number | string): { rate: string } | { error: string; code: string } {
-  const value = new D(rate).toDecimalPlaces(RATE_SCALE);
-  if (!value.isFinite() || value.lte(0)) return { error: 'The exchange rate must be above zero', code: 'rate_not_positive' };
+  const value = new D(rate);
+  if (!value.isFinite() || value.lt(SMALLEST_RATE)) return { error: 'The exchange rate must be above zero', code: 'rate_not_positive' };
   if (value.gte(new D(10).pow(11))) return { error: 'The exchange rate is too large', code: 'rate_too_large' };
-  return { rate: value.toFixed(RATE_SCALE) };
+  return { rate: rateText(value) };
 }
 
 export type InvoiceLineAmount = { txn: string };

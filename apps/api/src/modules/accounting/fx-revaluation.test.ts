@@ -25,7 +25,7 @@ describe('revalue', () => {
       { accountId: 'customers', currency: 'LBP', balanceTxn: '49672500', carryingFunc: '554.84' },
       { accountId: 'other', currency: 'XXX', balanceTxn: '10', carryingFunc: '12' },
     ], [{ id: 'usd-lbp', currency: 'LBP', rate: '89500', inverse: true }, { id: 'huge', currency: 'XXX', rate: '99999999999', inverse: true }], 2);
-    expect(lines).toEqual([expect.objectContaining({ exchangeRateId: 'usd-lbp', rate: '0.00001117', revaluedFunc: '555.0000', difference: '0.1600' })]);
+    expect(lines).toEqual([expect.objectContaining({ exchangeRateId: 'usd-lbp', rate: '0.0000111731843575', revaluedFunc: '555.0000', difference: '0.1600' })]);
     expect(missingRates).toEqual(['XXX']);
   });
 

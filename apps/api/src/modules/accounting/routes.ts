@@ -1594,7 +1594,7 @@ export async function accountingRoutes(app: FastifyInstance) {
            tenant_id, legal_entity_id, journal_number, source, accounting_date, document_date, period_id,
            transaction_currency, exchange_rate, functional_currency, description, status, idempotency_key,
            created_by, posted_by, posted_at
-         ) VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 1, $7, $8, 'POSTED', $9, $10, $10, NOW())
+         ) VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 1.00000000, $7, $8, 'POSTED', $9, $10, $10, NOW())
          RETURNING id`,
         [tenantId, entityId, journalNumber, YEAR_END_CLOSE_SOURCE, fy.end_date, yearEndPeriod.rows[0].id,
           fy.base_currency, label, `year-end-close:${fiscalYearId}:${run}`, userId]
@@ -1604,7 +1604,7 @@ export async function accountingRoutes(app: FastifyInstance) {
         await client.query(
           `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func,
              currency, exchange_rate, description)
-           VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1, $7)`,
+           VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1.00000000, $7)`,
           [journalId, i + 1, line.accountId, Money.toString(line.debit), Money.toString(line.credit), fy.base_currency, line.description]
         );
       }

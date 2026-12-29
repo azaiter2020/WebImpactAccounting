@@ -20,7 +20,7 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     app = await startApp();
     data = new TestData();
     T = await data.tenant('doc-fx');
-    await data.currencies(T, 'EUR');
+    await data.currencies(T, 'EUR', 'LBP');
     alice = (await login(app, (await data.user('doc-fx-alice', { tenant: T, role: 'tenant_admin' })).email)).accessToken;
     const bobUser = await data.user('doc-fx-bob', { tenant: T, role: 'tenant_admin' });
     bobId = bobUser.id;
@@ -142,7 +142,9 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
       `INSERT INTO exchange_rate (tenant_id, from_currency, to_currency, rate_type, rate, effective_at, source)
        VALUES ($1, 'USD', 'EUR', 'SPOT', 0.9, '2026-12-01T00:00:00Z', 'MANUAL') RETURNING id`, [T.tenantId]
     )).rows[0].id as string;
-    expect((await arInvoice({ exchangeRateId: usdEur, exchangeRate: '1.11111111' })).body.exchangeRate).toBe('1.11111111');
+    // Rounded to 8 decimals, as drafts had it before rates kept more, it is still that rate.
+    expect((await arInvoice({ exchangeRateId: usdEur, exchangeRate: '1.11111111' })).body.exchangeRate).toBe('1.11111111111');
+    expect((await arInvoice({ exchangeRateId: usdEur, exchangeRate: '1.11111112' })).body.code).toBe('rate_mismatch');
     expect((await arInvoice({ exchangeRateId: usdEur, exchangeRate: 0.9 })).body.code).toBe('rate_mismatch');
 
     const created = await arInvoice({ exchangeRateId: recorded });
@@ -157,6 +159,22 @@ describe.skipIf(!integrationEnabled)('AR/AP documents in a foreign currency', ()
     const deleted = await call(app, 'DELETE', `/exchange-rates/${recorded}`, { token: alice });
     expect(deleted.status).toBe(409);
     expect((await call(app, 'DELETE', `/exchange-rates/${later}`, { token: alice })).status).toBe(204);
+  });
+
+  it('values Lebanese pounds to the cent at the dollar rate', async () => {
+    const usdLbp = (await data.owner.query(
+      `INSERT INTO exchange_rate (tenant_id, from_currency, to_currency, rate_type, rate, effective_at, source)
+       VALUES ($1, 'USD', 'LBP', 'SPOT', 89500, '2026-12-01T00:00:00Z', 'MANUAL') RETURNING id`, [T.tenantId]
+    )).rows[0].id as string;
+    for (const [amount, dollars] of [[49_672_500, '555.0000'], [89_500_000_000, '1000000.0000']] as const) {
+      const made = await arInvoice({ currency: 'LBP', exchangeRateId: usdLbp, lines: [{ unitPrice: amount, accountId: accounts['4000'] }] });
+      expect(made.body.exchangeRate).toBe('0.0000111731843575');
+      const posted = await postInvoice('ar', made.body.id);
+      expect(posted.status).toBe(200);
+      expect((await lines(posted.body.journalId)).map((l) => [l.side, l.func, l.rate])).toEqual([
+        ['Dr', dollars, '0.0000111731843575'], ['Cr', dollars, '0.0000111731843575'],
+      ]);
+    }
   });
 
   it('refuses a receipt into a cash account of another currency, or against an unposted invoice', async () => {

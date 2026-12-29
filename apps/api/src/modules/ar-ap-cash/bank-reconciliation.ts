@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { decimal, isZeroDecimal } from '../../utils/decimal.js';
+import { decimal, isZeroDecimal, rateDecimal } from '../../utils/decimal.js';
 import { Money } from '@impact-erp/domain';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -44,7 +44,7 @@ const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', '
 const BookSchema = z.object({
   accountId: z.string().uuid(),
   description: z.string().trim().max(1000).optional(),
-  exchangeRate: decimal('positive', 8).optional(),
+  exchangeRate: rateDecimal().optional(),
   exchangeRateId: z.string().uuid().optional(),
 });
 const EntityParams = z.object({ entityId: z.string().uuid() });

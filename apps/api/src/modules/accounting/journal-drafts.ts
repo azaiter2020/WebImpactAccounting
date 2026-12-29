@@ -6,7 +6,7 @@
  */
 import { z } from 'zod';
 import { Money } from '@impact-erp/domain';
-import { decimal, isZeroDecimal } from '../../utils/decimal.js';
+import { decimal, isZeroDecimal, rateDecimal } from '../../utils/decimal.js';
 import { lineCurrencyProblem } from './journal-currency.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
@@ -24,7 +24,7 @@ export const CreateJournalSchema = z.object({
   accountingDate: dateSchema,
   documentDate: dateSchema.optional(),
   transactionCurrency: z.string().length(3),
-  exchangeRate: decimal('positive', 8),
+  exchangeRate: rateDecimal(),
   description: z.string().min(1).max(500),
   descriptionAr: z.string().max(500).optional(),
   attachmentIds: z.array(z.string().uuid()).optional(),
@@ -37,7 +37,7 @@ export const CreateJournalSchema = z.object({
     debitFunc: decimal('nonnegative').optional(),
     creditFunc: decimal('nonnegative').optional(),
     currency: z.string().length(3),
-    exchangeRate: decimal('positive', 8),
+    exchangeRate: rateDecimal(),
     customerId: z.string().uuid().optional(),
     supplierId: z.string().uuid().optional(),
     employeeId: z.string().uuid().optional(),

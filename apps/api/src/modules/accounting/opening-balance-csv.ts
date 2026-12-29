@@ -5,6 +5,7 @@
  */
 import { Money } from '@impact-erp/domain';
 import { plainNumber, readCsvTable, type CsvRow } from '../../utils/csv-table.js';
+import { RATE_SCALE, SMALLEST_RATE } from '../../utils/decimal.js';
 import { readDate } from './journal-import.js';
 
 export const OPENING_KINDS = ['CUSTOMER_INVOICES', 'SUPPLIER_INVOICES', 'STOCK', 'ASSETS'] as const;
@@ -109,10 +110,10 @@ export function openingFromCsv(kind: OpeningKind, text: string): { rows: Opening
         const invoiced = date(get, 'invoice_date')!;
         const dueDate = date(get, 'due_date');
         if (dueDate && dueDate < invoiced) throw new RowProblem('opening_due_before', 'The due date is before the invoice date');
-        const rate = number(get, 'rate', 8);
+        const rate = number(get, 'rate', RATE_SCALE);
         rows.invoices.push({
           line, party: get(kind === 'CUSTOMER_INVOICES' ? 'customer_code' : 'supplier_code'), number: subject, date: invoiced, dueDate, currency,
-          rate: rate === null ? null : positive(rate, 'rate'), amount: positive(number(get, 'unpaid_amount'), 'unpaid_amount'),
+          rate: rate === null ? null : positive(Number(rate) < SMALLEST_RATE ? '0' : rate, 'rate'), amount: positive(number(get, 'unpaid_amount'), 'unpaid_amount'),
         });
       }
     } catch (error) {

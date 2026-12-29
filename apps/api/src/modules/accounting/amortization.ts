@@ -122,7 +122,7 @@ export async function postDueMonths(pg: Pg, scheduleId: string, today: string): 
       const journal = (await client.query(
         `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date,
            period_id, transaction_currency, exchange_rate, functional_currency, description, status, idempotency_key, created_by, posted_by, posted_at)
-         VALUES ($1, $2, $3, 'AMORTIZATION', $4, $5, $5, $6, $7, 1, $7, $8, 'POSTED', $9, $10, $10, NOW())
+         VALUES ($1, $2, $3, 'AMORTIZATION', $4, $5, $5, $6, $7, 1.00000000, $7, $8, 'POSTED', $9, $10, $10, NOW())
          RETURNING id`,
         [
           s.tenant_id, s.legal_entity_id, `AMZ-${s.code}-${month.instalment}`,
@@ -136,7 +136,7 @@ export async function postDueMonths(pg: Pg, scheduleId: string, today: string): 
       for (const [index, [accountId, side]] of ([[debit, 'debit'], [credit, 'credit']] as const).entries()) {
         await client.query(
           `INSERT INTO journal_line (journal_id, line_number, account_id, debit_txn, credit_txn, debit_func, credit_func, currency, exchange_rate, project_id, description)
-           VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1, $7, $8)`,
+           VALUES ($1, $2, $3, $4, $5, $4, $5, $6, 1.00000000, $7, $8)`,
           [journal.id, index + 1, accountId, side === 'debit' ? month.amount : '0', side === 'credit' ? month.amount : '0', currency,
             accountId === s.pl_account_id ? s.project_id : null, description]
         );

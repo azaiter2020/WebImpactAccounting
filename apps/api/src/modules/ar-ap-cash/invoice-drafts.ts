@@ -7,7 +7,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Money, type MoneyInput } from '@impact-erp/domain';
-import { decimal } from '../../utils/decimal.js';
+import { decimal, rateDecimal } from '../../utils/decimal.js';
 import { refusal } from '../../utils/refusal.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
@@ -22,7 +22,7 @@ const dateSchema = isoDate;
 
 /** A foreign-currency document's rate: typed, or a recorded rate (exchange_rate.id), or both if they agree. */
 export const RateFields = {
-  exchangeRate: decimal('positive', 8).optional(),
+  exchangeRate: rateDecimal().optional(),
   exchangeRateId: z.string().uuid().optional(),
 };
 
