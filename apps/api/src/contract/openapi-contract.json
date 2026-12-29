@@ -20260,6 +20260,7 @@
     "byCode[].name_ar",
     "byCode[].name_en",
     "byCode[].rate",
+    "byCode[].recoverability",
     "byCode[].reporting_box",
     "byCode[].tax_amount",
     "byCode[].tax_code",
@@ -20269,7 +20270,16 @@
     "summary",
     "summary[].direction",
     "summary[].tax_amount",
-    "summary[].taxable_amount"
+    "summary[].taxable_amount",
+    "untaxed",
+    "untaxed[].direction",
+    "untaxed[].net_amount",
+    "untaxed[].transactions",
+    "withoutCode",
+    "withoutCode[].direction",
+    "withoutCode[].tax_amount",
+    "withoutCode[].taxable_amount",
+    "withoutCode[].transactions"
    ]
   }
  },

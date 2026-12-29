@@ -328,6 +328,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
                   (SELECT a.name_en FROM account a WHERE a.id = ${s.lineAccount}) AS account_name,
                   (SELECT a.name_ar FROM account a WHERE a.id = ${s.lineAccount}) AS account_name_ar,
                   item_id, (SELECT code FROM item WHERE item.id = item_id) AS item_code,
+                  tax_code_id, (SELECT c.code FROM tax_code c WHERE c.id = tax_code_id) AS tax_code,
                   ${kind === 'ap'
                     ? 'goods_receipt_id, (SELECT movement_number FROM inventory_movement m WHERE m.id = goods_receipt_id) AS goods_receipt_number'
                     : `NULL::uuid AS goods_receipt_id, NULL::text AS goods_receipt_number, sales_order_line_id, discount_amount,
@@ -394,6 +395,7 @@ export async function arApReadRoutes(app: FastifyInstance) {
             ...(l.sales_order_line_id ? { salesOrderLineId: l.sales_order_line_id, salesOrderNumber: l.sales_order_number } : {}),
             ...(l.project_id ? { projectId: l.project_id } : {}),
             ...(l.item_id ? { itemId: l.item_id, itemCode: l.item_code } : {}),
+            ...(l.tax_code_id ? { taxCodeId: l.tax_code_id, taxCode: l.tax_code } : {}),
           })),
           settlements: settlements.map((d) => ({
             id: d.id, number: d.number, date: day(d.date), amount: text(d.amount), settledFunc: text(d.settled_func), realizedFx: text(d.realized_fx), type: d.type,
