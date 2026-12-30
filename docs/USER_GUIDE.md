@@ -65,7 +65,9 @@ The administrator does this once, in this order.
 3. **Chart of accounts**: start from a template or load your own, then adjust it. The Lebanese chart is a
    draft: have your accountant confirm it first.
 4. **Currencies** and **Exchange rates**: choose the currencies you trade in and record their rates. You can
-   record a rate either way round, for example 1 USD = 89,500 LBP.
+   record a rate either way round, for example 1 USD = 89,500 LBP. Record a **Closing** rate for each month end,
+   and tick **An official published rate** if it is one: revaluation accepts only official rates unless your policy
+   says otherwise.
 5. **Tax codes**: add the taxes you charge and withhold.
 6. **Document numbering**: choose **Number them automatically** for invoices, orders, receipts and the rest.
    Until you do, each number is typed in.
@@ -108,6 +110,7 @@ Two limits to know before you start:
 4. **Invoice this order** on the order makes a draft invoice. For a sale with no order, use **New invoice**
    under **Customer invoices**.
 5. Someone else opens the draft and chooses **Post the invoice**. Only then does the customer owe it.
+   For an invoice in another currency, choose **Use it** beside the recorded rate, or type the agreed one.
 6. **Receipts**: when the customer pays, choose **New receipt**, enter the amount, and say how much goes to
    each invoice (**Allocate oldest first** fills this in for you). Then **Record and post**. It posts at once, with no second
    person.
@@ -196,7 +199,8 @@ bank statement to reconcile. Each step says what is missing:
 2. **Bank reconciliation**
 3. **Inventory valuation and counts**
 4. **Depreciation run**
-5. **FX revaluation**, if you hold foreign currency. It drafts a journal that must be approved and posted.
+5. **FX revaluation**, if you hold foreign currency. The finance director or chief
+   accountant chooses **Run the revaluation**. It drafts a journal; the general accountant submits it for approval.
 6. **Accruals and deferrals**
 7. **Tax review and provision**
 8. **Trial balance review**
