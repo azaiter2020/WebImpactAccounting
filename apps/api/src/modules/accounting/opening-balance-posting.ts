@@ -4,17 +4,20 @@
  *
  *   customer invoices  Dr receivable              Cr clearing
  *   supplier invoices  Dr clearing                Cr payable
+ *   credit balances    the same accounts, the other way round
  *   stock              Dr inventory               Cr clearing
  *   assets             Dr cost                    Cr accumulated depreciation, Cr clearing (book value)
  *
- * The invoices, stock movements and assets are written as posted, each naming that journal.
+ * The invoices, stock movements and assets are written as posted, each naming that journal. A credit
+ * balance becomes a receipt (payment) with nothing applied yet, so it can be used on an invoice or
+ * refunded as any other; it names no cash account, as no cash moved here.
  */
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal } from '../../utils/refusal.js';
-import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
+import { OPENING_METHOD, Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/document-posting.js';
 import { openingRestart } from '../assets-tax-payroll-projects/depreciation.js';
 import { changeStockOf, lockStock } from '../sales-procurement-inventory/inventory-routes.js';
 import type { OpeningChecked, ReadyAsset, ReadyInvoice, ReadyStock } from './opening-balance-check.js';
@@ -47,19 +50,37 @@ export async function postOpening(fastify: FastifyInstance, request: FastifyRequ
     return made.id;
   };
 
+  const creditBalance = async (ar: boolean, r: ReadyInvoice, journalId: string) => {
+    const [table, party, number, date] = ar ? ['ar_receipt', 'customer_id', 'receipt_number', 'receipt_date'] : ['ap_payment', 'supplier_id', 'payment_number', 'payment_date'];
+    // Posted in a second step: written as posted at once, webhooks would hear of cash received (paid) today.
+    const { id } = (await db.query(
+      `INSERT INTO ${table} (tenant_id, legal_entity_id, ${party}, ${number}, ${date}, currency, amount, unapplied_amount, payment_method, reference, status, journal_id,
+         idempotency_key, created_by, exchange_rate)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,'DRAFT',$10,$11,$12,$13) RETURNING id`,
+      [tenantId, entityId, r.partyId, r.number, batch.openingDate, r.currency, r.amount, OPENING_METHOD, `Opening balance: credit of ${r.date}`, journalId,
+        `opening-balance:${batch.id}:${r.line}`, batch.createdBy, r.rate]
+    )).rows[0] as { id: string };
+    await db.query(`UPDATE ${table} SET status = 'POSTED' WHERE id = $1`, [id]);
+  };
+
   const invoices = async (ar: boolean, rows: ReadyInvoice[]) => {
     const table = ar ? 'ar_invoice' : 'ap_invoice';
     for (const currency of [...new Set(rows.map((r) => r.currency))]) {
       const mine = rows.filter((r) => r.currency === currency);
-      const side = ar ? 'debit' : 'credit';
-      const journalId = await journal(currency, mine[0]!.rate, `Opening balances: unpaid ${ar ? 'customer' : 'supplier'} invoices (${currency})`, [
-        ...mine.map((r): PostingLine => ({ accountId: r.accountId, side, txn: r.amount, func: r.func, rate: r.rate, ...(ar ? { customerId: r.partyId } : { supplierId: r.partyId }) })),
-        // The other side by rate, so each line's two amounts agree at its rate.
-        ...sumBy(mine, (r) => r.rate, (r) => r.func).map(([rate, func]): PostingLine => ({
-          accountId: batch.clearingAccountId, side: ar ? 'credit' : 'debit', rate, func, txn: Money.sum(mine.filter((r) => r.rate === rate).map((r) => r.amount)),
-        })),
+      const owed = ar ? 'debit' : 'credit';
+      const other = ar ? 'credit' : 'debit';
+      const journalId = await journal(currency, mine[0]!.rate, `Opening balances: unpaid ${ar ? 'customer' : 'supplier'} invoices${mine.some((r) => r.credit) ? ' and credits' : ''} (${currency})`, [
+        ...mine.map((r): PostingLine => ({ accountId: r.accountId, side: r.credit ? other : owed, txn: r.amount, func: r.func, rate: r.rate, ...(ar ? { customerId: r.partyId } : { supplierId: r.partyId }) })),
+        // The other side by rate, so each line's two amounts agree at its rate; credits apart, not netted.
+        ...[false, true].flatMap((credit) => {
+          const part = mine.filter((r) => r.credit === credit);
+          return sumBy(part, (r) => r.rate, (r) => r.func).map(([rate, func]): PostingLine => ({
+            accountId: batch.clearingAccountId, side: credit ? owed : other, rate, func, txn: Money.sum(part.filter((r) => r.rate === rate).map((r) => r.amount)),
+          }));
+        }),
       ]);
-      for (const r of mine) {
+      for (const r of mine.filter((m) => m.credit)) await creditBalance(ar, r, journalId);
+      for (const r of mine.filter((m) => !m.credit)) {
         const id = randomUUID();
         await db.query(
           `INSERT INTO ${table} (id, tenant_id, legal_entity_id, ${ar ? 'customer_id' : 'supplier_id'}, invoice_number, invoice_date, original_date, due_date, currency,

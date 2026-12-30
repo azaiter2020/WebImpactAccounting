@@ -16,7 +16,8 @@ import { openingFromCsv, type OpeningAsset, type OpeningInvoice, type OpeningKin
 export type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 export type OpeningInput = { tenantId: string; entityId: string; kind: OpeningKind; openingDate: string; clearingAccountId: string; csv: string };
 
-export type ReadyInvoice = OpeningInvoice & { partyId: string; accountId: string; currency: string; rate: string; dueDate: string; func: string };
+/** An unpaid invoice, or a credit balance (no due date). */
+export type ReadyInvoice = OpeningInvoice & { partyId: string; accountId: string; currency: string; rate: string; func: string };
 export type ReadyStock = OpeningStock & { itemId: string; warehouseId: string; accountId: string };
 export type ReadyAsset = OpeningAsset & {
   categoryId: string; assetAccountId: string; accumulatedAccountId: string | null; method: string; usefulLifeMonths: number;
@@ -25,7 +26,7 @@ export type ReadyAsset = OpeningAsset & {
 export type OpeningPreview = {
   line: number; reference: string; name: string; date: string | null; dueDate: string | null; currency: string; amount: string;
   quantity: string | null; depreciation: string | null;
-  /** In the company's currency: owed, the stock's value, or the book value. */
+  /** In the company's currency: owed (negative, as `amount`, for a credit balance), the stock's value, or the book value. */
   total: string;
 };
 export type OpeningChecked = {
@@ -99,6 +100,10 @@ export async function checkOpening(db: Db, input: OpeningInput): Promise<Opening
         : `SELECT supplier_id || ' ' || lower(invoice_number) AS key FROM ap_invoice WHERE legal_entity_id = $1
            UNION SELECT supplier_id || ' ' || lower(btrim(supplier_reference)) FROM ap_invoice WHERE legal_entity_id = $1 AND supplier_reference IS NOT NULL`, [entityId]
     )).rows);
+    // A credit is kept as a receipt (payment), whose numbers are the company's own on both sides.
+    const usedCredits = keys((await db.query(
+      `SELECT lower(${ar ? 'receipt_number' : 'payment_number'}) AS key FROM ${ar ? 'ar_receipt' : 'ap_payment'} WHERE legal_entity_id = $1`, [entityId]
+    )).rows);
     const foreign = [...new Set(rows.invoices.map((r) => r.currency).filter((c): c is string => c !== null && c !== base))];
     const unused = foreign.length ? await currenciesNotInUse(db as never, tenantId, foreign) : [];
     for (const row of rows.invoices) {
@@ -106,17 +111,23 @@ export async function checkOpening(db: Db, input: OpeningInput): Promise<Opening
       if (!party) { fail(row.line, row.number, ar ? 'opening_no_customer' : 'opening_no_supplier', `No ${ar ? 'customer' : 'supplier'} ${row.party} in this company`, { value: row.party }); continue; }
       if (!party.is_active) { fail(row.line, row.number, 'party_inactive', `${party.name} is inactive`, { name: party.name }); continue; }
       if (!party.account_id) { fail(row.line, row.number, 'opening_party_account', `${party.name} has no ${ar ? 'receivable' : 'payable'} account`, { name: party.name }); continue; }
-      if (used.has(ar ? row.number.toLowerCase() : `${party.id} ${row.number.toLowerCase()}`)) { fail(row.line, row.number, 'opening_invoice_used', `Invoice ${row.number} is already entered`, { value: row.number }); continue; }
+      if (row.credit) {
+        if (usedCredits.has(row.number.toLowerCase())) {
+          fail(row.line, row.number, 'opening_credit_used', `${row.number} is already the number of a ${ar ? 'receipt' : 'payment'}: give this credit another`, { value: row.number }); continue;
+        }
+        usedCredits.add(row.number.toLowerCase());
+      } else if (used.has(ar ? row.number.toLowerCase() : `${party.id} ${row.number.toLowerCase()}`)) { fail(row.line, row.number, 'opening_invoice_used', `Invoice ${row.number} is already entered`, { value: row.number }); continue; }
       if (row.date > openingDate) { later(row.line, row.number, 'invoice_date', row.date); continue; }
       const currency = row.currency ?? base;
       if (unused.includes(currency)) { fail(row.line, row.number, 'currency_not_used', `Not a currency this company uses: ${currency}`, { currencies: currency }); continue; }
       if (currency !== base && !row.rate) { fail(row.line, row.number, 'opening_rate_needed', `A ${currency} invoice needs its rate to ${base}`, { currency, base }); continue; }
       if (currency === base && row.rate && !Money.eq(row.rate, 1)) { fail(row.line, row.number, 'opening_rate_base', `A ${currency} invoice has rate 1`, { currency }); continue; }
       const rate = (storedRate(currency === base ? '1' : row.rate!) as { rate: string }).rate;
-      const due = row.dueDate ?? ((await db.query("SELECT to_char($1::date + $2::int, 'YYYY-MM-DD') AS day", [row.date, party.payment_term_days ?? 0])).rows[0] as { day: string }).day;
+      const due = row.credit ? null : row.dueDate ?? ((await db.query("SELECT to_char($1::date + $2::int, 'YYYY-MM-DD') AS day", [row.date, party.payment_term_days ?? 0])).rows[0] as { day: string }).day;
       const func = functionalAmount(row.amount, rate);
       out.invoices.push({ ...row, partyId: party.id, accountId: party.account_id, currency, rate, dueDate: due, func });
-      out.preview.push({ line: row.line, reference: row.number, name: party.name, date: row.date, dueDate: due, currency, amount: Money.toString(row.amount), quantity: null, depreciation: null, total: func });
+      const signed = (amount: string) => Money.toString(row.credit ? Money.sub(0, amount) : amount);
+      out.preview.push({ line: row.line, reference: row.number, name: party.name, date: row.date, dueDate: due, currency, amount: signed(row.amount), quantity: null, depreciation: null, total: signed(func) });
     }
   } else if (kind === 'STOCK') {
     const items = byCode<ItemRow>((await db.query('SELECT id, code, name, is_active, item_type, valuation_method, inventory_account_id FROM item WHERE legal_entity_id = $1', [entityId])).rows);

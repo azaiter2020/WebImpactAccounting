@@ -16,19 +16,26 @@ describe('reading opening balance files', () => {
   it('reads invoices, in English or Arabic columns', () => {
     const { rows, problems } = openingFromCsv('CUSTOMER_INVOICES', file('CUSTOMER_INVOICES', 'C1,A-1,15/10/2026,2026-11-14,eur,1.10,"1,250.50"'));
     expect(problems).toEqual([]);
-    expect(rows.invoices).toEqual([{ line: 2, party: 'C1', number: 'A-1', date: '2026-10-15', dueDate: '2026-11-14', currency: 'EUR', rate: '1.10', amount: '1250.50' }]);
+    expect(rows.invoices).toEqual([{ line: 2, party: 'C1', number: 'A-1', date: '2026-10-15', dueDate: '2026-11-14', currency: 'EUR', rate: '1.10', amount: '1250.50', credit: false }]);
     const arabic = openingFromCsv('CUSTOMER_INVOICES', 'رمز العميل,رقم الفاتورة,تاريخ الفاتورة,المبلغ غير المسدد\nC1,A-1,2026-10-15,5\n');
     expect(arabic.problems).toEqual([]);
     expect(arabic.rows.invoices[0]).toMatchObject({ party: 'C1', currency: null, dueDate: null });
   });
 
+  it('reads a negative amount as a credit balance, however it is written, and leaves its due date out', () => {
+    const { rows, problems } = openingFromCsv('CUSTOMER_INVOICES', file('CUSTOMER_INVOICES',
+      'C1,V-1,2026-10-15,2026-10-01,,,-20', 'C1,V-2,2026-10-15,,,,"(1,250.50)"', "C1,V-3,2026-10-15,,,,'-7", 'C1,V-4,2026-10-15,,,,\u22125', 'C1,V-5,2026-10-15,,,,-0', 'C1,V-6,2026-10-15,,,,(5', 'C1,V-7,2026-10-15,,,,--5'));
+    expect(rows.invoices.map((r) => [r.number, r.amount, r.credit, r.dueDate])).toEqual([['V-1', '20', true, null], ['V-2', '1250.50', true, null], ['V-3', '7', true, null], ['V-4', '5', true, null]]);
+    expect(problems.map((p) => [p.line, p.code])).toEqual([[6, 'opening_not_positive'], [7, 'opening_number'], [8, 'opening_number']]);
+  });
+
   it('says which line is wrong and why', () => {
     const codes = (kind: OpeningKind, ...rows: string[]) => openingFromCsv(kind, file(kind, ...rows)).problems.map((p) => [p.line, p.code]);
     expect(codes('CUSTOMER_INVOICES',
-      'C1,A-1,2026-10-15,,,,-20', 'C1,A-2,2026-10-15,2026-10-01,,,20', 'C1,A-3,2026-13-15,,,,20', 'C1,A-4,2026-10-15,,,,0', 'C1,A-5,2026-10-15,,US,,20',
+      'C1,A-1,2026-10-15,,,,-x', 'C1,A-2,2026-10-15,2026-10-01,,,20', 'C1,A-3,2026-13-15,,,,20', 'C1,A-4,2026-10-15,,,,0', 'C1,A-5,2026-10-15,,US,,20',
       'C1,A-6,2026-10-15,,,,20', 'C2,a-6,2026-10-15,,,,20', 'C1,,2026-10-15,,,,20', 'C1,A-7,2026-10-15,,,,1.23456',
     )).toEqual([
-      [2, 'opening_credit_balance'], [3, 'opening_due_before'], [4, 'opening_date_format'], [5, 'opening_not_positive'], [6, 'opening_currency'],
+      [2, 'opening_number'], [3, 'opening_due_before'], [4, 'opening_date_format'], [5, 'opening_not_positive'], [6, 'opening_currency'],
       [8, 'opening_repeated'], [9, 'opening_required'], [10, 'opening_number'],
     ]);
     // Two suppliers may use the same number.
@@ -94,7 +101,7 @@ describe.skipIf(!integrationEnabled)('opening balances', () => {
     );
     const coa = (await sql.query(`INSERT INTO chart_of_accounts (legal_entity_id, name) VALUES ($1, 'Opening') RETURNING id`, [T.entityId])).rows[0].id;
     for (const [key, code, type, normal] of [
-      ['receivable', '1100', 'ASSET', 'DEBIT'], ['stock', '1300', 'ASSET', 'DEBIT'], ['equipment', '1500', 'ASSET', 'DEBIT'], ['accumulated', '1590', 'ASSET', 'CREDIT'],
+      ['bank', '1000', 'ASSET', 'DEBIT'], ['receivable', '1100', 'ASSET', 'DEBIT'], ['stock', '1300', 'ASSET', 'DEBIT'], ['equipment', '1500', 'ASSET', 'DEBIT'], ['accumulated', '1590', 'ASSET', 'CREDIT'],
       ['payable', '2100', 'LIABILITY', 'CREDIT'], ['clearing', '3900', 'EQUITY', 'CREDIT'], ['revenue', '4000', 'REVENUE', 'CREDIT'], ['depreciation', '6100', 'EXPENSE', 'DEBIT'],
     ] as const) {
       acc[key] = (await sql.query(
@@ -104,7 +111,7 @@ describe.skipIf(!integrationEnabled)('opening balances', () => {
     }
     await sql.query(
       `INSERT INTO customer (tenant_id, legal_entity_id, code, name, account_id, payment_term_days) VALUES ((SELECT tenant_id FROM legal_entity WHERE id = $1), $1, 'C1', 'Cedar', $2, 30), ((SELECT tenant_id FROM legal_entity WHERE id = $1), $1, 'C2', 'No account', NULL, 0)`, [T.entityId, acc.receivable]);
-    await sql.query(`INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ((SELECT tenant_id FROM legal_entity WHERE id = $1), $1, 'S1', 'Sannine', $2)`, [T.entityId, acc.payable]);
+    await sql.query(`INSERT INTO supplier (tenant_id, legal_entity_id, code, name, account_id) VALUES ((SELECT tenant_id FROM legal_entity WHERE id = $1), $1, 'S1', 'Sannine', $2), ((SELECT tenant_id FROM legal_entity WHERE id = $1), $1, 'S2', 'Qadisha', $2)`, [T.entityId, acc.payable]);
     const uom = (await sql.query(`INSERT INTO uom (tenant_id, legal_entity_id, code, name) VALUES ($1, $2, 'KG', 'Kilogram') RETURNING id`, [T.tenantId, T.entityId])).rows[0].id;
     await sql.query(
       `INSERT INTO item (tenant_id, legal_entity_id, code, name, item_type, valuation_method, inventory_account_id, base_uom_id)
@@ -217,6 +224,68 @@ describe.skipIf(!integrationEnabled)('opening balances', () => {
     expect((await get(`ar-ap-reconciliation?asOfDate=${DAY}`)).ap).toMatchObject({ otherEntries: [], unexplained: '0.0000' });
   });
 
+  it('loads credit balances with the invoices: money on the account, never cash, to use or refund later', async () => {
+    const loaded = await load('CUSTOMER_INVOICES', ['C1,B-1,2026-11-10,,EUR,1.1,100', 'C1,ADV-1,2026-11-12,,EUR,1.2,-30', 'C1,ADV-2,2026-11-13,,,,(40)']);
+    expect(loaded.status).toBe(201);
+    expect(loaded.body.total).toBe('34.0000');
+    expect(loaded.body.rows[1]).toMatchObject({ reference: 'ADV-1', date: '2026-11-12', dueDate: null, amount: '-30.0000', total: '-36.0000' });
+    const before = await clearing();
+    const posted = await post(loaded.body.batchId);
+    expect(posted.body).toMatchObject({ status: 'POSTED', total: '34.0000' });
+    const [eur, usd] = posted.body.journals;
+    expect(await lines(eur.id)).toEqual([
+      { code: '1100', dt: 100, ct: null, df: 110, cf: 0 }, { code: '1100', dt: null, ct: 30, df: 0, cf: 36 },
+      { code: '3900', dt: null, ct: 100, df: 0, cf: 110 }, { code: '3900', dt: 30, ct: null, df: 36, cf: 0 },
+    ]);
+    expect(await lines(usd.id)).toEqual([{ code: '1100', dt: null, ct: 40, df: 0, cf: 40 }, { code: '3900', dt: 40, ct: null, df: 40, cf: 0 }]);
+    expect(Number(await clearing())).toBe(Number(before) - 34);
+
+    const { receipts } = await get('ar-receipts');
+    const credit = (number: string) => receipts.find((r: { number: string }) => r.number === number);
+    expect(credit('ADV-1')).toMatchObject({
+      date: DAY, amount: '30.0000', unapplied: '30.0000', paymentMethod: 'OPENING_BALANCE', reference: 'Opening balance: credit of 2026-11-12', cashAccount: null, cheque: null, allocations: [],
+    });
+    // Nobody is told of cash received, and there is no receipt to send.
+    expect((await data.owner.query('SELECT 1 FROM outbox_event WHERE aggregate_id = $1', [credit('ADV-1').id])).rows).toEqual([]);
+    expect((await call(app, 'POST', `/entities/${T.entityId}/ar-receipts/${credit('ADV-1').id}/email`, { token: admin.token, body: { language: 'en' } })).body.code).toBe('receipt_email_opening');
+    expect((await get(`ar-ap-reconciliation?asOfDate=${DAY}`)).ar).toMatchObject({ otherEntries: [], unexplained: '0.0000' });
+    const owed = async () => Object.fromEntries((await get(`customers/ageing?asOf=${DAY}`)).rows.map((r: { currency: string; total: string }) => [r.currency, r.total]));
+    expect(await owed()).toEqual({ EUR: '320.0000', USD: '60.0000' });
+
+    // Used on the opening invoice like any other money on the account.
+    const invoice = (await get('ar-invoices')).invoices.find((i: { invoiceNumber: string }) => i.invoiceNumber === 'A-1');
+    const used = await call(app, 'POST', `/entities/${T.entityId}/ar-applications`, {
+      token: admin.token, body: { sourceType: 'SETTLEMENT', sourceId: credit('ADV-2').id, invoiceId: invoice.id, amount: '25', date: '2026-12-01', idempotencyKey: randomUUID() },
+    });
+    expect(used.status).toBe(201);
+    expect((await get('ar-invoices')).invoices.find((i: { id: string }) => i.id === invoice.id).open).toBe('75.0000');
+    expect((await get(`ar-receipts/${credit('ADV-2').id}`)).unapplied).toBe('15.0000');
+    // The rest is paid back: the only cash that ever moved.
+    const bank = (await data.owner.query(
+      `INSERT INTO cash_account (tenant_id, legal_entity_id, code, name, account_type, currency, gl_account_id) VALUES ($1, $2, 'BANK', 'Bank', 'BANK', 'USD', $3) RETURNING id`,
+      [T.tenantId, T.entityId, acc.bank]
+    )).rows[0].id;
+    const refund = await call(app, 'POST', `/entities/${T.entityId}/ar-refunds`, {
+      token: admin.token, body: { sourceType: 'SETTLEMENT', sourceId: credit('ADV-2').id, cashAccountId: bank, refundNumber: 'RF-1', date: '2026-12-02', amount: '15', idempotencyKey: randomUUID() },
+    });
+    expect(refund.status).toBe(201);
+    expect((await get(`ar-receipts/${credit('ADV-2').id}`)).unapplied).toBe('0.0000');
+    expect((await get(`cash-accounts/${bank}/activity`)).entries).toEqual([expect.objectContaining({ kind: 'refund_out', number: 'RF-1', amount: '15.0000' })]);
+    expect((await get('ar-ap-reconciliation?asOfDate=2026-12-31')).ar).toMatchObject({ otherEntries: [], unexplained: '0.0000' });
+    // The number is taken now, in any case.
+    expect((await load('CUSTOMER_INVOICES', ['C1,adv-1,2026-10-15,,,,-1'])).body.problems[0].code).toBe('opening_credit_used');
+  });
+
+  it('loads what a supplier owes back, one number per payment', async () => {
+    const other = await load('SUPPLIER_INVOICES', ['S1,P-1,2026-11-02,,,,-10', 'S2,P-1,2026-11-03,,,,-5']);
+    expect(other.body.problems.map((p: { line: number; code: string }) => [p.line, p.code])).toEqual([[3, 'opening_credit_used']]);
+    const posted = await loadAndPost('SUPPLIER_INVOICES', 'S1,P-1,2026-11-02,,,,-10');
+    expect(posted.total).toBe('-10.0000');
+    expect(await lines(posted.journals[0].id)).toEqual([{ code: '2100', dt: 10, ct: null, df: 10, cf: 0 }, { code: '3900', dt: null, ct: 10, df: 0, cf: 10 }]);
+    expect((await get('ap-payments')).payments).toEqual([expect.objectContaining({ number: 'P-1', unapplied: '10.0000', paymentMethod: 'OPENING_BALANCE', cashAccount: null })]);
+    expect((await get(`ar-ap-reconciliation?asOfDate=${DAY}`)).ap).toMatchObject({ otherEntries: [], unexplained: '0.0000' });
+  });
+
   it('loads stock at its value, once per item and warehouse', async () => {
     // Loaded twice as drafts: the second is refused when posted.
     const twin = await load('STOCK', ['FLOUR,MAIN,1,1']);
@@ -289,7 +358,7 @@ describe.skipIf(!integrationEnabled)('opening balances', () => {
   });
 
   it('shows what the clearing account still holds', async () => {
-    // Cr 380 invoices, Dr 80 supplier, Cr 10 stock, Cr 8600 assets: Cr 3500 truck: capital is still to come in by journal.
-    expect(await clearing()).toBe('-12410.0000');
+    // Cr 380 invoices, Dr 80 supplier, Cr 34 invoice less credits, Cr 10 supplier credit, Cr 10 stock, Cr 8600 assets, Cr 3500 truck: capital is still to come in by journal.
+    expect(await clearing()).toBe('-12454.0000');
   });
 });

@@ -10,8 +10,8 @@ export type AdviceInvoice = { invoiceNumber: string; invoiceDate: string; amount
 
 /** Payment methods in words (also used by receipt emails). */
 export const METHOD = {
-  en: { BANK_TRANSFER: 'bank transfer', CHEQUE: 'cheque', CASH: 'cash', CARD: 'card' } as Record<string, string>,
-  ar: { BANK_TRANSFER: 'تحويل مصرفي', CHEQUE: 'شيك', CASH: 'نقداً', CARD: 'بطاقة' } as Record<string, string>,
+  en: { BANK_TRANSFER: 'bank transfer', CHEQUE: 'cheque', CASH: 'cash', CARD: 'card', OPENING_BALANCE: 'opening balance' } as Record<string, string>,
+  ar: { BANK_TRANSFER: 'تحويل مصرفي', CHEQUE: 'شيك', CASH: 'نقداً', CARD: 'بطاقة', OPENING_BALANCE: 'رصيد افتتاحي' } as Record<string, string>,
 };
 
 const TEXT = {
