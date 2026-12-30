@@ -193,6 +193,7 @@ Both are under **Assets, payroll & projects**.
   each person's pay, then **Submit for approval**. The finance director or chief accountant chooses **Approve and post**. The Lebanese
   payroll rules come from public sources, so have a payroll specialist confirm them before the first real run.
 - **Fixed assets:** an administrator adds the assets; the chief accountant then uses **Run depreciation** once a month. A posted run cannot be changed.
+  For an asset depreciated by units of production, open it and use **Record units** before the month's run.
 
 ## Closing the month
 

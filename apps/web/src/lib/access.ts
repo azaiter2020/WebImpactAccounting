@@ -261,6 +261,7 @@ export const ACTION_PERMISSIONS = {
   manageAssetCounts: 'assets.verification.manage',
   completeAssetCounts: 'assets.verification.complete',
   runDepreciation: 'assets.depreciation.run',
+  recordAssetUsage: 'assets.usage.record',
   manageCreditLoss: 'ar.allowance.manage',
   manageProjects: 'projects.project.manage',
   readProjects: 'projects.project.read',
@@ -309,8 +310,6 @@ export const ACTION_PERMISSIONS = {
   attachFiles: 'document.attachment.create',
   removeAttachments: 'document.attachment.delete',
   manageGroups: 'consolidation.group.manage',
-  queueImport: 'integration.import.create',
-  queueExport: 'integration.export.create',
 } as const;
 
 export type Action = keyof typeof ACTION_PERMISSIONS;

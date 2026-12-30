@@ -3,12 +3,40 @@ import {
   assetScheduleCsv, assetSideState, blankCategory, loadAssetSchedule, type AssetSchedule, type ScheduleFigures, categoryRequest, disposalGainLoss, impairAsset, impairmentPreview, impairmentRequest, setCategoryImpairmentAccount, type ImpairmentForm, disposalRequest, loadAssetReconciliation, setCategoryDisposalAccount,
   type AssetReconciliationSide, type CategoryForm,
   assetRegisterCsv, filterRegister, registerChoices, REGISTER_NONE,
+  listUsage, recordUsage, usagePeriods, usageProblem,
   moveAsset, placementForm, placementParts, placementProblem, placementRequest, type AssetPlacement,
 } from './assets';
 
 const side = (over: Partial<AssetReconciliationSide>): AssetReconciliationSide => ({
   register: '0', ledgerBalance: '0', difference: '0.0000', accounts: [], unassigned: '0', otherEntries: [], otherEntriesTotal: '0',
   unpostedAssets: [], unpostedTotal: '0', unexplained: '0.0000', ...over,
+});
+
+describe('units used', () => {
+  const period = (id: string, state: string, startDate: string) => ({ id, state, startDate });
+
+  it('offers begun periods still open and not depreciated, oldest first', () => {
+    const periods = [period('mar', 'OPEN', '2026-03-01'), period('apr', 'OPEN', '2026-04-01'), period('feb', 'SOFT_CLOSE', '2026-02-01'),
+      period('jan', 'OPEN', '2026-01-01'), period('dec', 'CLOSED', '2025-12-01')];
+    expect(usagePeriods(periods, [{ periodId: 'jan' }], '2026-03-15').map((p) => p.id)).toEqual(['feb', 'mar']);
+  });
+
+  it('needs a period and a number of units, zero allowed', () => {
+    expect(usageProblem({ periodId: '', units: '5' })).toBe('period');
+    expect(usageProblem({ periodId: 'p', units: ' ' })).toBe('units');
+    expect(usageProblem({ periodId: 'p', units: '-1' })).toBe('units');
+    expect(usageProblem({ periodId: 'p', units: '0' })).toBeNull();
+  });
+
+  it('reads the usage and records a period', async () => {
+    const body = { totalUnits: '1000', unitsRecorded: '40', usage: [] };
+    const get = vi.fn().mockResolvedValue(new Response(JSON.stringify(body)));
+    expect(await listUsage('t', 'e1', 'a1', get)).toEqual(body);
+    const put = vi.fn().mockResolvedValue(new Response('{}'));
+    await recordUsage('t', 'e1', 'a1', { periodId: 'p1', units: '40.5', note: ' ' }, put);
+    expect(put.mock.calls[0]![0]).toBe('/api/v1/entities/e1/assets/a1/usage/p1');
+    expect(put.mock.calls[0]![1]).toMatchObject({ method: 'PUT', body: '{"units":40.5}' });
+  });
 });
 
 describe('asset categories', () => {
