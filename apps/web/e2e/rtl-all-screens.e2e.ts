@@ -26,6 +26,13 @@ test.describe('every screen in Arabic', () => {
       const heading = page.locator('main.main h1').first();
       await expect(heading).toBeVisible();
       await page.waitForLoadState('networkidle');
+      // Down to the end and back: parts far down a long screen load when they come near (WhenNear).
+      await expect(async () => {
+        await page.evaluate(() => globalThis.document.querySelector('.panel.waiting')?.scrollIntoView());
+        expect(await page.locator('.panel.waiting').count()).toBe(0);
+      }).toPass({ intervals: [50], timeout: 20_000 });
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(() => globalThis.scrollTo(0, 0));
 
       const layout = await page.evaluate(() => {
         const doc = globalThis.document;
