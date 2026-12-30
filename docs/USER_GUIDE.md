@@ -1,5 +1,7 @@
 # Using Impact ERP
 
+[العربية](USER_GUIDE.ar.md)
+
 For the people who work in the system every day. Names in **bold** are what you see on the screen.
 Setting up the server is a separate guide: [SERVER_SETUP.md](SERVER_SETUP.md).
 
