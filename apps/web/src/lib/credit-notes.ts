@@ -211,18 +211,20 @@ export function creditSplit(total: bigint, open: string): { applied: bigint; lef
 /** What stops the form being sent, checked before the API sees it; `creditable` is what the invoice can still be credited. */
 export function creditNoteProblem(
   form: CreditNoteForm, invoice: Pick<InvoiceDetail, 'invoiceDate'> & { creditable: string }, numbered = false,
-): { key: MessageKey; params?: Record<string, string> } | null {
+): { key: MessageKey; params?: Record<string, string>; /** The field it is about, when it is about one. */ field?: string } | null {
   // `numbered`: the company numbers these credit notes from a series, so the number may be left empty.
-  if (!form.creditNumber.trim() && !numbered) return { key: 'cn.needNumber' };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.creditDate)) return { key: 'cn.needDate' };
-  if (form.creditDate < invoice.invoiceDate) return { key: 'err.credit_before_invoice', params: { date: invoice.invoiceDate } };
-  if (!form.reason.trim()) return { key: 'cn.needReason' };
-  if (form.lines.some((l) => !l.accountId)) return { key: 'cn.needAccount' };
-  for (const l of form.lines) {
+  if (!form.creditNumber.trim() && !numbered) return { key: 'cn.needNumber', field: 'number' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.creditDate)) return { key: 'cn.needDate', field: 'date' };
+  if (form.creditDate < invoice.invoiceDate) return { key: 'err.credit_before_invoice', params: { date: invoice.invoiceDate }, field: 'date' };
+  if (!form.reason.trim()) return { key: 'cn.needReason', field: 'reason' };
+  const noAccount = form.lines.findIndex((l) => !l.accountId);
+  if (noAccount >= 0) return { key: 'cn.needAccount', field: `line-${noAccount + 1}-account` };
+  for (const [i, l] of form.lines.entries()) {
     const quantity = parseAmount(l.quantity);
     const price = parseAmount(l.unitPrice);
     const tax = parseAmount(l.taxAmount);
-    if (quantity === null || quantity <= BigInt(0) || price === null || price < BigInt(0) || tax === null || tax < BigInt(0)) return { key: 'cn.badLine' };
+    const wrong = quantity === null || quantity <= BigInt(0) ? 'quantity' : price === null || price < BigInt(0) ? 'price' : tax === null || tax < BigInt(0) ? 'tax' : null;
+    if (wrong) return { key: 'cn.badLine', field: `line-${i + 1}-${wrong}` };
   }
   const total = creditNoteTotal(form);
   if (total === null || total <= BigInt(0)) return { key: 'err.credit_note_empty' };

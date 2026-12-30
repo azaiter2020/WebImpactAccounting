@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { FormProblem } from '../../../components/FormProblem';
+import { problemIn, type Problem } from '../../../lib/form-problem';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -22,7 +24,7 @@ export default function NumberingPage() {
   const mayManage = can(access, 'manageSeries');
   const [series, setSeries] = useState<Series[] | null>(null);
   const [forms, setForms] = useState<Partial<Record<SeriesType, SeriesForm>>>({});
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -60,7 +62,7 @@ export default function NumberingPage() {
     const f = forms[type];
     if (!f || !entityId) return;
     const p = seriesProblem(f);
-    if (p) { setError(t(`dseries.problem.${p}`)); return; }
+    if (p) { setError(problemIn(`${type}-${p}`, t(`dseries.problem.${p}`))); return; }
     void run(() => saveSeries(token, entityId, type, f), t('dseries.saved', { next: seriesPreview(f) ?? '' }));
   }
 
@@ -70,7 +72,7 @@ export default function NumberingPage() {
       <main className="main">
         <PageHeader screen="numbering" title="Document numbering" />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="dseries" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
         <p className="muted">{t('dseries.intro')}</p>
         {series && SERIES_GROUPS.map((group) => (
@@ -90,12 +92,12 @@ export default function NumberingPage() {
                   <h3>{t(`dseries.type.${type}`)}</h3>
                   <span className={current ? 'state tone-success' : 'muted'}>{current ? t('dseries.current', { next: current.next }) : t('dseries.off')}</span>
                 </div>
-                <div className="field"><label htmlFor={`${type}-prefix`}>{t('dseries.prefix')}</label>
-                  <input id={`${type}-prefix`} dir="ltr" maxLength={30} value={f.prefix} disabled={!mayManage} onChange={(e) => set({ prefix: e.target.value })} /></div>
-                <div className="field"><label htmlFor={`${type}-next`}>{t('dseries.nextNumber')}</label>
-                  <input id={`${type}-next`} inputMode="numeric" value={f.nextNumber} disabled={!mayManage} onChange={(e) => set({ nextNumber: e.target.value })} /></div>
-                <div className="field"><label htmlFor={`${type}-digits`}>{t('dseries.digits')}</label>
-                  <input id={`${type}-digits`} inputMode="numeric" value={f.digits} disabled={!mayManage} onChange={(e) => set({ digits: e.target.value })} /></div>
+                <div className="field"><label htmlFor={`dseries-${type}-prefix`}>{t('dseries.prefix')}</label>
+                  <input id={`dseries-${type}-prefix`} dir="ltr" maxLength={30} value={f.prefix} disabled={!mayManage} onChange={(e) => set({ prefix: e.target.value })} /></div>
+                <div className="field"><label htmlFor={`dseries-${type}-next`}>{t('dseries.nextNumber')}</label>
+                  <input id={`dseries-${type}-next`} inputMode="numeric" value={f.nextNumber} disabled={!mayManage} onChange={(e) => set({ nextNumber: e.target.value })} /></div>
+                <div className="field"><label htmlFor={`dseries-${type}-digits`}>{t('dseries.digits')}</label>
+                  <input id={`dseries-${type}-digits`} inputMode="numeric" value={f.digits} disabled={!mayManage} onChange={(e) => set({ digits: e.target.value })} /></div>
                 <p className="series-preview">{preview ? t('dseries.preview', { next: preview }) : <span className="warning-text">{t(`dseries.problem.${seriesProblem(f) ?? 'next'}`)}</span>}</p>
                 {mayManage && (
                   <div className="series-actions">

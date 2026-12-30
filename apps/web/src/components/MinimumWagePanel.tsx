@@ -6,6 +6,8 @@ import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { loadPayrollSettings, savePayrollSettings, typedMinimumWage, type PayrollSettings } from '../lib/payroll';
 import { getLebanonPack, lbpRateProblem, loadLebanonMinimumWage, type LebanonPack } from '../lib/rule-pack';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -20,7 +22,7 @@ export function MinimumWagePanel({ token, entityId, notify, canManage, onChanged
   const { t } = useLocale();
   const [settings, setSettings] = useState<PayrollSettings | null>(null);
   const [form, setForm] = useState<string | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -46,7 +48,7 @@ export function MinimumWagePanel({ token, entityId, notify, canManage, onChanged
   function submit(event: FormEvent) {
     event.preventDefault();
     const value = typedMinimumWage(form ?? '');
-    if (value === undefined) { setProblem(t('mw.problem')); return; }
+    if (value === undefined) { setProblem(problemIn('amount', t('mw.problem'))); return; }
     void save(value, t('mw.saved'));
   }
 
@@ -62,7 +64,7 @@ export function MinimumWagePanel({ token, entityId, notify, canManage, onChanged
         )}
       </div>
       <p className="muted">{t('mw.intro')}</p>
-      {problem && <p className="error" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="mw" className="error" />
       {form !== null ? (
         <form className="form" onSubmit={submit} noValidate>
           <div className="field">
@@ -98,7 +100,7 @@ function LebanonMinimumWage({ token, entityId, onLoaded }: { token: string | nul
   const [pack, setPack] = useState<LebanonPack | null>(null);
   const [rate, setRate] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
 
   async function open() {
     if (pack) return;
@@ -108,7 +110,7 @@ function LebanonMinimumWage({ token, entityId, onLoaded }: { token: string | nul
   const needsRate = pack !== null && pack.companyCurrency !== 'LBP';
   async function load(event: FormEvent) {
     event.preventDefault();
-    if (needsRate && lbpRateProblem(rate)) { setError(t('lp.rateProblem')); return; }
+    if (needsRate && lbpRateProblem(rate)) { setError(problemIn('lbp-rate', t('lp.rateProblem'))); return; }
     setBusy(true);
     setError('');
     try {
@@ -126,7 +128,7 @@ function LebanonMinimumWage({ token, entityId, onLoaded }: { token: string | nul
     <details className="no-print" onToggle={(e) => { if (e.currentTarget.open) void open(); }}>
       <summary>{t('mw.lebanon.title')}</summary>
       <p className="note" role="note">{t('mw.lebanon.unreviewed')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <FormProblem problem={error} form="mw" className="error" />
       {!pack && !error && <p className="muted">{t('lp.loading')}</p>}
       {pack && !rule && <p className="muted">{t('mw.lebanon.unavailable')}</p>}
       {rule && (

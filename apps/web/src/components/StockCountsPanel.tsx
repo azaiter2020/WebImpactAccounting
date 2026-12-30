@@ -12,6 +12,8 @@ import {
   cancelStockCount, changedLines, createStockCount, entriesOf, getStockCount, listStockCounts, newCountRequest, postStockCount, saveCounts,
   type CountEntry, type CountLineError, type NewCountForm, type StockCount, type StockCountStatus, type StockCountSummary,
 } from '../lib/stock-counts';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 
@@ -36,7 +38,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
   const [open, setOpen] = useState<StockCount | null>(null);
   const [entries, setEntries] = useState<Record<string, CountEntry>>({});
   const [adding, setAdding] = useState('');
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -75,7 +77,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
     e.preventDefault();
     if (!form) return;
     const request = newCountRequest(form, key, series !== null);
-    if ('problem' in request) { setProblem(t(`stc.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setProblem(problemIn(request.problem, t(`stc.problem.${request.problem}`))); return; }
     setBusy(true);
     try {
       const made = await createStockCount(token, entityId, request.body);
@@ -93,7 +95,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
   async function save(): Promise<boolean> {
     if (!open) return false;
     const changed = changedLines(open, entries);
-    if ('badItem' in changed) { setProblem(t('stc.problem.entry', { item: changed.badItem })); return false; }
+    if ('badItem' in changed) { setProblem(problemIn(`line-${changed.itemId}-${changed.wrong}`, t('stc.problem.entry', { item: changed.badItem }))); return false; }
     if (changed.lines.length === 0) return true;
     try {
       show(await saveCounts(token, entityId, open.id, changed.lines));
@@ -192,7 +194,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
           <label className="check-label full-line">
             <input type="checkbox" checked={form.includeZero} onChange={(e) => setForm({ ...form, includeZero: e.target.checked })} /> {t('stc.includeZero')}
           </label>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="stc" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('stc.make')}</button>
             <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('stc.close')}</button>
@@ -235,13 +237,13 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
                     {draft && <td className="number">{qty(l.onHand)}</td>}
                     <td className="number">
                       {editable ? (
-                        <input className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: l.itemCode })} value={entries[l.itemId]?.counted ?? ''}
+                        <input id={`stc-line-${l.itemId}-count`} className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: l.itemCode })} value={entries[l.itemId]?.counted ?? ''}
                           onChange={(e) => setEntries((x) => ({ ...x, [l.itemId]: { ...x[l.itemId]!, counted: e.target.value } }))} />
                       ) : qty(l.counted)}
                     </td>
                     {editable && (
                       <td className="number">
-                        <input className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: l.itemCode })} placeholder={t('stc.costHint')}
+                        <input id={`stc-line-${l.itemId}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: l.itemCode })} placeholder={t('stc.costHint')}
                           value={entries[l.itemId]?.unitCost ?? ''} onChange={(e) => setEntries((x) => ({ ...x, [l.itemId]: { ...x[l.itemId]!, unitCost: e.target.value } }))} />
                       </td>
                     )}
@@ -257,9 +259,9 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
                       <td>+</td>
                       <td><span className="account-code">{it?.code}</span> {it?.name}</td>
                       <td className="number">—</td><td className="number">—</td>
-                      <td className="number"><input className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: it?.code ?? '' })} value={entries[id]!.counted}
+                      <td className="number"><input id={`stc-line-${id}-count`} className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: it?.code ?? '' })} value={entries[id]!.counted}
                         onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, counted: e.target.value } }))} /></td>
-                      <td className="number"><input className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: it?.code ?? '' })} placeholder={t('stc.costHint')}
+                      <td className="number"><input id={`stc-line-${id}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: it?.code ?? '' })} placeholder={t('stc.costHint')}
                         value={entries[id]!.unitCost} onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, unitCost: e.target.value } }))} /></td>
                       <td className="number">—</td><td className="number">—</td>
                     </tr>
@@ -278,7 +280,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
               <button className="button secondary" type="button" disabled={!adding} onClick={addItem}>{t('stc.add')}</button>
             </div>
           )}
-          {problem && !form && <p className="error" role="alert">{problem}</p>}
+          {!form && <FormProblem problem={problem} form="stc" className="error" />}
           <div className="actions">
             {editable && <button className="button secondary" type="button" disabled={busy} onClick={() => void act('save')}>{t('stc.save')}</button>}
             {draft && canPost && <button className="button" type="button" disabled={busy} onClick={() => void act('post')}>{t('stc.post')}</button>}

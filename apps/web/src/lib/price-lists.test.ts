@@ -47,11 +47,11 @@ describe('the price form', () => {
   it('needs an item, a date and a price on each row, once per item and date', () => {
     const row = { itemId: 'box', validFrom: '2026-01-01', unitPrice: '10' };
     expect(priceRowsProblem([row])).toBeNull();
-    expect(priceRowsProblem([])).toBe('Add a line.');
-    expect(priceRowsProblem([{ ...row, itemId: '' }])).toBe('Line 1: choose the item.');
-    expect(priceRowsProblem([{ ...row, validFrom: '' }])).toBe('Line 1: give the date the price starts.');
-    expect(priceRowsProblem([{ ...row, unitPrice: '' }])).toMatch(/^Line 1: the price/);
-    expect(priceRowsProblem([row, { ...row, unitPrice: '11' }])).toMatch(/Row 2/);
+    expect(priceRowsProblem([])?.text).toBe('Add a line.');
+    expect(priceRowsProblem([{ ...row, itemId: '' }])?.text).toBe('Line 1: choose the item.');
+    expect(priceRowsProblem([{ ...row, validFrom: '' }])?.text).toBe('Line 1: give the date the price starts.');
+    expect(priceRowsProblem([{ ...row, unitPrice: '' }])?.text).toMatch(/^Line 1: the price/);
+    expect(priceRowsProblem([row, { ...row, unitPrice: '11' }])?.text).toMatch(/Row 2/);
     expect(priceRowsRequest([{ ...row, unitPrice: '10.50' }])).toEqual([{ itemId: 'box', validFrom: '2026-01-01', unitPrice: '10.5' }]);
   });
 });

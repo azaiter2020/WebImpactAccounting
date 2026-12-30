@@ -8,6 +8,8 @@ import { WriteOffForm } from './WriteOffForm';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton';
+import { FormProblem } from './FormProblem';
+import { problemIn } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { RefundPanel } from './RefundPanel';
 import { errorText } from '../lib/api-error';
@@ -302,7 +304,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                     <td><input aria-label={t('cn.lineDescription', { n: String(i + 1) })} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
                     <td>
                       {l.goodsReturnNumber && <div className="muted">{t('cn.creditsReturn', { movement: l.goodsReturnNumber })}</div>}
-                      <select aria-label={t('cn.lineAccount', { n: String(i + 1) })} value={l.accountId} disabled={!!l.goodsReturnId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
+                      <select id={`cn-line-${i + 1}-account`} aria-label={t('cn.lineAccount', { n: String(i + 1) })} value={l.accountId} disabled={!!l.goodsReturnId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
                         <option value="">{t('cn.chooseAccount')}</option>
                         {l.accountId && !accounts.some((a) => a.id === l.accountId) && <option value={l.accountId}>{accountName(l.accountId)}</option>}
                         {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
@@ -316,9 +318,9 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                         </select>
                       </td>
                     )}
-                    <td><input className="number" inputMode="decimal" aria-label={t('cn.lineQuantity', { n: String(i + 1) })} value={l.quantity} readOnly={!!l.goodsReturnId} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
-                    <td><input className="number" inputMode="decimal" aria-label={t('cn.linePrice', { n: String(i + 1) })} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
-                    <td><input className="number" inputMode="decimal" aria-label={t('cn.lineTax', { n: String(i + 1) })} value={l.taxAmount} onChange={(e) => setLine(i, { taxAmount: e.target.value })} /></td>
+                    <td><input id={`cn-line-${i + 1}-quantity`} className="number" inputMode="decimal" aria-label={t('cn.lineQuantity', { n: String(i + 1) })} value={l.quantity} readOnly={!!l.goodsReturnId} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
+                    <td><input id={`cn-line-${i + 1}-price`} className="number" inputMode="decimal" aria-label={t('cn.linePrice', { n: String(i + 1) })} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
+                    <td><input id={`cn-line-${i + 1}-tax`} className="number" inputMode="decimal" aria-label={t('cn.lineTax', { n: String(i + 1) })} value={l.taxAmount} onChange={(e) => setLine(i, { taxAmount: e.target.value })} /></td>
                     <td>
                       {form.lines.length > 1 && (
                         <button className="button secondary small" type="button" aria-label={t('cn.removeLine', { n: String(i + 1) })}
@@ -339,7 +341,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
               <span className="muted">{t('cn.splitHint', { applied: formatAmount(amountString(split.applied)), left: formatAmount(amountString(split.leftOnAccount)), currency: invoice.currency })}</span>
             )}
           </div>
-          {submitted && problem && <p className="error full-line" role="alert">{t(problem.key, problem.params)}</p>}
+          {submitted && problem && <FormProblem form="cn" problem={problemIn(problem.field, t(problem.key, problem.params))} />}
           <div className="actions full-line">
             <button className="button" type="submit" disabled={busy}>{t('cn.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>

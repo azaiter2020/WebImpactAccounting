@@ -30,6 +30,8 @@ import { formatIban } from '@impact-erp/domain/bank-account';
 import { localToday } from '../lib/periods';
 import { runPrintHref } from '../lib/run-print';
 import { listEntities } from '../lib/session';
+import { FormProblem } from './FormProblem';
+import type { Problem } from '../lib/form-problem';
 
 const STATUS_TONE: Record<RunStatus, string> = { DRAFT: 'tone-warning', RELEASED: 'tone-success', CANCELLED: 'tone-neutral' };
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `run-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -54,7 +56,7 @@ export function PaymentRunsScreen() {
   const [rate, setRate] = useState<Rate>(noRate);
   const [changing, setChanging] = useState<ChangeForm | null>(null);
   const [submitted, setSubmitted] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [adviceLanguage, setAdviceLanguage] = useState<'en' | 'ar' | null>(null);
@@ -230,7 +232,7 @@ export function PaymentRunsScreen() {
           {newButton}
         </>} />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="prun" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
 
         {form && cashAccounts && (
@@ -319,7 +321,7 @@ export function PaymentRunsScreen() {
                                   <td className="nowrap">{i.dueDate}{late > 0 && <span className="muted"> · {t('prun.late', { days: late })}</span>}</td>
                                   <td className="number nowrap">{formatAmount(i.open)}</td>
                                   <td className="number">
-                                    <input aria-label={t('prun.payOn', { invoice: i.invoiceNumber })} className="number" inputMode="decimal"
+                                    <input id={`prun-pay-${i.invoiceId}`} aria-label={t('prun.payOn', { invoice: i.invoiceNumber })} className="number" inputMode="decimal"
                                       value={form.picks[i.invoiceId] ?? ''} onChange={(e) => edit({ picks: { ...form.picks, [i.invoiceId]: e.target.value } })} />
                                   </td>
                                 </tr>
@@ -336,7 +338,7 @@ export function PaymentRunsScreen() {
                 </div>
               )}
               {!proposal && <p className="muted full-line">{t('prun.pickFirst')}</p>}
-              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              <FormProblem problem={submitted && problem} form="prun" />
               <div className="actions full-line">
                 <button className="button" type="submit" disabled={busy || !proposal}>{t('prun.save')}</button>
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setProposal(null); }}>{t('prun.close')}</button>
@@ -422,7 +424,7 @@ export function PaymentRunsScreen() {
                           <td>{l.invoiceNumber}</td>
                           <td className="number nowrap">{formatAmount(l.open)}</td>
                           <td className="number">
-                            <input aria-label={t('prun.payOn', { invoice: l.invoiceNumber })} className="number" inputMode="decimal"
+                            <input id={`prun-change-pay-${l.invoiceId}`} aria-label={t('prun.payOn', { invoice: l.invoiceNumber })} className="number" inputMode="decimal"
                               value={changing.amounts[l.invoiceId] ?? ''} onChange={(e) => setChanging({ ...changing, amounts: { ...changing.amounts, [l.invoiceId]: e.target.value } })} />
                           </td>
                         </tr>
@@ -431,7 +433,7 @@ export function PaymentRunsScreen() {
                   </table>
                 </div>
                 <p className="muted full-line">{t('prun.dropHint')}</p>
-                {submitted && changeIssue && <p className="error full-line" role="alert">{changeIssue}</p>}
+                <FormProblem problem={submitted && changeIssue} form="prun" />
                 <div className="actions full-line">
                   <button className="button" type="submit" disabled={busy}>{t('prun.saveChange')}</button>
                   <button className="button secondary" type="button" onClick={() => setChanging(null)}>{t('prun.discard')}</button>

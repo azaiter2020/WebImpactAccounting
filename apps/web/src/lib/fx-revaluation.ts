@@ -6,6 +6,7 @@
 import { translate, type Locale } from './i18n';
 import { ApiError, apiErrorOf, readApiError } from './api-error';
 import { periodLabel as periodName, type Period } from './periods';
+import { problemIn, type Problem } from './form-problem';
 
 export { formatAmount } from './amounts';
 
@@ -201,16 +202,16 @@ export function policyForm(policy: Policy | null): PolicyForm {
 }
 
 /** What stops the form from being saved, or null. */
-export function policyProblem(form: PolicyForm, locale: Locale = 'en'): string | null {
-  if (!form.unrealizedGainAccountId) return translate(locale, 'fx.pv.gain');
-  if (!form.unrealizedLossAccountId) return translate(locale, 'fx.pv.loss');
+export function policyProblem(form: PolicyForm, locale: Locale = 'en'): Problem | null {
+  if (!form.unrealizedGainAccountId) return problemIn('gain', translate(locale, 'fx.pv.gain'));
+  if (!form.unrealizedLossAccountId) return problemIn('loss', translate(locale, 'fx.pv.loss'));
   if (form.accountIds.includes(form.unrealizedGainAccountId) || form.accountIds.includes(form.unrealizedLossAccountId)) {
-    return translate(locale, 'fx.pv.overlap');
+    return problemIn(form.accountIds.includes(form.unrealizedGainAccountId) ? 'gain' : 'loss', translate(locale, 'fx.pv.overlap'));
   }
-  if (form.rateSource.trim().length > 50) return translate(locale, 'fx.pv.source');
+  if (form.rateSource.trim().length > 50) return problemIn('rate-source', translate(locale, 'fx.pv.source'));
   const reference = form.approvalReference.trim();
-  if (reference.length < 3) return translate(locale, 'fx.pv.refShort');
-  if (reference.length > 500) return translate(locale, 'fx.pv.refLong');
+  if (reference.length < 3) return problemIn('approval', translate(locale, 'fx.pv.refShort'));
+  if (reference.length > 500) return problemIn('approval', translate(locale, 'fx.pv.refLong'));
   return null;
 }
 
@@ -291,8 +292,8 @@ export function profitAndLossAccounts(accounts: Account[]): Account[] {
   return accounts.filter((a) => a.isActive && (PROFIT_AND_LOSS_TYPES as readonly string[]).includes(a.accountType));
 }
 
-export function realizedProblem(form: RealizedAccountsInput, locale: Locale = 'en'): string | null {
-  if (!form.gainAccountId) return translate(locale, 'fx.rv.gain');
-  if (!form.lossAccountId) return translate(locale, 'fx.rv.loss');
+export function realizedProblem(form: RealizedAccountsInput, locale: Locale = 'en'): Problem | null {
+  if (!form.gainAccountId) return problemIn('gain', translate(locale, 'fx.rv.gain'));
+  if (!form.lossAccountId) return problemIn('loss', translate(locale, 'fx.rv.loss'));
   return null;
 }

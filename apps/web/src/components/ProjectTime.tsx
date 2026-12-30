@@ -13,6 +13,8 @@ import {
 import { today } from '../lib/reconciliation';
 import { timesheetPrintHref } from '../lib/timesheet-print';
 import { ConfirmButton } from './ConfirmButton';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useLatest } from '../lib/use-loads';
 
@@ -37,7 +39,7 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
   const [form, setForm] = useState<{ id: string | null; key: string; f: TimeForm } | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -100,7 +102,7 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
     e.preventDefault();
     if (!form) return;
     const p = timeProblem(form.f, workers);
-    if (p) { setProblem(t(`ptime.problem.${p}`)); return; }
+    if (p) { setProblem(problemIn(p === 'notEmployed' ? 'date' : p, t(`ptime.problem.${p}`))); return; }
     setProblem('');
     const ok = await act(() => (form.id ? changeTime(token, entityId, form.id, form.f) : recordTime(token, entityId, form.f, form.key)),
       t(form.id ? 'ptime.changed' : 'ptime.recorded', { hours: hoursText(form.f.hours) }));
@@ -162,7 +164,7 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
           <div className="field"><label htmlFor="ptime-f-date">{t('ptime.date')}</label><input id="ptime-f-date" type="date" value={form.f.workDate} onChange={(e) => set({ workDate: e.target.value })} /></div>
           <div className="field"><label htmlFor="ptime-f-hours">{t('ptime.hours')}</label><input id="ptime-f-hours" inputMode="decimal" value={form.f.hours} onChange={(e) => set({ hours: e.target.value })} /></div>
           <div className="field full-line"><label htmlFor="ptime-f-note">{t('leave.note')}</label><input id="ptime-f-note" maxLength={500} value={form.f.note} onChange={(e) => set({ note: e.target.value })} /></div>
-          {problem && <p className="warning-text full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="ptime-f" className="warning-text full-line" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t(form.id ? 'ptime.saveChange' : 'ptime.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>

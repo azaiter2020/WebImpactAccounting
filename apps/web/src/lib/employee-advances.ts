@@ -7,6 +7,7 @@
 import { readApiError } from './api-error';
 import { parseAmount } from './amounts';
 import { translate, type Locale } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export type AdvanceStatus = 'DRAFT' | 'APPROVED' | 'PAID' | 'SETTLED' | 'CANCELLED';
 export const ADVANCE_STATUSES: AdvanceStatus[] = ['DRAFT', 'APPROVED', 'PAID', 'SETTLED', 'CANCELLED'];
@@ -42,17 +43,17 @@ export const advanceForm = (a: Advance): AdvanceForm => ({
   amount: plain(a.amount), instalment: a.instalment ? plain(a.instalment) : '',
 });
 
-export function advanceFormProblem(form: AdvanceForm, locale: Locale = 'en'): string | null {
+export function advanceFormProblem(form: AdvanceForm, locale: Locale = 'en'): Problem | null {
   const T = (key: Parameters<typeof translate>[1]) => translate(locale, key);
-  if (!form.employeeId) return T('ec.problem.employee');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.advanceDate)) return T('ec.problem.date');
-  if (!form.description.trim()) return T('adv.problem.description');
-  if (!form.advanceAccountId) return T('adv.problem.account');
+  if (!form.employeeId) return problemIn('employee', T('ec.problem.employee'));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.advanceDate)) return problemIn('date', T('ec.problem.date'));
+  if (!form.description.trim()) return problemIn('description', T('adv.problem.description'));
+  if (!form.advanceAccountId) return problemIn('account', T('adv.problem.account'));
   const amount = parseAmount(form.amount);
-  if (amount === null || amount <= BigInt(0)) return T('adv.problem.amount');
+  if (amount === null || amount <= BigInt(0)) return problemIn('amount', T('adv.problem.amount'));
   if (form.instalment.trim()) {
     const instalment = parseAmount(form.instalment);
-    if (instalment === null || instalment <= BigInt(0) || instalment > amount) return T('adv.problem.instalment');
+    if (instalment === null || instalment <= BigInt(0) || instalment > amount) return problemIn('instalment', T('adv.problem.instalment'));
   }
   return null;
 }

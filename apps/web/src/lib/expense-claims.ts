@@ -6,6 +6,7 @@
 import { readApiError } from './api-error';
 import { parseAmount, amountString } from './amounts';
 import { translate, type Locale } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export type ClaimStatus = 'DRAFT' | 'SUBMITTED' | 'REJECTED' | 'APPROVED' | 'PAID' | 'CANCELLED';
 export const CLAIM_STATUSES: ClaimStatus[] = ['DRAFT', 'SUBMITTED', 'REJECTED', 'APPROVED', 'PAID', 'CANCELLED'];
@@ -77,21 +78,21 @@ export function formTotal(form: ClaimForm): string {
 }
 
 /** What stops the form being saved (the API checks more), or null. */
-export function claimFormProblem(form: ClaimForm, locale: Locale = 'en'): string | null {
+export function claimFormProblem(form: ClaimForm, locale: Locale = 'en'): Problem | null {
   const T = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(locale, key, vars);
-  if (!form.employeeId) return T('ec.problem.employee');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.claimDate)) return T('ec.problem.date');
-  if (!form.description.trim()) return T('ec.problem.description');
-  if (!form.payableAccountId) return T('ec.problem.payable');
-  if (form.lines.length === 0) return T('ec.problem.noLines');
+  if (!form.employeeId) return problemIn('employee', T('ec.problem.employee'));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.claimDate)) return problemIn('date', T('ec.problem.date'));
+  if (!form.description.trim()) return problemIn('description', T('ec.problem.description'));
+  if (!form.payableAccountId) return problemIn('payable', T('ec.problem.payable'));
+  if (form.lines.length === 0) return { text: T('ec.problem.noLines') };
   for (const [i, l] of form.lines.entries()) {
     const n = i + 1;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.expenseDate)) return T('ec.problem.lineDate', { n });
-    if (l.expenseDate > form.claimDate) return T('ec.problem.lineAfter', { n });
-    if (!l.accountId) return T('ec.problem.lineAccount', { n });
-    if (!l.description.trim()) return T('ec.problem.lineDescription', { n });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.expenseDate)) return problemIn(`line-${n}-date`, T('ec.problem.lineDate', { n }));
+    if (l.expenseDate > form.claimDate) return problemIn(`line-${n}-date`, T('ec.problem.lineAfter', { n }));
+    if (!l.accountId) return problemIn(`line-${n}-account`, T('ec.problem.lineAccount', { n }));
+    if (!l.description.trim()) return problemIn(`line-${n}-description`, T('ec.problem.lineDescription', { n }));
     const amount = parseAmount(l.amount);
-    if (amount === null || amount <= BigInt(0)) return T('ec.problem.lineAmount', { n });
+    if (amount === null || amount <= BigInt(0)) return problemIn(`line-${n}-amount`, T('ec.problem.lineAmount', { n }));
   }
   return null;
 }
@@ -136,20 +137,20 @@ export function cashLeft(total: string, advances: PayAdvance[]): bigint {
   return (parseAmount(total) ?? BigInt(0)) - used;
 }
 
-export function payFormProblem(form: PayForm, claim: Pick<Claim, 'claimDate' | 'total'>, locale: Locale = 'en', /** The company numbers employee cash left empty. */ numbered = false): string | null {
+export function payFormProblem(form: PayForm, claim: Pick<Claim, 'claimDate' | 'total'>, locale: Locale = 'en', /** The company numbers employee cash left empty. */ numbered = false): Problem | null {
   const T = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(locale, key, vars);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return T('ec.problem.date');
-  if (form.date < claim.claimDate) return T('ec.problem.payEarly');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return problemIn('pay-date', T('ec.problem.date'));
+  if (form.date < claim.claimDate) return problemIn('pay-date', T('ec.problem.payEarly'));
   for (const a of form.advances) {
     const amount = parseAmount(a.amount);
-    if (amount === null || amount < BigInt(0)) return T('ec.problem.advanceAmount', { number: a.number });
-    if (amount > (parseAmount(a.open) ?? BigInt(0))) return T('ec.problem.advanceOpen', { number: a.number });
+    if (amount === null || amount < BigInt(0)) return problemIn(`advance-${a.number}`, T('ec.problem.advanceAmount', { number: a.number }));
+    if (amount > (parseAmount(a.open) ?? BigInt(0))) return problemIn(`advance-${a.number}`, T('ec.problem.advanceOpen', { number: a.number }));
   }
   const left = cashLeft(claim.total, form.advances);
-  if (left < BigInt(0)) return T('ec.problem.advancesOver');
+  if (left < BigInt(0)) return { text: T('ec.problem.advancesOver') };
   if (left > BigInt(0)) {
-    if (!form.cashAccountId) return T('ec.problem.cash');
-    if (!form.paymentNumber.trim() && !numbered) return T('ec.problem.payNumber');
+    if (!form.cashAccountId) return problemIn('cash', T('ec.problem.cash'));
+    if (!form.paymentNumber.trim() && !numbered) return problemIn('pay-number', T('ec.problem.payNumber'));
   }
   return null;
 }

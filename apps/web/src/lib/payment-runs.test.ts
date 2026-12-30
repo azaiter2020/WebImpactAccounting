@@ -33,14 +33,14 @@ describe('a new payment run', () => {
   it('says what stops it being saved', () => {
     const form = { ...newRunForm('2026-12-20'), cashAccountId: 'b', picks: pickAll(proposal) };
     expect(runFormProblem(form, proposal)).toBeNull();
-    expect(runFormProblem({ ...form, runNumber: ' ' }, proposal)).toMatch(/number/);
+    expect(runFormProblem({ ...form, runNumber: ' ' }, proposal)?.text).toMatch(/number/);
     expect(runFormProblem({ ...form, runNumber: ' ' }, proposal, 'en', true)).toBeNull();
-    expect(runFormProblem({ ...form, cashAccountId: '' }, proposal)).toMatch(/account/);
-    expect(runFormProblem(form, null)).toMatch(/invoices due/);
-    expect(runFormProblem({ ...form, picks: {} }, proposal)).toMatch(/at least one/);
-    expect(runFormProblem({ ...form, picks: { a: 'ten' } }, proposal)).toMatch(/INV-a is not a number/);
-    expect(runFormProblem({ ...form, picks: { c: '80.51' } }, proposal)).toMatch(/INV-c is more than is open/);
-    expect(runFormProblem({ ...form, picks: {} }, proposal, 'ar')).toBe('اختر فاتورة واحدة على الأقل لدفعها.');
+    expect(runFormProblem({ ...form, cashAccountId: '' }, proposal)?.text).toMatch(/account/);
+    expect(runFormProblem(form, null)?.text).toMatch(/invoices due/);
+    expect(runFormProblem({ ...form, picks: {} }, proposal)?.text).toMatch(/at least one/);
+    expect(runFormProblem({ ...form, picks: { a: 'ten' } }, proposal)?.text).toMatch(/INV-a is not a number/);
+    expect(runFormProblem({ ...form, picks: { c: '80.51' } }, proposal)?.text).toMatch(/INV-c is more than is open/);
+    expect(runFormProblem({ ...form, picks: {} }, proposal, 'ar')?.text).toBe('اختر فاتورة واحدة على الأقل لدفعها.');
   });
 
   it('sends the picked lines with the run', () => {
@@ -110,8 +110,8 @@ describe('changing a draft run', () => {
   });
 
   it('refuses more than is open now, and dropping every invoice', () => {
-    expect(changeProblem({ ...changeForm(detail), amounts: { a: '100', b: '50.01' } }, detail)).toMatch(/INV-b is more than is open/);
-    expect(changeProblem({ ...changeForm(detail), amounts: { a: '0', b: '' } }, detail)).toMatch(/at least one invoice/);
+    expect(changeProblem({ ...changeForm(detail), amounts: { a: '100', b: '50.01' } }, detail)?.text).toMatch(/INV-b is more than is open/);
+    expect(changeProblem({ ...changeForm(detail), amounts: { a: '0', b: '' } }, detail)?.text).toMatch(/at least one invoice/);
   });
 });
 

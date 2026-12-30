@@ -9,13 +9,15 @@ import { accountName, postableAccounts, type Account } from '../lib/fx-revaluati
 import {
   INTERNAL_USE, ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, OTHER_MOVEMENTS, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
   type StockValuation, type StockValuationItem,
-  type IssueCustomer, type Item, type ItemAccountsInput, type Movement, type MovementForm, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
+  type IssueCustomer, type Item, type ItemAccountsInput, type Movement, type MovementForm, type MovementProblem, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
 import { movementPrintHref } from '../lib/movement-print';
 import { slowStockPrintHref } from '../lib/slow-stock-print';
 import { valuationPrintHref } from '../lib/valuation-print';
 import { today } from '../lib/reconciliation';
 import { ListLimit } from './ListLimit';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 import { CategorySelect } from './ItemCategoriesPanel';
@@ -139,6 +141,11 @@ const blankMovement = (): MovementForm => ({
   direction: 'INCREASE', quantity: '', unitCost: '', orderLineId: '', issueTo: '',
 });
 
+/** The field a movement problem is about, where its input has another name. */
+const MOVEMENT_FIELD: Partial<Record<MovementProblem, string>> = {
+  toWarehouse: 'to', unitCost: 'cost', realisableValue: 'cost', returnLine: 'return-line', issueTo: 'issue-to',
+};
+
 export function MovementsPanel({ token, entityId, items, warehouses, movements, orderLines, deliveryLines, returnLines = [], returnableReceipts = [], issueCustomers = [], baseCurrency, canRecord, onRecorded, notify }: {
   token: string | null; entityId: string; items: Item[] | null; warehouses: Warehouse[] | null; movements: Movement[] | null;
   /** Purchase order lines still to receive (empty when the user cannot read orders). */
@@ -155,7 +162,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   const [form, setForm] = useState<MovementForm>(blankMovement);
   // One key per movement being entered: a retry after a lost answer finds the first one.
   const [key, setKey] = useState(newKey);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   // The stock movement series, read again after each movement recorded so the next number shown is current.
@@ -189,7 +196,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
     event.preventDefault();
     const request = movementRequest(form, key, series !== null);
     notify('', true);
-    if ('problem' in request) { setProblem(t(`stk.mv.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setProblem(problemIn(MOVEMENT_FIELD[request.problem] ?? request.problem, t(`stk.mv.problem.${request.problem}`))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -327,7 +334,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
           {orderLine && 'currency' in orderLine && orderLine.currency !== baseCurrency && (
             <p className="muted full-line">{t('stk.mv.orderCurrency', { currency: orderLine.currency, price: formatAmount(orderLine.unit_price), base: baseCurrency })}</p>
           )}
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="mv" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('stk.mv.save')}</button>
             <button className="button secondary" type="button" onClick={() => setOpen(false)}>{t('stk.cancel')}</button>

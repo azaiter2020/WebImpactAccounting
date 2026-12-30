@@ -29,12 +29,12 @@ describe('platform currency catalogue', () => {
   it('checks a new currency as the server would', () => {
     const form = { ...newCurrencyForm(), code: 'kes', nameEn: 'Kenyan shilling' };
     expect(currencyFormProblem(form, catalogue)).toBeNull();
-    expect(currencyFormProblem({ ...form, code: 'KE' }, catalogue)).toMatch(/three letters/);
-    expect(currencyFormProblem({ ...form, code: 'eur' }, catalogue)).toBe('EUR is already in the catalogue.');
-    expect(currencyFormProblem({ ...form, nameEn: ' ' }, catalogue)).toMatch(/English name/);
-    expect(currencyFormProblem({ ...form, minorUnits: '7' }, catalogue)).toMatch(/0 to 6/);
-    expect(currencyFormProblem({ ...form, minorUnits: '1.5' }, catalogue)).toMatch(/0 to 6/);
-    expect(currencyFormProblem({ ...form, precision: '1' }, catalogue)).toMatch(/2 to 10/);
+    expect(currencyFormProblem({ ...form, code: 'KE' }, catalogue)?.text).toMatch(/three letters/);
+    expect(currencyFormProblem({ ...form, code: 'eur' }, catalogue)?.text).toBe('EUR is already in the catalogue.');
+    expect(currencyFormProblem({ ...form, nameEn: ' ' }, catalogue)?.text).toMatch(/English name/);
+    expect(currencyFormProblem({ ...form, minorUnits: '7' }, catalogue)?.text).toMatch(/0 to 6/);
+    expect(currencyFormProblem({ ...form, minorUnits: '1.5' }, catalogue)?.text).toMatch(/0 to 6/);
+    expect(currencyFormProblem({ ...form, precision: '1' }, catalogue)?.text).toMatch(/2 to 10/);
     expect(currencyInput({ ...form, nameAr: ' ', symbol: '' })).toEqual({ code: 'KES', nameEn: 'Kenyan shilling', minorUnits: 2, precision: 4, isActive: true });
   });
 
@@ -44,8 +44,8 @@ describe('platform currency catalogue', () => {
     expect(activeLocked(usd)).toBe('USD is the base currency of 2 legal entities: it stays active.');
     expect(decimalsLocked(catalogue[2]!)).toBeNull();
     expect(activeLocked(catalogue[0]!)).toBeNull();
-    expect(currencyFormProblem({ ...editForm(usd), minorUnits: '3' }, catalogue, usd)).toMatch(/decimals stay/);
-    expect(currencyFormProblem({ ...editForm(usd), isActive: false }, catalogue, usd)).toMatch(/stays active/);
+    expect(currencyFormProblem({ ...editForm(usd), minorUnits: '3' }, catalogue, usd)?.text).toMatch(/decimals stay/);
+    expect(currencyFormProblem({ ...editForm(usd), isActive: false }, catalogue, usd)?.text).toMatch(/stays active/);
     expect(currencyFormProblem({ ...editForm(usd), nameEn: 'US dollar' }, catalogue, usd)).toBeNull();
   });
 
@@ -69,6 +69,6 @@ describe('in Arabic', () => {
     const usd = catalogue[1]!;
     expect(decimalsLocked(usd, 'ar')).toBe('تستخدم USD شركاتٌ عددها 5: تبقى خاناتها العشرية كما هي.');
     expect(activeLocked(usd, 'ar')).toBe('USD العملة الأساسية لكيانات قانونية عددها 2: تبقى نشطة.');
-    expect(currencyFormProblem({ ...newCurrencyForm(), code: 'KE' }, catalogue, null, 'ar')).toBe('الرمز ثلاثة أحرف، مثل EUR.');
+    expect(currencyFormProblem({ ...newCurrencyForm(), code: 'KE' }, catalogue, null, 'ar')?.text).toBe('الرمز ثلاثة أحرف، مثل EUR.');
   });
 });

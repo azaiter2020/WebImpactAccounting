@@ -3,6 +3,8 @@
 import { Copy, KeyRound, ListChecks, Plus, Power, RotateCcw, Send, Trash2, Webhook as WebhookIcon, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
+import { FormProblem } from '../../../components/FormProblem';
+import { problemIn, type Problem } from '../../../lib/form-problem';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -52,7 +54,7 @@ export default function WebhooksPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
@@ -97,7 +99,7 @@ export default function WebhooksPage() {
     event.preventDefault();
     const problem = webhookFormProblem(form.endpointUrl, form.eventTypes);
     if (problem) {
-      setError(t(problem));
+      setError(problemIn(problem === 'hook.err.events' ? undefined : 'url', t(problem)));
       return;
     }
     void run(async () => {
@@ -149,7 +151,7 @@ export default function WebhooksPage() {
         ) : undefined} />
 
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="hook" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
 
         {secret && (

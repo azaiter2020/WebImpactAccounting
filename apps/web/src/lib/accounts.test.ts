@@ -69,11 +69,11 @@ describe('chart of accounts', () => {
   it('says what stops a new account before sending it', () => {
     const form = { ...newAccountForm('2026-12-09'), code: '1300', name: 'Prepayments' };
     expect(newAccountProblem(form, chart)).toBeNull();
-    expect(newAccountProblem({ ...form, code: ' ' }, chart)).toMatch(/code/);
-    expect(newAccountProblem({ ...form, code: '1100' }, chart)).toBe('Account 1100 already exists.');
-    expect(newAccountProblem({ ...form, name: '' }, chart)).toMatch(/name/);
-    expect(newAccountProblem({ ...form, activeFrom: '' }, chart)).toMatch(/first day/);
-    expect(newAccountProblem({ ...form, parentId: 'e' }, chart)).toBe('The parent must be another asset account.');
+    expect(newAccountProblem({ ...form, code: ' ' }, chart)?.text).toMatch(/code/);
+    expect(newAccountProblem({ ...form, code: '1100' }, chart)?.text).toBe('Account 1100 already exists.');
+    expect(newAccountProblem({ ...form, name: '' }, chart)?.text).toMatch(/name/);
+    expect(newAccountProblem({ ...form, activeFrom: '' }, chart)?.text).toMatch(/first day/);
+    expect(newAccountProblem({ ...form, parentId: 'e' }, chart)?.text).toBe('The parent must be another asset account.');
     expect(newAccountProblem({ ...form, parentId: 'a' }, chart)).toBeNull();
   });
 
@@ -141,7 +141,7 @@ describe('in Arabic', () => {
     expect(lib.classificationOptions('ASSET', 'ar').cashFlowClassification?.[0]).toEqual({ value: 'CASH', label: 'النقد وما يعادله' });
     expect(lib.classificationLabel('ADMINISTRATIVE', 'ar')).toBe('المصاريف الإدارية');
     expect(lib.classificationLabel('SOMETHING_NEW', 'ar')).toBe('SOMETHING_NEW');
-    expect(lib.newAccountProblem(lib.newAccountForm('2026-12-10', 'ASSET'), [], 'ar')).toBe('أدخل رمز الحساب.');
+    expect(lib.newAccountProblem(lib.newAccountForm('2026-12-10', 'ASSET'), [], 'ar')?.text).toBe('أدخل رمز الحساب.');
     // English stays as it was.
     expect(lib.classificationOptions('ASSET').cashFlowClassification?.[0]).toEqual({ value: 'CASH', label: 'Cash and cash equivalents' });
   });

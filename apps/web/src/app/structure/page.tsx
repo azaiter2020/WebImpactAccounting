@@ -16,6 +16,8 @@ import {
   type StructureForm, type StructureItem, type StructureKind,
 } from '../../lib/structure';
 import { TabList } from '../../components/TabList';
+import { FormProblem } from '../../components/FormProblem';
+import type { Problem } from '../../lib/form-problem';
 
 
 /** The add/edit form: `editing` is the item changed, null when adding one. */
@@ -30,7 +32,7 @@ export default function StructurePage() {
   const [lists, setLists] = useState<Lists>({ branches: null, departments: null, cost_centers: null, profit_centers: null });
   const [editor, setEditor] = useState<Editor | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   const branch = kind === 'branches';
   const canAdd = can(access, branch ? 'addBranch' : 'addDimension');
@@ -131,7 +133,7 @@ export default function StructurePage() {
         </>} />
 
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="str" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && (

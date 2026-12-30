@@ -29,6 +29,7 @@ import {
 } from '../lib/price-lists';
 import { listEntities } from '../lib/session';
 import { useLoads } from '../lib/use-loads';
+import { FormProblem } from './FormProblem';
 
 const emptyRow = (date: string): PriceRow => ({ itemId: '', validFrom: date, unitPrice: '' });
 
@@ -301,13 +302,13 @@ export function PriceListsScreen() {
                         return (
                           <tr key={index}>
                             <td>
-                              <select aria-label={label(tr('ord.item'))} value={row.itemId} onChange={(e) => editRow(index, { itemId: e.target.value })}>
+                              <select id={`plist-line-${index + 1}-item`} aria-label={label(tr('ord.item'))} value={row.itemId} onChange={(e) => editRow(index, { itemId: e.target.value })}>
                                 <option value="">{tr('inv.choose')}</option>
                                 {items.filter((i) => i.is_active).map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
                               </select>
                             </td>
-                            <td><input aria-label={label(tr('plist.from'))} type="date" value={row.validFrom} onChange={(e) => editRow(index, { validFrom: e.target.value })} /></td>
-                            <td><input aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={row.unitPrice} onChange={(e) => editRow(index, { unitPrice: e.target.value })} /></td>
+                            <td><input id={`plist-line-${index + 1}-from`} aria-label={label(tr('plist.from'))} type="date" value={row.validFrom} onChange={(e) => editRow(index, { validFrom: e.target.value })} /></td>
+                            <td><input id={`plist-line-${index + 1}-price`} aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={row.unitPrice} onChange={(e) => editRow(index, { unitPrice: e.target.value })} /></td>
                             <td className="row-actions">
                               {rows.length > 1 && <button className="button secondary" type="button" onClick={() => setRows(rows.filter((_, i) => i !== index))}>{tr('inv.remove')}</button>}
                             </td>
@@ -320,7 +321,7 @@ export function PriceListsScreen() {
                 <div className="actions full-line">
                   <button className="button secondary" type="button" onClick={() => setRows([...rows, emptyRow(rows[rows.length - 1]?.validFrom ?? today)])}>{tr('inv.addLine')}</button>
                 </div>
-                {tried && rowsProblem && <p className="error full-line" role="alert">{rowsProblem}</p>}
+                <FormProblem problem={tried && rowsProblem} form="plist" />
                 <div className="actions full-line">
                   <button className="button" type="submit" disabled={busy}>{tr('plist.savePrices')}</button>
                   <button className="button secondary" type="button" onClick={() => setRows(null)}>{tr('inv.cancel')}</button>

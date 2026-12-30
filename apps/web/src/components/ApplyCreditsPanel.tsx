@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { FormProblem } from './FormProblem';
+import { problemIn } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
@@ -116,7 +118,7 @@ export function ApplyCreditsPanel({ kind, token, entityId, invoice, onApplied }:
             <label htmlFor="apl-date">{t('apl.date')}</label>
             <input id="apl-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
           </div>
-          {submitted && problem && <p className="error full-line" role="alert">{t(problem.key, problem.params)}</p>}
+          {submitted && problem && <FormProblem form="apl" problem={problemIn(problem.key === 'apl.needCredit' ? undefined : ['apl.needDate', 'err.application_too_early'].includes(problem.key) ? 'date' : 'amount', t(problem.key, problem.params))} />}
           <div className="actions full-line">
             <button className="button" type="submit" disabled={busy}>{t('apl.apply')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>

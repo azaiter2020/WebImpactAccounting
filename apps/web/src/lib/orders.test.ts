@@ -32,22 +32,22 @@ describe('order form problems', () => {
   });
 
   it('asks for the party, number, item and a positive quantity', () => {
-    expect(orderFormProblem(filled({ partyId: '' }), 'ar')).toBe('Choose the customer.');
-    expect(orderFormProblem(filled({ orderNumber: '  ' }), 'ap')).toBe('Give the order number.');
+    expect(orderFormProblem(filled({ partyId: '' }), 'ar')?.text).toBe('Choose the customer.');
+    expect(orderFormProblem(filled({ orderNumber: '  ' }), 'ap')?.text).toBe('Give the order number.');
     // A new order a series numbers may leave it empty.
     expect(orderFormProblem(filled({ orderNumber: '' }), 'ar', 'en', true)).toBeNull();
-    expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, itemId: '' }] }), 'ar')).toBe('Line 1: choose the item.');
-    expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, quantity: '0' }] }), 'ar')).toMatch(/^Line 1: the quantity/);
+    expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, itemId: '' }] }), 'ar')?.text).toBe('Line 1: choose the item.');
+    expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, quantity: '0' }] }), 'ar')?.text).toMatch(/^Line 1: the quantity/);
   });
 
   it('refuses a discount above the line, and any discount on a purchase order', () => {
-    expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, discountAmount: '31' }] }), 'ar')).toBe('Line 1: the discount is more than the line amount.');
-    expect(orderFormProblem(filled(), 'ap')).toBe('Line 1: a purchase order takes the net price, not a discount.');
+    expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, discountAmount: '31' }] }), 'ar')?.text).toBe('Line 1: the discount is more than the line amount.');
+    expect(orderFormProblem(filled(), 'ap')?.text).toBe('Line 1: a purchase order takes the net price, not a discount.');
     expect(orderFormProblem(filled({ lines: [{ ...filled().lines[0]!, discountAmount: '' }] }), 'ap')).toBeNull();
   });
 
   it('speaks Arabic', () => {
-    expect(orderFormProblem(filled({ orderNumber: '' }), 'ar', 'ar')).toBe('أدخل رقم الأمر.');
+    expect(orderFormProblem(filled({ orderNumber: '' }), 'ar', 'ar')?.text).toBe('أدخل رقم الأمر.');
   });
 });
 
@@ -181,7 +181,7 @@ describe('delivery dates and the order book', () => {
   });
 
   it('refuses a delivery date before the order date', () => {
-    expect(orderFormProblem({ ...form, deliveryDate: '2026-12-09' }, 'ar')).toBe('The delivery date 2026-12-09 is before the order date 2026-12-10.');
+    expect(orderFormProblem({ ...form, deliveryDate: '2026-12-09' }, 'ar')?.text).toBe('The delivery date 2026-12-09 is before the order date 2026-12-10.');
     expect(orderFormProblem({ ...form, deliveryDate: '2026-12-10' }, 'ar')).toBeNull();
   });
 

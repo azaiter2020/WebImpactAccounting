@@ -35,6 +35,7 @@ import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { useSeries } from './useSeries';
 import { useLoads } from '../lib/use-loads';
+import { FormProblem } from './FormProblem';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `set-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -338,7 +339,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                                   <td className="number">{formatAmount(invoice.open)}</td>
                                   <td>{invoice.currency === baseCurrency ? '' : invoice.exchangeRate}</td>
                                   <td>
-                                    <input aria-label={tr('set.settleLabel', { number: invoice.invoiceNumber })} className="number" inputMode="decimal"
+                                    <input id={`set-allocate-${invoice.id}`} aria-label={tr('set.settleLabel', { number: invoice.invoiceNumber })} className="number" inputMode="decimal"
                                       value={form.allocations[invoice.id] ?? ''}
                                       onChange={(e) => edit({ allocations: { ...form.allocations, [invoice.id]: e.target.value } })} />
                                   </td>
@@ -364,7 +365,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                   )}
                 </dl>
               )}
-              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              <FormProblem problem={submitted && problem} form="set" />
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('set.recordAndPost')}</button>
                 <button className="button secondary" type="button" onClick={() => setForm(null)}>{tr('set.cancel')}</button>

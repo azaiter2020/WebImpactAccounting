@@ -7,6 +7,7 @@
  */
 import { readApiError } from './api-error';
 import { translate, type Locale } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export type CatalogueCurrency = {
   code: string;
@@ -87,21 +88,23 @@ const wholeIn = (text: string, min: number, max: number) => /^\d+$/.test(text.tr
 /** What is wrong with the form, as the server would say it, or null. `existing` is the currency being edited. */
 export function currencyFormProblem(
   form: CurrencyForm, catalogue: CatalogueCurrency[], existing: CatalogueCurrency | null = null, locale: Locale = 'en',
-): string | null {
+): Problem | null {
   const code = form.code.trim().toUpperCase();
   if (!existing) {
-    if (!/^[A-Z]{3}$/.test(code)) return translate(locale, 'pcur.pv.code');
-    if (catalogue.some((c) => c.code === code)) return translate(locale, 'pcur.pv.exists', { code });
+    if (!/^[A-Z]{3}$/.test(code)) return problemIn('code', translate(locale, 'pcur.pv.code'));
+    if (catalogue.some((c) => c.code === code)) return problemIn('code', translate(locale, 'pcur.pv.exists', { code }));
   }
-  if (!form.nameEn.trim()) return translate(locale, 'pcur.pv.name');
-  if (form.nameEn.trim().length > 100 || form.nameAr.trim().length > 100) return translate(locale, 'pcur.pv.nameLong');
-  if (form.symbol.trim().length > 10) return translate(locale, 'pcur.pv.symbol');
-  if (!wholeIn(form.minorUnits, 0, 6)) return translate(locale, 'pcur.pv.decimals');
-  if (!wholeIn(form.precision, 2, 10)) return translate(locale, 'pcur.pv.precision');
+  if (!form.nameEn.trim()) return problemIn('name', translate(locale, 'pcur.pv.name'));
+  if (form.nameEn.trim().length > 100 || form.nameAr.trim().length > 100) return problemIn(form.nameEn.trim().length > 100 ? 'name' : 'name-ar', translate(locale, 'pcur.pv.nameLong'));
+  if (form.symbol.trim().length > 10) return problemIn('symbol', translate(locale, 'pcur.pv.symbol'));
+  if (!wholeIn(form.minorUnits, 0, 6)) return problemIn('minor', translate(locale, 'pcur.pv.decimals'));
+  if (!wholeIn(form.precision, 2, 10)) return problemIn('precision', translate(locale, 'pcur.pv.precision'));
   if (existing) {
     const decimalsChanged = Number(form.minorUnits) !== existing.minorUnits || Number(form.precision) !== existing.precision;
-    if (decimalsChanged && decimalsLocked(existing)) return decimalsLocked(existing, locale);
-    if (!form.isActive && existing.isActive && activeLocked(existing)) return activeLocked(existing, locale);
+    const decimals = decimalsChanged && decimalsLocked(existing, locale);
+    if (decimals) return { text: decimals };
+    const active = !form.isActive && existing.isActive && activeLocked(existing, locale);
+    if (active) return { text: active };
   }
   return null;
 }

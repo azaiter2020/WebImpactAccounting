@@ -7,6 +7,8 @@ import type { InvoiceDetail } from '../lib/ar-ap';
 import { createWriteOff, listCreditLossRuns, writeOffAccounts, writeOffForm, writeOffRequest, type WriteOffForm as Form } from '../lib/credit-loss';
 import { accountName, listAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 
 const newKey = () => globalThis.crypto.randomUUID();
@@ -27,7 +29,7 @@ export function WriteOffForm({ token, entityId, invoice, onSaved, onCancel }: {
   const [form, setForm] = useState<Form>(() => writeOffForm(localToday(new Date()), invoice.open, null));
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [key] = useState(newKey);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -45,7 +47,8 @@ export function WriteOffForm({ token, entityId, invoice, onSaved, onCancel }: {
     event.preventDefault();
     const request = writeOffRequest(form, invoice, key);
     if ('problem' in request) {
-      setProblem(t(`wo.problem.${request.problem}`, { open: formatAmount(invoice.open), currency: invoice.currency, date: invoice.invoiceDate }));
+      setProblem(problemIn(request.problem === 'tooMuch' ? 'amount' : request.problem,
+        t(`wo.problem.${request.problem}`, { open: formatAmount(invoice.open), currency: invoice.currency, date: invoice.invoiceDate })));
       return;
     }
     setProblem('');
@@ -82,7 +85,7 @@ export function WriteOffForm({ token, entityId, invoice, onSaved, onCancel }: {
         <label htmlFor="wo-reason">{t('wo.reason')}</label>
         <textarea id="wo-reason" rows={2} maxLength={2000} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
       </div>
-      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="wo" />
       <div className="actions full-line">
         <button className="button" type="submit" disabled={busy}>{t('wo.save')}</button>
         <button className="button secondary" type="button" onClick={onCancel}>{t('cn.cancel')}</button>

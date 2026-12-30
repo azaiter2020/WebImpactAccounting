@@ -22,6 +22,8 @@ import { listCurrencies, type Currency } from '../../lib/currencies';
 import type { Locale, Translate } from '../../lib/i18n';
 import { localToday } from '../../lib/periods';
 import { TabList } from '../../components/TabList';
+import { FormProblem } from '../../components/FormProblem';
+import type { Problem } from '../../lib/form-problem';
 
 type Tab = 'ALL' | AccountType;
 /** The account's name in the language, and the other one to show under it (if it differs). */
@@ -82,7 +84,7 @@ export default function AccountsPage() {
   const [creating, setCreating] = useState<NewAccountForm | null>(null);
   const [editing, setEditing] = useState<{ id: string; edit: AccountEdit } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   const [importing, setImporting] = useState(false);
 
@@ -197,7 +199,7 @@ export default function AccountsPage() {
           </> : undefined} />
 
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="na" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
 
         {manage && accounts && (importing || accounts.length === 0) && !creating && (

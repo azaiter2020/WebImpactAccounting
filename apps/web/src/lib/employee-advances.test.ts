@@ -15,13 +15,13 @@ describe('the advance form', () => {
 
   it('names the first thing missing', () => {
     expect(advanceFormProblem(filled())).toBeNull();
-    expect(advanceFormProblem({ ...filled(), employeeId: '' })).toBe('Choose the employee.');
-    expect(advanceFormProblem({ ...filled(), description: ' ' })).toBe('Say what the advance is for.');
-    expect(advanceFormProblem({ ...filled(), advanceAccountId: '' })).toBe('Choose the advances account.');
-    expect(advanceFormProblem({ ...filled(), amount: '0' }, 'ar')).toBe('أدخل مبلغاً أكبر من صفر.');
+    expect(advanceFormProblem({ ...filled(), employeeId: '' })?.text).toBe('Choose the employee.');
+    expect(advanceFormProblem({ ...filled(), description: ' ' })?.text).toBe('Say what the advance is for.');
+    expect(advanceFormProblem({ ...filled(), advanceAccountId: '' })?.text).toBe('Choose the advances account.');
+    expect(advanceFormProblem({ ...filled(), amount: '0' }, 'ar')?.text).toBe('أدخل مبلغاً أكبر من صفر.');
     expect(advanceFormProblem({ ...filled(), instalment: '50' })).toBeNull();
-    expect(advanceFormProblem({ ...filled(), instalment: '200.01' })).toBe('The instalment must be above zero and not more than the advance.');
-    expect(advanceFormProblem({ ...filled(), instalment: '0' })).toBe('The instalment must be above zero and not more than the advance.');
+    expect(advanceFormProblem({ ...filled(), instalment: '200.01' })?.text).toBe('The instalment must be above zero and not more than the advance.');
+    expect(advanceFormProblem({ ...filled(), instalment: '0' })?.text).toBe('The instalment must be above zero and not more than the advance.');
   });
 
   it('trims what it sends and reads a saved advance back', () => {

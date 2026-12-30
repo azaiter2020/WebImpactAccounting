@@ -9,6 +9,7 @@ import { readApiError } from './api-error';
 import type { InvoiceEmail } from './ar-ap';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { emptyOrderLine, orderEditForm, orderFormProblem, orderRequest, type OrderDetail, type OrderForm, type OrderLine } from './orders';
+import { problemIn, type Problem } from './form-problem';
 
 type Fetch = typeof fetch;
 
@@ -94,12 +95,12 @@ export function quotationEditForm(q: QuotationDetail): QuotationForm {
 }
 
 /** What stops the quotation being saved, in the locale, or null. */
-export function quotationFormProblem(form: QuotationForm, locale: Locale = 'en', /** A new quotation the series numbers when left empty. */ numbered = false): string | null {
+export function quotationFormProblem(form: QuotationForm, locale: Locale = 'en', /** A new quotation the series numbers when left empty. */ numbered = false): Problem | null {
   const T = (key: MessageKey) => translate(locale, key);
-  if (!form.orderNumber.trim() && !numbered) return T('quo.problem.number');
-  if (!form.orderDate) return T('quo.problem.date');
-  if (!form.validUntil) return T('quo.problem.validUntil');
-  if (form.validUntil < form.orderDate) return T('err.quotation_valid_before_date');
+  if (!form.orderNumber.trim() && !numbered) return problemIn('number', T('quo.problem.number'));
+  if (!form.orderDate) return problemIn('date', T('quo.problem.date'));
+  if (!form.validUntil) return problemIn('valid', T('quo.problem.validUntil'));
+  if (form.validUntil < form.orderDate) return problemIn('valid', T('err.quotation_valid_before_date'));
   return orderFormProblem(form, 'ar', locale, numbered);
 }
 

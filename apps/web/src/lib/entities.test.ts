@@ -15,11 +15,11 @@ describe('legal entities', () => {
   it('checks the form before sending it', () => {
     const form = { ...emptyEntityForm('USD'), name: 'Acme', legalName: 'Acme SAL' };
     expect(entityFormProblem(form)).toBeNull();
-    expect(entityFormProblem({ ...form, name: ' ' })).toBe('Give the company a name.');
-    expect(entityFormProblem({ ...form, legalName: '' })).toBe('Give its legal name.');
-    expect(entityFormProblem({ ...form, baseCurrency: '' })).toBe('Choose the base currency.');
-    expect(entityFormProblem({ ...form, fiscalYearStart: '13' })).toMatch(/month/);
-    expect(entityFormProblem({ ...form, name: ' ' }, 'ar')).toBe('أدخل اسم الشركة.');
+    expect(entityFormProblem({ ...form, name: ' ' })?.text).toBe('Give the company a name.');
+    expect(entityFormProblem({ ...form, legalName: '' })?.text).toBe('Give its legal name.');
+    expect(entityFormProblem({ ...form, baseCurrency: '' })?.text).toBe('Choose the base currency.');
+    expect(entityFormProblem({ ...form, fiscalYearStart: '13' })?.text).toMatch(/month/);
+    expect(entityFormProblem({ ...form, name: ' ' }, 'ar')?.text).toBe('أدخل اسم الشركة.');
   });
 
   it('adds a company with only the identifiers given', () => {

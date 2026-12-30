@@ -45,7 +45,8 @@ function trimmed(value: string): string {
   return value.includes('.') ? value.replace(/\.?0+$/, '') : value;
 }
 
-const percentage = (value: string) => /^\d{1,3}(\.\d{1,4})?$/.test(value.trim()) && Number(value) <= 100;
+/** A loss rate as typed: 0 to 100, up to 4 decimals. */
+export const percentage = (value: string) => /^\d{1,3}(\.\d{1,4})?$/.test(value.trim()) && Number(value) <= 100;
 
 /** The request to send, or the first thing missing or wrong. */
 export function creditLossRequest(form: CreditLossForm, idempotencyKey: string, dryRun: boolean):

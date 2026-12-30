@@ -9,6 +9,7 @@ import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale } from './i18n';
 
 import { RATE_SCALE, parseRate, rateString } from './amounts';
+import { problemIn, type Problem } from './form-problem';
 
 export const RATE_TYPES = ['SPOT', 'CLOSING', 'AVERAGE', 'AGREED', 'HISTORICAL'] as const;
 export type RateType = (typeof RATE_TYPES)[number];
@@ -107,13 +108,13 @@ export function newRateForm(today: string, toCurrency: string): RateForm {
 }
 
 /** What stops the form being saved, or null. */
-export function rateFormProblem(form: RateForm, locale: Locale = 'en'): string | null {
-  if (!form.fromCurrency) return translate(locale, 'xr.pv.from');
-  if (!form.toCurrency) return translate(locale, 'xr.pv.to');
-  if (form.fromCurrency === form.toCurrency) return translate(locale, 'xr.pv.same');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return translate(locale, 'xr.pv.date');
-  if (parseRate(form.rate) === null) return translate(locale, 'xr.pv.rate');
-  if (form.sourceReference.trim().length > 500) return translate(locale, 'xr.pv.reference');
+export function rateFormProblem(form: RateForm, locale: Locale = 'en'): Problem | null {
+  if (!form.fromCurrency) return problemIn('from', translate(locale, 'xr.pv.from'));
+  if (!form.toCurrency) return problemIn('to', translate(locale, 'xr.pv.to'));
+  if (form.fromCurrency === form.toCurrency) return problemIn('to', translate(locale, 'xr.pv.same'));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return problemIn('date', translate(locale, 'xr.pv.date'));
+  if (parseRate(form.rate) === null) return problemIn('rate', translate(locale, 'xr.pv.rate'));
+  if (form.sourceReference.trim().length > 500) return problemIn('ref', translate(locale, 'xr.pv.reference'));
   return null;
 }
 

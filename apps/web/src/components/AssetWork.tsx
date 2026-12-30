@@ -16,6 +16,8 @@ import { today } from '../lib/reconciliation';
 import { assetRegisterHref } from '../lib/asset-register-print';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { describeSource } from '../lib/journals';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
@@ -33,7 +35,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
   canManage: boolean; onChanged: () => Promise<void>; notify: Notify;
 }) {
   const [form, setForm] = useState<CategoryForm | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const set = (change: Partial<CategoryForm>) => setForm((f) => (f ? { ...f, ...change } : f));
@@ -61,7 +63,12 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
     event.preventDefault();
     if (!form) return;
     const request = categoryRequest(form);
-    if ('problem' in request) { setProblem(t(`p4.cat.problem.${request.problem}`)); return; }
+    if ('problem' in request) {
+      const wrong = request.problem === 'accounts' ? ACCOUNT_FIELDS.find(({ field }) => !form[field])?.field
+        : request.problem === 'sameAccount' ? 'accumulatedDepreciationAccountId' : request.problem;
+      setProblem(problemIn(wrong, t(`p4.cat.problem.${request.problem}`)));
+      return;
+    }
     setProblem('');
     setBusy(true);
     try {
@@ -124,7 +131,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
               {postableAccounts(impairmentAccounts, undefined, form.impairmentAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
             </select>
           </div>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="cat" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('p4.cat.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
@@ -284,7 +291,7 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
   initialDate?: string | undefined;
 }) {
   const [form, setForm] = useState<DisposalForm>({ disposalDate: initialDate ?? today(), proceeds: '', proceedsAccountId: '' });
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const set = (change: Partial<DisposalForm>) => setForm((f) => ({ ...f, ...change }));
@@ -294,7 +301,7 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const request = disposalRequest(form);
-    if ('problem' in request) { setProblem(t(`p4.disp.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setProblem(problemIn(request.problem, t(`p4.disp.problem.${request.problem}`))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -331,7 +338,7 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
             </span>
           </p>
         )}
-        {problem && <p className="error full-line" role="alert">{problem}</p>}
+        <FormProblem problem={problem} form="disp" />
         <div className="actions">
           <button className="button" type="submit" disabled={busy}>{selling ? t('p4.disp.sell') : t('p4.disp.writeOffButton')}</button>
           <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
@@ -353,7 +360,7 @@ export function ImpairForm({ token, entityId, asset, notify, onDone, onClose, re
   reversing?: boolean;
 }) {
   const [form, setForm] = useState<ImpairmentForm>({ impairmentDate: today(), by: 'recoverable', value: '', reason: '' });
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   // One key per form: a second press while the first is on its way is the same impairment.
   const [key] = useState(newKey);
@@ -364,7 +371,7 @@ export function ImpairForm({ token, entityId, asset, notify, onDone, onClose, re
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const request = impairmentRequest(form, asset.bookValue, key, reversing);
-    if ('problem' in request) { setProblem(t(`p4.imp.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setProblem(problemIn(request.problem === 'date' || request.problem === 'reason' ? request.problem : 'value', t(`p4.imp.problem.${request.problem}`))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -401,7 +408,7 @@ export function ImpairForm({ token, entityId, asset, notify, onDone, onClose, re
             </span>
           </p>
         )}
-        {problem && <p className="error full-line" role="alert">{problem}</p>}
+        <FormProblem problem={problem} form="imp" />
         <div className="actions">
           <button className="button" type="submit" disabled={busy}>{t(reversing ? 'p4.rev.save' : 'p4.imp.save')}</button>
           <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>

@@ -9,6 +9,7 @@
 import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 type Fetch = typeof fetch;
 
@@ -115,19 +116,19 @@ export function requisitionEstimate(lines: RequisitionLineForm[]): bigint {
 }
 
 /** What stops the requisition being saved, in the locale, or null. */
-export function requisitionFormProblem(form: RequisitionForm, locale: Locale = 'en', /** A new requisition the series numbers when left empty. */ numbered = false): string | null {
+export function requisitionFormProblem(form: RequisitionForm, locale: Locale = 'en', /** A new requisition the series numbers when left empty. */ numbered = false): Problem | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
-  if (!form.requisitionNumber.trim() && !numbered) return T('preq.problem.number');
-  if (!form.requestDate) return T('preq.problem.date');
-  if (form.neededBy && form.neededBy < form.requestDate) return T('err.requisition_needed_before_date');
-  if (!form.currency) return T('arap.currency');
-  if (form.lines.length === 0) return T('arap.addLine');
+  if (!form.requisitionNumber.trim() && !numbered) return problemIn('number', T('preq.problem.number'));
+  if (!form.requestDate) return problemIn('date', T('preq.problem.date'));
+  if (form.neededBy && form.neededBy < form.requestDate) return problemIn('needed', T('err.requisition_needed_before_date'));
+  if (!form.currency) return problemIn('currency', T('arap.currency'));
+  if (form.lines.length === 0) return { text: T('arap.addLine') };
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
-    if (!line.itemId) return T('ord.problem.item', { n });
+    if (!line.itemId) return problemIn(`line-${n}-item`, T('ord.problem.item', { n }));
     const quantity = parseAmount(line.quantity);
-    if (quantity === null || quantity <= BigInt(0)) return T('arap.lineQuantity', { n });
-    if (line.estimatedPrice.trim() && parseAmount(line.estimatedPrice) === null) return T('arap.linePrice', { n });
+    if (quantity === null || quantity <= BigInt(0)) return problemIn(`line-${n}-quantity`, T('arap.lineQuantity', { n }));
+    if (line.estimatedPrice.trim() && parseAmount(line.estimatedPrice) === null) return problemIn(`line-${n}-price`, T('arap.linePrice', { n }));
   }
   return null;
 }
@@ -196,15 +197,15 @@ export function orderPlan(r: RequisitionDetail, today: string, numbered = false)
 }
 
 /** What stops the order being made, in the locale, or null. */
-export function orderPlanProblem(plan: OrderPlan, locale: Locale = 'en', numbered = false): string | null {
+export function orderPlanProblem(plan: OrderPlan, locale: Locale = 'en', numbered = false): Problem | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
-  if (!plan.supplierId) return T('arap.ap.chooseParty');
-  if (!plan.orderNumber.trim() && !numbered) return T('ord.problem.number');
-  if (!plan.orderDate) return T('ord.problem.date');
+  if (!plan.supplierId) return problemIn('supplier', T('arap.ap.chooseParty'));
+  if (!plan.orderNumber.trim() && !numbered) return problemIn('number', T('ord.problem.number'));
+  if (!plan.orderDate) return problemIn('date', T('ord.problem.date'));
   for (const l of plan.lines) {
-    if (!l.unitPrice.trim()) return T('err.requisition_price_missing', { line: l.line });
-    if (parseAmount(l.unitPrice) === null) return T('arap.linePrice', { n: l.line });
-    if (l.taxAmount.trim() && parseAmount(l.taxAmount) === null) return T('arap.lineTax', { n: l.line });
+    if (!l.unitPrice.trim()) return problemIn(`line-${l.line}-price`, T('err.requisition_price_missing', { line: l.line }));
+    if (parseAmount(l.unitPrice) === null) return problemIn(`line-${l.line}-price`, T('arap.linePrice', { n: l.line }));
+    if (l.taxAmount.trim() && parseAmount(l.taxAmount) === null) return problemIn(`line-${l.line}-tax`, T('arap.lineTax', { n: l.line }));
   }
   return null;
 }

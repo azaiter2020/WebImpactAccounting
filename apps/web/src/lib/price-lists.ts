@@ -9,6 +9,7 @@ import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { csvExport, csvSample, runCsvImport, type CsvImportFile, type CsvImportOutcome } from './csv-import';
+import { problemIn, type Problem } from './form-problem';
 
 type Fetch = typeof fetch;
 
@@ -116,15 +117,15 @@ export function priceNote(lookup: PriceLookup | null, locale: Locale = 'en'): st
 export type PriceRow = { itemId: string; validFrom: string; unitPrice: string };
 
 /** What stops the prices being saved, in the locale, or null. */
-export function priceRowsProblem(rows: PriceRow[], locale: Locale = 'en'): string | null {
+export function priceRowsProblem(rows: PriceRow[], locale: Locale = 'en'): Problem | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
-  if (rows.length === 0) return T('arap.addLine');
+  if (rows.length === 0) return { text: T('arap.addLine') };
   for (const [index, row] of rows.entries()) {
     const n = index + 1;
-    if (!row.itemId) return T('ord.problem.item', { n });
-    if (!row.validFrom) return T('plist.problem.from', { n });
-    if (!row.unitPrice.trim() || parseAmount(row.unitPrice) === null) return T('arap.linePrice', { n });
-    if (rows.findIndex((r) => r.itemId === row.itemId && r.validFrom === row.validFrom) !== index) return T('err.price_given_twice', { row: n });
+    if (!row.itemId) return problemIn(`line-${n}-item`, T('ord.problem.item', { n }));
+    if (!row.validFrom) return problemIn(`line-${n}-from`, T('plist.problem.from', { n }));
+    if (!row.unitPrice.trim() || parseAmount(row.unitPrice) === null) return problemIn(`line-${n}-price`, T('arap.linePrice', { n }));
+    if (rows.findIndex((r) => r.itemId === row.itemId && r.validFrom === row.validFrom) !== index) return problemIn(`line-${n}-from`, T('err.price_given_twice', { row: n }));
   }
   return null;
 }

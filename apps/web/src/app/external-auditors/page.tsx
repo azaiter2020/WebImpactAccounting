@@ -16,6 +16,8 @@ import {
 } from '../../lib/external-auditors';
 import { localToday } from '../../lib/periods';
 import { statusLabel } from '../../lib/users';
+import { FormProblem } from '../../components/FormProblem';
+import { problemIn, type Problem } from '../../lib/form-problem';
 
 type Row = { userId: string; kind: 'renew' | 'confirm-end' };
 
@@ -28,7 +30,7 @@ export default function ExternalAuditorsPage() {
   const today = localToday(new Date());
   const [engagements, setEngagements] = useState<Engagement[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [row, setRow] = useState<Row | null>(null);
@@ -83,7 +85,7 @@ export default function ExternalAuditorsPage() {
     event.preventDefault();
     const endDate = String(new FormData(event.currentTarget).get('endDate') ?? '');
     const problem = endDateProblem(endDate, today, locale);
-    if (problem) { setError(problem); return; }
+    if (problem) { setError(problemIn(engagement.user.id, problem)); return; }
     void run(async () => {
       const renewed = await engage(token, engagement.user.id, endDate);
       return t('ea.engagedThrough', { name: displayName(renewed.user), date: renewed.endDate });
@@ -112,7 +114,7 @@ export default function ExternalAuditorsPage() {
           </>} />
 
         <SessionNotice needsEntity={false} />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="renew" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
 
         {mayEngage && <section className="panel no-print">
@@ -133,7 +135,7 @@ export default function ExternalAuditorsPage() {
                 onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
             </div>
             <div className="field full" aria-live="polite">
-              {formProblem && <p className="error" role="alert">{formProblem}</p>}
+              <FormProblem problem={formProblem && problemIn('end', formProblem)} form="ea" className="error" />
               {members && (
                 <p className="muted">
                   {t('ea.onlyNoRole')}

@@ -15,6 +15,8 @@ import { listCashAccounts, type CashAccount } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
 import { transferPrintHref } from '../lib/transfer-print';
 import { chequeRegisterHref } from '../lib/cheque-register-print';
+import { FormProblem } from './FormProblem';
+import { problemIn } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { useSeries } from './useSeries';
@@ -235,7 +237,7 @@ export function ChequesPanel() {
             <input id="chq-dep-reference" maxLength={255} value={deposit.reference} onChange={(e) => setDeposit({ ...deposit, reference: e.target.value })} />
           </div>
           {banks.length === 0 && <p className="muted full-line">{t('chq.depositNoBank', { currency: holding.currency })}</p>}
-          {depositTried && depositIssue && <p className="error full-line" role="alert">{t(depositIssue)}</p>}
+          {depositTried && depositIssue && <FormProblem form="chq-dep" problem={problemIn(depositIssue === 'chq.depositNeedsAccount' ? 'account' : depositIssue === 'chq.depositNeedsNumber' ? 'number' : 'date', t(depositIssue))} />}
           <div className="actions full-line">
             <button className="button" type="submit" disabled={busy}>{t('chq.depositSave')}</button>
             <button className="button secondary" type="button" disabled={busy} onClick={() => setDeposit(null)}>{t('inv.cancel')}</button>

@@ -192,8 +192,8 @@ describe('the journal form', () => {
     expect(firstOfNextMonth('2026-11-30')).toBe('2026-12-01');
     expect(firstOfNextMonth('2026-12-08')).toBe('2027-01-01');
     const rows: Row[] = [['a', '10', ''], ['b', '', '10']];
-    expect(journalFormProblem(form(rows, { reverseOn: '2026-12-08' }), 'USD')).toBe('The reversal day must come after the accounting date.');
-    expect(journalFormProblem(form(rows, { reverseOn: '2026-12' }), 'USD')).toBe('Give the day the journal reverses itself.');
+    expect(journalFormProblem(form(rows, { reverseOn: '2026-12-08' }), 'USD')?.text).toBe('The reversal day must come after the accounting date.');
+    expect(journalFormProblem(form(rows, { reverseOn: '2026-12' }), 'USD')?.text).toBe('Give the day the journal reverses itself.');
     expect(journalFormProblem(form(rows, { reverseOn: '2027-01-01' }), 'USD')).toBeNull();
     expect(journalRequest(form(rows, { reverseOn: '2027-01-01' }), 'USD').reverseOn).toBe('2027-01-01');
     expect(journalRequest(form(rows, { reverseOn: '' }), 'USD')).not.toHaveProperty('reverseOn');
@@ -208,19 +208,19 @@ describe('the journal form', () => {
     expect(controlKind('ar', null)).toBeNull();
 
     const f = form([['cash', '10', ''], ['ar', '', '10']]);
-    expect(journalFormProblem(f, 'USD', 'en', parties)).toBe('Line 2: customers post to this account. Choose the customer.');
+    expect(journalFormProblem(f, 'USD', 'en', parties)?.text).toBe('Line 2: customers post to this account. Choose the customer.');
     // Without the lists (not readable), the API is left to say so.
     expect(journalFormProblem(f, 'USD')).toBeNull();
     const withSupplier = { ...f, lines: [f.lines[0]!, { ...f.lines[1]!, supplierId: 's1' }] };
-    expect(journalFormProblem(withSupplier, 'USD', 'en', parties)).toMatch(/Choose the customer/);
+    expect(journalFormProblem(withSupplier, 'USD', 'en', parties)?.text).toMatch(/Choose the customer/);
     const named = { ...f, lines: [f.lines[0]!, { ...f.lines[1]!, customerId: 'c1' }] };
     expect(journalFormProblem(named, 'USD', 'en', parties)).toBeNull();
     expect(journalRequest(named, 'USD').lines[1]).toMatchObject({ accountId: 'ar', customerId: 'c1' });
     expect(journalRequest(named, 'USD').lines[0]).not.toHaveProperty('customerId');
 
-    expect(journalFormProblem(form([['cash', '10', ''], ['ap', '', '10']]), 'USD', 'ar', parties)).toBe('السطر 2: يُرحَّل الموردون إلى هذا الحساب. اختر المورد.');
+    expect(journalFormProblem(form([['cash', '10', ''], ['ap', '', '10']]), 'USD', 'ar', parties)?.text).toBe('السطر 2: يُرحَّل الموردون إلى هذا الحساب. اختر المورد.');
     const both = form([['cash', '10', ''], ['both', '', '10']]);
-    expect(journalFormProblem(both, 'USD', 'en', parties)).toMatch(/Choose the customer or supplier/);
+    expect(journalFormProblem(both, 'USD', 'en', parties)?.text).toMatch(/Choose the customer or supplier/);
     expect(journalFormProblem({ ...both, lines: [both.lines[0]!, { ...both.lines[1]!, supplierId: 's2' }] }, 'USD', 'en', parties)).toBeNull();
 
     const line = journal().lines[0]!;
@@ -234,7 +234,7 @@ describe('the journal form', () => {
   });
 
   it('names what is wrong', () => {
-    const problem = (f: JournalForm) => journalFormProblem(f, 'USD');
+    const problem = (f: JournalForm) => journalFormProblem(f, 'USD')?.text;
     expect(problem(form([['a', '10', ''], ['b', '', '9.99']]))).toBe('Debits and credits differ by 0.01 USD.');
     expect(problem(form([['a', '10', '10'], ['b', '', '0']]))).toMatch(/Line 1: give a debit or a credit, not both/);
     expect(problem(form([['a', '10', ''], ['b', '', '']]))).toMatch(/Line 2: give a debit or a credit amount/);
@@ -242,6 +242,11 @@ describe('the journal form', () => {
     expect(problem(form([['a', '-10', ''], ['b', '', '10']]))).toMatch(/Line 1: amounts are positive/);
     expect(problem(form([['a', '10', '']]))).toMatch(/at least two lines/);
     expect(problem(form([['a', '1', ''], ['b', '', '1']], { description: ' ' }))).toMatch(/description/);
+    // And which field it is in, so the message can point to it; none when the whole entry is off.
+    const field = (f: JournalForm) => journalFormProblem(f, 'USD')?.field;
+    expect(field(form([['a', '10', ''], ['', '', '10']]))).toBe('line-2-account');
+    expect(field(form([['a', '1', ''], ['b', '', '1']], { description: ' ' }))).toBe('description');
+    expect(field(form([['a', '10', ''], ['b', '', '9.99']]))).toBeUndefined();
   });
 
   it('converts foreign lines at the rate, rounding half-up to 0.0001', () => {
@@ -255,21 +260,21 @@ describe('the journal form', () => {
   });
 
   it('asks for a rate for a foreign journal', () => {
-    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], ''), 'USD')).toMatch(/Give the rate: how many USD one EUR is worth/);
-    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '0'), 'USD')).toMatch(/Give the rate/);
-    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '1.12345678901234567'), 'USD')).toMatch(/Give the rate/);
+    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], ''), 'USD')?.text).toMatch(/Give the rate: how many USD one EUR is worth/);
+    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '0'), 'USD')?.text).toMatch(/Give the rate/);
+    expect(journalFormProblem(eur([['a', '1', ''], ['b', '', '1']], '1.12345678901234567'), 'USD')?.text).toMatch(/Give the rate/);
   });
 
   it('points out a rounding difference, which a line in the entity currency settles', () => {
     // 3 x 0.3333 EUR at 1.5 = 3 x 0.49995 -> 0.5000 each = 1.5000; 0.9999 EUR -> 1.49985 -> 1.4999.
     const rows: Row[] = [['a', '0.3333', ''], ['b', '0.3333', ''], ['c', '0.3333', ''], ['d', '', '0.9999']];
-    expect(journalFormProblem(eur(rows, '1.5'), 'USD'))
+    expect(journalFormProblem(eur(rows, '1.5'), 'USD')?.text)
       .toBe('The EUR amounts balance, but rounding to USD leaves 0.0001 USD: add a USD line for it.');
     expect(journalFormProblem(eur([...rows, ['fx', '', '0.0001', true]], '1.5'), 'USD')).toBeNull();
   });
 
   it('refuses a foreign amount too small to show in the entity currency', () => {
-    expect(journalFormProblem(eur([['a', '0.0001', ''], ['b', '', '0.0001']], '0.1'), 'USD')).toMatch(/less than 0.0001 USD/);
+    expect(journalFormProblem(eur([['a', '0.0001', ''], ['b', '', '0.0001']], '0.1'), 'USD')?.text).toMatch(/less than 0.0001 USD/);
   });
 
   it('sends a large amount with every digit (decimal strings, gap G-14)', () => {

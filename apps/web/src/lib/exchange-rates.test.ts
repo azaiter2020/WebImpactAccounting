@@ -43,11 +43,11 @@ describe('the entry form', () => {
 
   it('names what is missing or wrong', () => {
     expect(rateFormProblem(form())).toBeNull();
-    expect(rateFormProblem(form({ fromCurrency: '' }))).toMatch(/currency the rate is for/);
-    expect(rateFormProblem(form({ toCurrency: '' }))).toMatch(/quoted in/);
-    expect(rateFormProblem(form({ toCurrency: 'EUR' }))).toMatch(/two different currencies/);
-    expect(rateFormProblem(form({ date: '' }))).toMatch(/date/);
-    for (const rate of ['', '0', '-1', '1.12345678901234567', 'abc']) expect(rateFormProblem(form({ rate }))).toMatch(/Give the rate/);
+    expect(rateFormProblem(form({ fromCurrency: '' }))?.text).toMatch(/currency the rate is for/);
+    expect(rateFormProblem(form({ toCurrency: '' }))?.text).toMatch(/quoted in/);
+    expect(rateFormProblem(form({ toCurrency: 'EUR' }))?.text).toMatch(/two different currencies/);
+    expect(rateFormProblem(form({ date: '' }))?.text).toMatch(/date/);
+    for (const rate of ['', '0', '-1', '1.12345678901234567', 'abc']) expect(rateFormProblem(form({ rate }))?.text).toMatch(/Give the rate/);
   });
 
   it('sends the rate from the start of its date, with a reference only when given', () => {
@@ -84,6 +84,6 @@ describe('exchange rates in Arabic', () => {
     expect(describeRateType('ODD', 'ar')).toBe('ODD');
     expect(describeSource('CENTRAL_BANK', 'ar')).toBe('المصرف المركزي');
     const form = { ...newRateForm('2026-12-11', 'LBP'), fromCurrency: 'LBP' };
-    expect(rateFormProblem(form, 'ar')).toBe('اختر عملتين مختلفتين.');
+    expect(rateFormProblem(form, 'ar')?.text).toBe('اختر عملتين مختلفتين.');
   });
 });

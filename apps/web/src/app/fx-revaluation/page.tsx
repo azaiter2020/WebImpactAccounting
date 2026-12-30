@@ -21,6 +21,7 @@ import {
 } from '../../lib/fx-revaluation';
 import { listPeriods, localToday, periodLabel as periodTitle, type Period } from '../../lib/periods';
 import { useLoads } from '../../lib/use-loads';
+import { FormProblem } from '../../components/FormProblem';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `fx-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -332,7 +333,7 @@ function PolicyEditor({ policy, accounts, busy, onSave, onCancel }: {
         <input id="fx-approval" required maxLength={500} placeholder={t('fx.approvalPlaceholder')}
           value={form.approvalReference} onChange={(e) => set('approvalReference', e.target.value)} />
       </div>
-      {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={submitted && problem} form="fx" />
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{t('fx.savePolicy')}</button>
         <button className="button secondary" type="button" onClick={onCancel}>{t('fx.cancel')}</button>
@@ -444,7 +445,7 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
             </select>
           </div>
           {accounts !== null && candidates.length === 0 && <p className="error full-line">{t('fx.r.noCandidates')}</p>}
-          {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={submitted && problem} form="fx-realized" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('fx.r.save')}</button>
             <button className="button secondary" type="button" onClick={() => setEditing(false)}>{t('fx.cancel')}</button>

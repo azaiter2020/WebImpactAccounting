@@ -9,10 +9,12 @@ import { describeSource } from '../lib/journals';
 import {
   PAYROLL_ACCOUNT_FIELDS, blankEmployee, blankPayrollAccounts, blankRun, createEmployee, createRun, employeeRequest, payRun,
   payrollAccountsProblem, payrollState, runFormTotals, runRequest, savePayrollAccounts,
-  type Employee, type EmployeeForm, type PayrollAccounts, type PayrollReconciliation, type PayrollRun, type RunForm,
+  type Employee, type EmployeeForm, type PayrollAccounts, type PayrollReconciliation, type PayrollRun, type RunForm, type RunProblem,
 } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { EmptyState } from './EmptyState';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 import { NewCalculatedRun, RUN_TONE, RunView, type RunStatus } from './PayrollRun';
@@ -31,7 +33,7 @@ export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart
   chart: Account[] | null; current: PayrollAccounts | null | undefined; canManage: boolean;
 }) {
   const [form, setForm] = useState<PayrollAccounts | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const named = (id: string) => {
@@ -43,7 +45,7 @@ export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart
     event.preventDefault();
     if (!form) return;
     const found = payrollAccountsProblem(form);
-    if (found) { setProblem(t(`pay.acc.problem.${found}`)); return; }
+    if (found) { setProblem(problemIn(found === 'missing' ? PAYROLL_ACCOUNT_FIELDS.find(({ field }) => !form[field])?.field : 'netPayAccountId', t(`pay.acc.problem.${found}`))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -80,7 +82,7 @@ export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart
               </select>
             </div>
           ))}
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="pay" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('pay.acc.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
@@ -112,7 +114,7 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
   const [added, setAdded] = useState(0);
   // The employee series: someone added without a number takes its next one.
   const series = useSeries(token, entityId, 'EMPLOYEE', canManage, added);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const set = (change: Partial<EmployeeForm>) => setForm((f) => (f ? { ...f, ...change } : f));
@@ -121,7 +123,7 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
     event.preventDefault();
     if (!form) return;
     const request = employeeRequest(form, series !== null);
-    if ('problem' in request) { setProblem(t(`pay.emp.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setProblem(problemIn(request.problem === 'name' ? (form.firstName.trim() ? 'last' : 'first') : request.problem, t(`pay.emp.problem.${request.problem}`))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -160,7 +162,7 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
           <div className="field"><label htmlFor="emp-job">{t('pe.jobTitle')}</label><input id="emp-job" maxLength={200} value={form.jobTitle ?? ''} onChange={(e) => set({ jobTitle: e.target.value })} /></div>
           <div className="field"><label htmlFor="emp-start">{t('pay.emp.start')}</label><input id="emp-start" type="date" value={form.contractStartDate} onChange={(e) => set({ contractStartDate: e.target.value })} /></div>
           <div className="field"><label htmlFor="emp-salary">{t('pay.emp.salary')}</label><input id="emp-salary" type="number" min="0" step="0.01" value={form.grossSalary} onChange={(e) => set({ grossSalary: e.target.value })} /></div>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="emp" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('pay.emp.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
@@ -201,13 +203,13 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
 function PayForm({ token, entityId, notify, onChanged, run, chart, onClose }: Common & { run: PayrollRun; chart: Account[] | null; onClose: () => void }) {
   const [date, setDate] = useState(() => (today() < run.payroll_date ? run.payroll_date : today()));
   const [from, setFrom] = useState('');
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!from) { setProblem(t('pay.pay.chooseAccount')); return; }
+    if (!from) { setProblem(problemIn('from', t('pay.pay.chooseAccount'))); return; }
     setBusy(true);
     try {
       await payRun(token, entityId, run.id, { paymentDate: date, paidFromAccountId: from });
@@ -232,7 +234,7 @@ function PayForm({ token, entityId, notify, onChanged, run, chart, onClose }: Co
           {usable(chart, 'ASSET', from, date).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
         </select>
       </div>
-      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="pay" />
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{t('pay.pay.button')}</button>
         <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
@@ -241,11 +243,25 @@ function PayForm({ token, entityId, notify, onChanged, run, chart, onClose }: Co
   );
 }
 
+/** The field a typed run's problem is about; a line's is on the first included line that has it. */
+function wrongRunField(form: RunForm, problem: RunProblem): string | undefined {
+  if (problem === 'number' || problem === 'date') return problem;
+  if (problem !== 'amount' && problem !== 'deductions') return undefined;
+  const fields = ['grossPay', 'deductions', 'contributions'] as const;
+  for (const [index, line] of form.lines.entries()) {
+    if (!line.include) continue;
+    const wrong = problem === 'amount' ? fields.find((f) => !(Number(line[f]) >= 0 && Number.isFinite(Number(line[f]))))
+      : Number(line.deductions) > Number(line.grossPay) ? 'deductions' : undefined;
+    if (wrong) return `line-${index + 1}-${wrong}`;
+  }
+  return undefined;
+}
+
 /** Preparing a run: one line per active employee, the totals, and the journal it will post. */
 function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onCreated }: Common & { employees: Employee[]; onClose: () => void; onCreated: (runId: string) => void }) {
   const [form, setForm] = useState<RunForm>(() => blankRun(employees, today()));
   const [key] = useState(() => `ui-payroll-${Date.now()}`);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t } = useLocale();
   // The payroll run series: a run left without a number takes its next one.
@@ -258,7 +274,7 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const request = runRequest(form, key, series !== null);
-    if ('problem' in request) { setProblem(t(`pay.run.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setProblem(problemIn(wrongRunField(form, request.problem), t(`pay.run.problem.${request.problem}`))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -298,7 +314,7 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
                   <td>{name}</td>
                   {(['grossPay', 'deductions', 'contributions'] as const).map((field) => (
                     <td className="number" key={field}>
-                      <input className="amount-input" type="number" min="0" step="0.01" inputMode="decimal" disabled={!line.include}
+                      <input id={`run-line-${index + 1}-${field}`} className="amount-input" type="number" min="0" step="0.01" inputMode="decimal" disabled={!line.include}
                         aria-label={`${t(`pay.run.${field === 'grossPay' ? 'gross' : field}`)}: ${name}`}
                         value={line[field]} onChange={(e) => setLine(index, { [field]: e.target.value })} />
                     </td>
@@ -318,7 +334,7 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
         </table>
       </div>
       <p className="muted full-line">{t('pr.typedIntro')}</p>
-      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="run" />
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{t('pr.prepare')}</button>
         <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>

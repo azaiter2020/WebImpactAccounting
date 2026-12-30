@@ -28,6 +28,7 @@ import {
 } from '../../../lib/recurring-journals';
 import { listEntities } from '../../../lib/session';
 import { loadTagLists, type TagLists } from '../../../lib/structure';
+import { FormProblem } from '../../../components/FormProblem';
 
 const STATUS_TONE: Record<RecurringStatus, string> = { ACTIVE: 'tone-success', PAUSED: 'tone-warning', ENDED: 'tone-neutral' };
 
@@ -119,9 +120,8 @@ export default function RecurringJournalsPage() {
     setEditor({ kind: 'edit', schedule: scheduleForm(r), form: templateForm(r, base), t: r });
   }
 
-  const problem = editor && currency
-    ? scheduleProblem(editor.schedule, editor.form.accountingDate, editor.kind === 'new', locale) ?? journalFormProblem(editor.form, currency, locale, parties)
-    : null;
+  const scheduling = editor && scheduleProblem(editor.schedule, editor.form.accountingDate, editor.kind === 'new', locale);
+  const problem = editor && currency ? scheduling ?? journalFormProblem(editor.form, currency, locale, parties) : null;
 
   async function save() {
     setSubmitted(true);
@@ -215,7 +215,7 @@ export default function RecurringJournalsPage() {
               onCancel={() => setEditor(null)}
               extraFields={<ScheduleFields schedule={editor.schedule} isNew={editor.kind === 'new'}
                 onChange={(schedule) => setEditor({ ...editor, schedule })} />} />
-            {submitted && problem && <p className="error" role="alert">{problem}</p>}
+            <FormProblem problem={submitted && problem} form={scheduling ? 'rj' : 'je'} className="error" />
           </section>
         )}
 

@@ -7,11 +7,13 @@ import { errorText } from '../lib/api-error';
 import { formatAmount, isNegativeAmount, isZeroAmount } from '../lib/amounts';
 import { can, type Access } from '../lib/access';
 import {
-  LOSS_AGES, allowanceAccounts, creditLossForm, creditLossRequest, expenseAccounts, listCreditLossRuns, runCreditLoss,
+  LOSS_AGES, allowanceAccounts, creditLossForm, creditLossRequest, percentage, expenseAccounts, listCreditLossRuns, runCreditLoss,
   type CreditLossForm, type CreditLossRun,
 } from '../lib/credit-loss';
 import { accountName, listAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 
 const newKey = () => globalThis.crypto.randomUUID();
@@ -29,7 +31,7 @@ export function CreditLossPanel({ token, entityId, access }: { token: string | n
   const [form, setForm] = useState<CreditLossForm | null>(null);
   const [key, setKey] = useState(newKey);
   const [preview, setPreview] = useState<CreditLossRun | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const [posted, setPosted] = useState<CreditLossRun | null>(null);
   const canSet = can(access, 'manageCreditLoss');
@@ -76,7 +78,11 @@ export function CreditLossPanel({ token, entityId, access }: { token: string | n
     e.preventDefault();
     if (!form) return;
     const request = creditLossRequest(form, key, dryRun);
-    if ('problem' in request) { setProblem(t(`ecl.problem.${request.problem}`)); return; }
+    if ('problem' in request) {
+      const wrong = request.problem === 'rate' ? `rate-${LOSS_AGES.find((a) => !percentage(form.rates[a]))}` : request.problem === 'same' ? 'expense' : request.problem;
+      setProblem(problemIn(wrong, t(`ecl.problem.${request.problem}`)));
+      return;
+    }
     setProblem('');
     setBusy(true);
     try {
@@ -155,7 +161,7 @@ export function CreditLossPanel({ token, entityId, access }: { token: string | n
             <label htmlFor="ecl-note">{t('ecl.note')}</label>
             <input id="ecl-note" value={form.note} maxLength={1000} onChange={(e) => change({ note: e.target.value })} />
           </div>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="ecl" />
           {preview && (
             <div className="full-line">
               <div className="table-wrap">

@@ -7,6 +7,7 @@ import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { ConfirmButton } from '../../../components/ConfirmButton';
 import { LoadProblem } from '../../../components/LoadProblem';
 import { ListLimit } from '../../../components/ListLimit';
+import { FormProblem } from '../../../components/FormProblem';
 import { useLocale } from '../../../components/LocaleProvider';
 import { useShownRecord } from '../../../components/useShownRecord';
 import { PageHeader } from '../../../components/PageHeader';
@@ -19,16 +20,28 @@ import { can } from '../../../lib/access';
 import { accountLabel, listAccounts, postableAccounts, profitAndLossAccounts, type Account } from '../../../lib/fx-revaluation';
 import { listEntities } from '../../../lib/session';
 import { errorText } from '../../../lib/api-error';
+import { problemIn } from '../../../lib/form-problem';
 import { amountString, formatAmount } from '../../../lib/amounts';
 import { listCashAccounts, movementParty, noRate, settlementHref, statedRate, type CashAccount, type RateField as Rate } from '../../../lib/ar-ap';
 import {
   blankLine, bookLine, bookedFromLine, createStatement, deleteStatement, expectedClosing, getStatement, lineSpan, listKnownLines, listPastBookings, pastBookingFor, listStatements, matchLine, matchSuggested, matchesFor, newStatementForm, openingGap, repeatedLines, sameBankAccount, statementFromAddress,
   guessColumns, linesFromColumns, parseSigned, reconciliationRows, splitRows, type ColumnMap, statementProblem, statementRequest, unmatchLine,
-  type BookEntry, type KnownLine, type PastBooking, type StatementDetail, type StatementForm, type StatementLine, type StatementSummary,
+  type BookEntry, type KnownLine, type PastBooking, type StatementDetail, type StatementForm, type StatementLine, type StatementProblem, type StatementSummary,
 } from '../../../lib/bank-reconciliation';
 import { looksLikeMt940, parseMt940, type Mt940Statement } from '../../../lib/mt940';
 import { looksLikeCamt053, parseCamt053 } from '../../../lib/camt053';
 import { looksLikeOfx, parseOfx } from '../../../lib/ofx';
+
+/** The field a statement's problem is about; a line's is on the first line that has it. */
+function wrongField(form: StatementForm, problem: StatementProblem): string | undefined {
+  if (problem === 'date') return 'date';
+  if (problem === 'opening') return 'open';
+  if (problem === 'closing' || problem === 'balance') return 'close';
+  if (problem === 'noLines') return undefined;
+  const n = 1 + form.lines.findIndex((l) => (problem === 'lineDate' ? !/^\d{4}-\d{2}-\d{2}$/.test(l.date)
+    : problem === 'lineAfter' ? l.date > form.statementDate : !parseSigned(l.amount)));
+  return `line-${n}-${problem === 'lineAmount' ? 'amount' : 'date'}`;
+}
 
 const FORMAT_NAME = { MT940: 'MT940', CAMT053: 'camt.053', OFX: 'OFX' } as const;
 import { receiptPrintHref } from '../../../lib/receipt-print';
@@ -75,7 +88,7 @@ export default function BankReconciliationPage() {
   const [columns, setColumns] = useState<ColumnMap | null>(null);
   const [key, setKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; ok: boolean; field?: string | undefined } | null>(null);
   const [choice, setChoice] = useState<Record<string, string>>({});
   /** The statement line whose booked bank entry's files are shown. */
   const [filesOf, setFilesOf] = useState<string | null>(null);
@@ -213,7 +226,7 @@ export default function BankReconciliationPage() {
     event.preventDefault();
     if (!form || !account) return;
     const problem = statementProblem(form);
-    if (problem) { setMessage({ text: t(`bank.problem.${problem}`), ok: false }); return; }
+    if (problem) { setMessage({ text: t(`bank.problem.${problem}`), ok: false, field: wrongField(form, problem) }); return; }
     setBusy(true);
     try {
       const made = await createStatement(token, entityId, statementRequest(form, account.id, key, format));
@@ -318,7 +331,7 @@ export default function BankReconciliationPage() {
           ) : null} />
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+        {message && (message.ok ? <p className="success" role="status">{message.text}</p> : <FormProblem problem={problemIn(message.field, message.text)} form="st" className="error" />)}
         {accounts && accounts.length === 0 && <p className="empty">{t('bank.noAccounts')} <Link href="/cash">{t('bank.toCash')}</Link></p>}
 
         {account && (
@@ -408,10 +421,10 @@ export default function BankReconciliationPage() {
                       {form.lines.map((line, index) => (
                         <tr key={index}>
                           <td>{index + 1}</td>
-                          <td><input aria-label={`${t('bank.col.date')} ${index + 1}`} type="date" value={line.date} onChange={(e) => editLine(index, { date: e.target.value })} /></td>
+                          <td><input id={`st-line-${index + 1}-date`} aria-label={`${t('bank.col.date')} ${index + 1}`} type="date" value={line.date} onChange={(e) => editLine(index, { date: e.target.value })} /></td>
                           <td><input aria-label={`${t('bank.col.description')} ${index + 1}`} maxLength={1000} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
                           <td><input aria-label={`${t('bank.col.reference')} ${index + 1}`} maxLength={255} value={line.reference} onChange={(e) => editLine(index, { reference: e.target.value })} /></td>
-                          <td><input aria-label={`${t('bank.col.amount')} ${index + 1}`} inputMode="decimal" dir="ltr" className="number" value={line.amount} onChange={(e) => editLine(index, { amount: e.target.value })} /></td>
+                          <td><input id={`st-line-${index + 1}-amount`} aria-label={`${t('bank.col.amount')} ${index + 1}`} inputMode="decimal" dir="ltr" className="number" value={line.amount} onChange={(e) => editLine(index, { amount: e.target.value })} /></td>
                           <td className="row-actions">
                             <button className="icon-button" type="button" title={t('bank.removeLine')} aria-label={`${t('bank.removeLine')} ${index + 1}`}
                               onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}><X size={16} aria-hidden="true" /></button>

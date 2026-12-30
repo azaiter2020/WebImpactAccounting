@@ -24,6 +24,7 @@ export function ChangePasswordForm({ email, knownCurrent, busy, title, intro, cu
   const currentPassword = knownCurrent ?? current;
   const problem = newPasswordProblem(knownCurrent === null ? current : currentPassword, next, confirm, locale);
   const show = next.length > 0 && confirm.length > 0;
+  const about = (field: string) => (show && problem?.field === field ? 'cp-problem' : undefined);
 
   return (
     <form className="form single" onSubmit={(e) => { e.preventDefault(); if (!problem) onSubmit(currentPassword, next); }}>
@@ -34,19 +35,19 @@ export function ChangePasswordForm({ email, knownCurrent, busy, title, intro, cu
       {knownCurrent === null && (
         <div className="field">
           <label htmlFor="cp-current">{currentLabel ?? t('pw.temporary')}</label>
-          <input id="cp-current" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <input id="cp-current" type="password" autoComplete="current-password" required value={current} aria-describedby={about('current')} onChange={(e) => setCurrent(e.target.value)} />
         </div>
       )}
       <div className="field">
         <label htmlFor="cp-new">{t('pw.new')}</label>
         <input id="cp-new" type="password" autoComplete="new-password" required minLength={MIN_PASSWORD_LENGTH} autoFocus value={next}
-          placeholder={t('pw.atLeast', { n: MIN_PASSWORD_LENGTH })} onChange={(e) => setNext(e.target.value)} />
+          placeholder={t('pw.atLeast', { n: MIN_PASSWORD_LENGTH })} aria-describedby={about('new')} onChange={(e) => setNext(e.target.value)} />
       </div>
       <div className="field">
         <label htmlFor="cp-confirm">{t('pw.again')}</label>
-        <input id="cp-confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        <input id="cp-confirm" type="password" autoComplete="new-password" required value={confirm} aria-describedby={about('confirm')} onChange={(e) => setConfirm(e.target.value)} />
       </div>
-      {show && problem && <p className="warning-text" aria-live="polite">{problem}</p>}
+      {show && problem && <p id="cp-problem" className="warning-text" aria-live="polite">{problem.text}</p>}
       <div className="actions">
         <button className="button" type="submit" disabled={busy || Boolean(problem)}>{t('pw.change')}</button>
         <button className="button secondary" type="button" onClick={onCancel}>{cancelLabel ?? t('pw.signOut')}</button>

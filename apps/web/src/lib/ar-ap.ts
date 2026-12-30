@@ -14,6 +14,7 @@ import { can, type Access } from './access';
 import { amountString, convert, parseAmount, parseRate, rateString } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { priceForItem } from './price-lists';
+import { problemIn, type Problem } from './form-problem';
 
 export type Kind = 'ar' | 'ap';
 
@@ -479,10 +480,10 @@ export function statedRate(field: RateField, currency: string, baseCurrency: str
   return { exchangeRate: rateString(rate), ...(asOffered ? { exchangeRateId: field.rateId! } : {}) };
 }
 
-export function rateProblem(field: RateField, currency: string, baseCurrency: string, required: boolean, locale: Locale = 'en'): string | null {
+export function rateProblem(field: RateField, currency: string, baseCurrency: string, required: boolean, locale: Locale = 'en'): Problem | null {
   if (!currency || currency === baseCurrency) return null;
-  if (!field.rate.trim()) return required ? translate(locale, 'arap.rateNeeded', { currency, base: baseCurrency }) : null;
-  return parseRate(field.rate) === null ? translate(locale, 'arap.rateFormat') : null;
+  if (!field.rate.trim()) return required ? problemIn('rate', translate(locale, 'arap.rateNeeded', { currency, base: baseCurrency })) : null;
+  return parseRate(field.rate) === null ? problemIn('rate', translate(locale, 'arap.rateFormat')) : null;
 }
 
 // ---------- Invoice form ----------
@@ -609,33 +610,33 @@ export function functionalTotal(total: bigint, form: { currency: string; rate: R
 }
 
 /** `numbered`: the company numbers these invoices from a series, so the number may be left empty. */
-export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string, locale: Locale = 'en', numbered = false): string | null {
+export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party[], baseCurrency: string, locale: Locale = 'en', numbered = false): Problem | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
   const party = parties.find((p) => p.id === form.partyId);
-  if (!party) return T(`arap.${kind}.chooseParty`);
-  if (!party.account_id) return T(`arap.${kind}.noAccount`, { name: party.name });
-  if (!form.invoiceNumber.trim() && !numbered) return T('arap.invoiceNumber');
-  if (!form.invoiceDate) return T('arap.invoiceDate');
-  if (!form.dueDate || form.dueDate < form.invoiceDate) return T('arap.dueDate');
-  if (!form.currency) return T('arap.currency');
-  if (form.lines.length === 0) return T('arap.addLine');
+  if (!party) return problemIn('party', T(`arap.${kind}.chooseParty`));
+  if (!party.account_id) return problemIn('party', T(`arap.${kind}.noAccount`, { name: party.name }));
+  if (!form.invoiceNumber.trim() && !numbered) return problemIn('number', T('arap.invoiceNumber'));
+  if (!form.invoiceDate) return problemIn('date', T('arap.invoiceDate'));
+  if (!form.dueDate || form.dueDate < form.invoiceDate) return problemIn('due', T('arap.dueDate'));
+  if (!form.currency) return problemIn('currency', T('arap.currency'));
+  if (form.lines.length === 0) return { text: T('arap.addLine') };
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
-    if (!line.accountId) return T(`arap.${kind}.lineAccount`, { n });
+    if (!line.accountId) return problemIn(`line-${n}-account`, T(`arap.${kind}.lineAccount`, { n }));
     const quantity = parseAmount(line.quantity);
-    if (quantity === null || quantity <= BigInt(0)) return T('arap.lineQuantity', { n });
-    if (parseAmount(line.unitPrice) === null) return T('arap.linePrice', { n });
-    if (parseAmount(line.taxAmount) === null) return T('arap.lineTax', { n });
+    if (quantity === null || quantity <= BigInt(0)) return problemIn(`line-${n}-quantity`, T('arap.lineQuantity', { n }));
+    if (parseAmount(line.unitPrice) === null) return problemIn(`line-${n}-price`, T('arap.linePrice', { n }));
+    if (parseAmount(line.taxAmount) === null) return problemIn(`line-${n}-tax`, T('arap.lineTax', { n }));
     if ((line.discount ?? '').trim()) {
       const discount = parseAmount(line.discount!);
       const price = parseAmount(line.unitPrice)!;
-      if (kind !== 'ar' || discount === null || discount < BigInt(0) || discount > times(quantity, price)) return T('arap.lineDiscount', { n });
+      if (kind !== 'ar' || discount === null || discount < BigInt(0) || discount > times(quantity, price)) return problemIn(`line-${n}-discount`, T('arap.lineDiscount', { n }));
     }
-    if (line.goodsReceiptId && form.lines.findIndex((l) => l.goodsReceiptId === line.goodsReceiptId) !== index) return T('arap.receiptTwice', { n });
+    if (line.goodsReceiptId && form.lines.findIndex((l) => l.goodsReceiptId === line.goodsReceiptId) !== index) return problemIn(`line-${n}-receipt`, T('arap.receiptTwice', { n }));
   }
   const totals = invoiceTotals(form);
-  if (totals.total <= BigInt(0)) return T('arap.totalPositive');
-  if (totals.tax > BigInt(0) && !form.taxAccountId) return T('arap.taxAccount');
+  if (totals.total <= BigInt(0)) return { text: T('arap.totalPositive') };
+  if (totals.tax > BigInt(0) && !form.taxAccountId) return problemIn('tax', T('arap.taxAccount'));
   return rateProblem(form.rate, form.currency, baseCurrency, false, locale);
 }
 
@@ -864,24 +865,24 @@ export function settlementPreview(kind: Kind, form: SettlementForm, open: Invoic
 export function settlementFormProblem(
   kind: Kind, form: SettlementForm, open: Invoice[], cashAccount: CashAccount | undefined, baseCurrency: string, locale: Locale = 'en',
   /** The company numbers these when the number is left empty. */ numbered = false,
-): string | null {
+): Problem | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
-  if (!form.partyId) return T(`arap.${kind}.chooseParty`);
-  if (!form.number.trim() && !numbered) return T(`arap.${kind}.settlementNumber`);
-  if (!form.date) return T('arap.date');
-  if (!cashAccount) return T('arap.cashAccount');
+  if (!form.partyId) return problemIn('party', T(`arap.${kind}.chooseParty`));
+  if (!form.number.trim() && !numbered) return problemIn('number', T(`arap.${kind}.settlementNumber`));
+  if (!form.date) return problemIn('date', T('arap.date'));
+  if (!cashAccount) return problemIn('cash', T('arap.cashAccount'));
   const amount = parseAmount(form.amount);
-  if (amount === null || amount <= BigInt(0)) return T('arap.amount');
+  if (amount === null || amount <= BigInt(0)) return problemIn('amount', T('arap.amount'));
   for (const invoice of open) {
     const text = form.allocations[invoice.id] ?? '';
     const allocated = parseAmount(text);
-    if (allocated === null) return T('arap.allocationFormat', { number: invoice.invoiceNumber });
-    if (allocated > (parseAmount(invoice.open) ?? BigInt(0))) return T('arap.allocationOver', { number: invoice.invoiceNumber, open: invoice.open });
+    if (allocated === null) return problemIn(`allocate-${invoice.id}`, T('arap.allocationFormat', { number: invoice.invoiceNumber }));
+    if (allocated > (parseAmount(invoice.open) ?? BigInt(0))) return problemIn(`allocate-${invoice.id}`, T('arap.allocationOver', { number: invoice.invoiceNumber, open: invoice.open }));
   }
   const preview = settlementPreview(kind, form, open, cashAccount.currency, baseCurrency);
-  if (preview.allocated > amount) return T(`arap.${kind}.overAllocated`);
-  if (!form.paymentMethod.trim()) return T('arap.method');
-  if (form.paymentMethod === 'CHEQUE' && !(form.chequeNumber ?? '').trim()) return T('arap.chequeNumber');
+  if (preview.allocated > amount) return problemIn('amount', T(`arap.${kind}.overAllocated`));
+  if (!form.paymentMethod.trim()) return problemIn('method', T('arap.method'));
+  if (form.paymentMethod === 'CHEQUE' && !(form.chequeNumber ?? '').trim()) return problemIn('cheque-number', T('arap.chequeNumber'));
   return rateProblem(form.rate, cashAccount.currency, baseCurrency, true, locale);
 }
 

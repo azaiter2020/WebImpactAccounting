@@ -59,14 +59,14 @@ describe('recurring invoice form', () => {
     const schedule = { ...newInvoiceScheduleForm('2026-12-20'), code: 'RENT', name: 'Rent' };
     const form = { ...newTemplateForm('2026-12-20', 'USD'), partyId: 'c1', lines: [{ description: '', quantity: '1', unitPrice: '100', taxAmount: '', accountId: 'rev', goodsReceiptId: '' }] };
     expect(recurringInvoiceProblem('ar', schedule, form, parties, 'USD', true)).toBeNull();
-    expect(recurringInvoiceProblem('ar', { ...schedule, name: ' ' }, form, parties, 'USD', true)).toBe('Give the recurring invoice a name.');
-    expect(recurringInvoiceProblem('ar', { ...schedule, dueDays: '-1' }, form, parties, 'USD', true)).toBe('Days until due is a whole number from 0 to 3650.');
-    expect(recurringInvoiceProblem('ar', { ...schedule, code: 'a b' }, form, parties, 'USD', true)).toMatch(/code/);
-    expect(recurringInvoiceProblem('ar', schedule, { ...form, partyId: '' }, parties, 'USD', true)).toMatch(/customer/i);
+    expect(recurringInvoiceProblem('ar', { ...schedule, name: ' ' }, form, parties, 'USD', true)?.text).toBe('Give the recurring invoice a name.');
+    expect(recurringInvoiceProblem('ar', { ...schedule, dueDays: '-1' }, form, parties, 'USD', true)?.text).toBe('Days until due is a whole number from 0 to 3650.');
+    expect(recurringInvoiceProblem('ar', { ...schedule, code: 'a b' }, form, parties, 'USD', true)?.text).toMatch(/code/);
+    expect(recurringInvoiceProblem('ar', schedule, { ...form, partyId: '' }, parties, 'USD', true)?.text).toMatch(/customer/i);
     // A foreign currency needs no rate here: whoever posts each invoice gives it.
     expect(recurringInvoiceProblem('ar', schedule, { ...form, currency: 'EUR' }, parties, 'USD', true)).toBeNull();
     expect(recurringInvoiceProblem('ar', schedule, { ...form, currency: 'EUR' }, parties, 'USD', true, 'ar')).toBeNull();
-    expect(recurringInvoiceProblem('ar', { ...schedule, name: '' }, form, parties, 'USD', true, 'ar')).toBe('أعطِ الفاتورة المتكررة اسماً.');
+    expect(recurringInvoiceProblem('ar', { ...schedule, name: '' }, form, parties, 'USD', true, 'ar')?.text).toBe('أعطِ الفاتورة المتكررة اسماً.');
   });
 
   it('saves a supplier template with the supplier’s payable account', () => {
@@ -74,7 +74,7 @@ describe('recurring invoice form', () => {
     const form = { ...newTemplateForm('2026-12-01', 'USD'), partyId: 's1', lines: [{ description: 'Rent', quantity: '1', unitPrice: '1200', taxAmount: '', accountId: 'rent', goodsReceiptId: '' }] };
     const schedule = { ...newInvoiceScheduleForm('2026-12-01'), code: 'RENT', name: 'Rent' };
     expect(recurringInvoiceProblem('ap', schedule, form, suppliers, 'USD', true)).toBeNull();
-    expect(recurringInvoiceProblem('ap', schedule, { ...form, partyId: '' }, suppliers, 'USD', true)).toMatch(/supplier/i);
+    expect(recurringInvoiceProblem('ap', schedule, { ...form, partyId: '' }, suppliers, 'USD', true)?.text).toMatch(/supplier/i);
     expect(invoiceTemplateRequest('ap', form, suppliers, 'USD')).toEqual({
       currency: 'USD', apAccountId: 'ap', lines: [{ description: 'Rent', quantity: '1', unitPrice: '1200', taxAmount: '0', accountId: 'rent' }],
     });

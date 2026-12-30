@@ -8,7 +8,7 @@ import { errorText } from '../lib/api-error';
 import {
   BUDGET_ACCOUNT_TYPES, approveBudget, blankBudget, budgetByPeriodCsv, budgetComparisonCsv, loadBudgetByPeriod, yearOf, blankBudgetLine, budgetEditForm, budgetFormProblem, budgetFormTotals, budgetLineTotal, changePercentOk, createBudget, formLinesOf, loadBudgetProposal, switchLineToPeriods,
   dimensionLabel, getBudget, listBudgets, loadBudgetVsActual, isOwnBudget, mayApproveBudget, replaceBudgetLines,
-  type Budget, type BudgetByPeriod, type BudgetDetail, type BudgetForm, type BudgetStart, type BudgetVsActual, type PeriodCell, type PeriodMeasure,
+  type Budget, type BudgetByPeriod, type BudgetDetail, type BudgetForm, type BudgetProblem, type BudgetStart, type BudgetVsActual, type PeriodCell, type PeriodMeasure,
 } from '../lib/budgets';
 import { budgetReportHref } from '../lib/budget-print';
 import { getFiscalYear, listFiscalYears, type FiscalYear } from '../lib/fiscal-years';
@@ -18,6 +18,8 @@ import { today } from '../lib/reconciliation';
 import { activeChoices, itemLabel, listStructure, type StructureItem } from '../lib/structure';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { useLoads } from '../lib/use-loads';
@@ -334,12 +336,22 @@ function PeriodTable({ c, measure, locale }: { c: BudgetByPeriod; measure: Perio
   );
 }
 
+/** The field a budget's problem is about: for an amount by period, the first period with a wrong one. */
+function wrongField(form: BudgetForm, problem: BudgetProblem, line = 1): string {
+  if (problem === 'name' || problem === 'year') return problem;
+  if (problem !== 'amount') return `line-${line}-account`;
+  const { periods } = form.lines[line - 1]!;
+  if (!periods) return `line-${line}-amount`;
+  const wrong = Object.entries(periods).find(([, v]) => v.trim() !== '' && !/^\d+(\.\d{1,4})?$/.test(v.trim()));
+  return `line-${line}-${wrong?.[0] ?? ''}`;
+}
+
 function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify, onClose, onSaved }: {
   token: string | null; entityId: string; chart: Account[] | null; years: FiscalYear[]; budgets: Budget[];
   editing: { id: string | null; form: BudgetForm }; notify: Notify; onClose: () => void; onSaved: (saved: BudgetDetail) => Promise<void>;
 }) {
   const [form, setForm] = useState<BudgetForm>(editing.form);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const accounts = (chart ?? []).filter((a) => a.isActive && BUDGET_ACCOUNT_TYPES.includes(a.accountType));
@@ -374,7 +386,10 @@ function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify,
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found = budgetFormProblem(form);
-    if (found) { setProblem(t(`bud.problem.${found.problem}`, { n: found.line ?? 0 })); return; }
+    if (found) {
+      setProblem(problemIn(wrongField(form, found.problem, found.line), t(`bud.problem.${found.problem}`, { n: found.line ?? 0 })));
+      return;
+    }
     setProblem('');
     setBusy(true);
     try {
@@ -423,7 +438,7 @@ function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify,
                 <Fragment key={index}>
                 <tr>
                   <td>
-                    <select aria-label={t('bud.lineAccount', { n: index + 1 })} value={line.accountId} onChange={(e) => setLine(index, { accountId: e.target.value })}>
+                    <select id={`budget-line-${index + 1}-account`} aria-label={t('bud.lineAccount', { n: index + 1 })} value={line.accountId} onChange={(e) => setLine(index, { accountId: e.target.value })}>
                       <option value="">{t('bud.chooseAccount')}</option>
                       {accounts.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
                     </select>
@@ -447,7 +462,7 @@ function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify,
                   <td>
                     {line.periods
                       ? <output className="number budget-line-total" aria-label={t('bud.lineAmount', { n: index + 1 })}>{formatAmount(amountString(budgetLineTotal(line)))}</output>
-                      : <input aria-label={t('bud.lineAmount', { n: index + 1 })} className="number" inputMode="decimal" value={line.amount} onChange={(e) => setLine(index, { amount: e.target.value })} />}
+                      : <input id={`budget-line-${index + 1}-amount`} aria-label={t('bud.lineAmount', { n: index + 1 })} className="number" inputMode="decimal" value={line.amount} onChange={(e) => setLine(index, { amount: e.target.value })} />}
                     {periods.length > 0 && (
                       <label className="check budget-by-period">
                         <input type="checkbox" checked={!!line.periods} onChange={(e) => setForm({ ...form, lines: form.lines.map((l, i) => (i === index ? switchLineToPeriods(l, e.target.checked) : l)) })} />
@@ -468,7 +483,7 @@ function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify,
                         {periods.map((p) => (
                           <label key={p.id}>
                             <span className="muted">{periodLabel(p)}</span>
-                            <input className="number" inputMode="decimal" aria-label={t('bud.linePeriod', { n: index + 1, period: periodLabel(p) })}
+                            <input id={`budget-line-${index + 1}-${p.id}`} className="number" inputMode="decimal" aria-label={t('bud.linePeriod', { n: index + 1, period: periodLabel(p) })}
                               value={line.periods?.[p.id] ?? ''} onChange={(e) => setLine(index, { periods: { ...line.periods, [p.id]: e.target.value } })} />
                           </label>
                         ))}
@@ -489,7 +504,7 @@ function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify,
           <dt>{t('bud.expenses')}</dt><dd>{formatAmount(amountString(totals.expenses))}</dd>
           <dt>{t('bud.result')}</dt><dd><strong>{formatAmount(amountString(totals.revenue - totals.expenses))}</strong></dd>
         </dl>
-        {problem && <p className="error full-line" role="alert">{problem}</p>}
+        <FormProblem problem={problem} form="budget" />
         <div className="actions">
           <button className="button" type="submit" disabled={busy}>{t('bud.save')}</button>
           <button className="button secondary" type="button" onClick={onClose}>{t('bud.cancel')}</button>

@@ -90,11 +90,11 @@ describe('the policy form', () => {
 
   it('needs the gain and loss accounts and an approval reference', () => {
     expect(policyProblem(filled)).toBeNull();
-    expect(policyProblem({ ...filled, unrealizedGainAccountId: '' })).toMatch(/gain account/);
-    expect(policyProblem({ ...filled, unrealizedLossAccountId: '' })).toMatch(/loss account/);
-    expect(policyProblem({ ...filled, accountIds: ['a1', 'g'] })).toMatch(/cannot also be revalued/);
-    expect(policyProblem({ ...filled, approvalReference: '  x ' })).toMatch(/approval reference/);
-    expect(policyProblem({ ...filled, rateSource: 'x'.repeat(51) })).toMatch(/50 characters/);
+    expect(policyProblem({ ...filled, unrealizedGainAccountId: '' })?.text).toMatch(/gain account/);
+    expect(policyProblem({ ...filled, unrealizedLossAccountId: '' })?.text).toMatch(/loss account/);
+    expect(policyProblem({ ...filled, accountIds: ['a1', 'g'] })?.text).toMatch(/cannot also be revalued/);
+    expect(policyProblem({ ...filled, approvalReference: '  x ' })?.text).toMatch(/approval reference/);
+    expect(policyProblem({ ...filled, rateSource: 'x'.repeat(51) })?.text).toMatch(/50 characters/);
   });
 
   it('sends a blank rate source as any source', () => {
@@ -160,8 +160,8 @@ describe('realized FX accounts', () => {
   it('offers active revenue and expense accounts, and needs both', () => {
     const accounts = [account('a', '1010', 'ASSET'), account('r', '4900', 'REVENUE'), account('x', '5900', 'EXPENSE'), account('o', '5910', 'EXPENSE', false)];
     expect(profitAndLossAccounts(accounts).map((a) => a.code)).toEqual(['4900', '5900']);
-    expect(realizedProblem({ gainAccountId: '', lossAccountId: 'x' })).toMatch(/gain/);
-    expect(realizedProblem({ gainAccountId: 'r', lossAccountId: '' })).toMatch(/loss/);
+    expect(realizedProblem({ gainAccountId: '', lossAccountId: 'x' })?.text).toMatch(/gain/);
+    expect(realizedProblem({ gainAccountId: 'r', lossAccountId: '' })?.text).toMatch(/loss/);
     expect(realizedProblem({ gainAccountId: 'r', lossAccountId: 'r' })).toBeNull();
   });
 });
@@ -188,8 +188,8 @@ describe('in Arabic', () => {
   });
 
   it('explains form problems', () => {
-    expect(policyProblem({ ...policyForm(null), unrealizedGainAccountId: '' }, 'ar')).toBe('اختر حساب الأرباح غير المحققة.');
-    expect(realizedProblem({ gainAccountId: 'r', lossAccountId: '' }, 'ar')).toBe('اختر حساب الخسائر المحققة.');
+    expect(policyProblem({ ...policyForm(null), unrealizedGainAccountId: '' }, 'ar')?.text).toBe('اختر حساب الأرباح غير المحققة.');
+    expect(realizedProblem({ gainAccountId: 'r', lossAccountId: '' }, 'ar')?.text).toBe('اختر حساب الخسائر المحققة.');
   });
 });
 

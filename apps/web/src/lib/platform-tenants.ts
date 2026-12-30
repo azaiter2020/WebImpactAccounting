@@ -9,6 +9,7 @@
  */
 import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'CANCELLED';
 export const PLANS = ['STARTER', 'PROFESSIONAL', 'ENTERPRISE'] as const;
@@ -80,10 +81,10 @@ export const needsFirstAdministrator = (t: Tenant): boolean => t.status === 'ACT
 export const newAdministratorForm = (locale: 'en' | 'ar' = 'en'): AdministratorForm => ({ email: '', firstName: '', lastName: '', language: locale });
 
 /** What is wrong with the administrator form, as the server would say it, or null. */
-export function administratorFormProblem(form: AdministratorForm, locale: Locale = 'en'): string | null {
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return translate(locale, 'ten.pv.email');
-  if (!form.firstName.trim() || !form.lastName.trim()) return translate(locale, 'ten.pv.person');
-  if (form.firstName.trim().length > 100 || form.lastName.trim().length > 100) return translate(locale, 'ten.pv.personLong');
+export function administratorFormProblem(form: AdministratorForm, locale: Locale = 'en'): Problem | null {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return problemIn('email', translate(locale, 'ten.pv.email'));
+  if (!form.firstName.trim() || !form.lastName.trim()) return problemIn(form.firstName.trim() ? 'last' : 'first', translate(locale, 'ten.pv.person'));
+  if (form.firstName.trim().length > 100 || form.lastName.trim().length > 100) return problemIn(form.firstName.trim().length > 100 ? 'first' : 'last', translate(locale, 'ten.pv.personLong'));
   return null;
 }
 
@@ -107,9 +108,9 @@ export const editTenantForm = (t: Tenant): TenantForm => ({
 });
 
 /** What is wrong with the form, as the server would say it, or null. */
-export function tenantFormProblem(form: TenantForm, locale: Locale = 'en'): string | null {
-  if (!form.name.trim()) return translate(locale, 'ten.pv.name');
-  if (form.name.trim().length > 255 || form.legalName.trim().length > 255) return translate(locale, 'ten.pv.long');
+export function tenantFormProblem(form: TenantForm, locale: Locale = 'en'): Problem | null {
+  if (!form.name.trim()) return problemIn('name', translate(locale, 'ten.pv.name'));
+  if (form.name.trim().length > 255 || form.legalName.trim().length > 255) return problemIn(form.name.trim().length > 255 ? 'name' : 'legal', translate(locale, 'ten.pv.long'));
   return null;
 }
 

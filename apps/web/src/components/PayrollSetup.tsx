@@ -10,7 +10,7 @@ import { accountName, postableAccounts, type Account } from '../lib/fx-revaluati
 import {
   CALCULATIONS_FOR, ELEMENT_KINDS, blankElement, elementSummary, createElement, createRemittance, elementForm, elementRequest, getEmployee,
   employeeChanges, listElements, listRemittances, removeEmployeeItem, setEmployeeItem, terminateEmployee, updateElement, updateEmployee,
-  type ElementForm, type EmployeeDetail, type PayElement, type Remittances,
+  type ElementForm, type ElementProblem, type EmployeeDetail, type PayElement, type Remittances,
 } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { remittancePrintHref } from '../lib/remittance-print';
@@ -19,6 +19,8 @@ import { EmptyState } from './EmptyState';
 import { LebanonPackPanel } from './LebanonPackPanel';
 import { ConfirmButton } from './ConfirmButton';
 import { LoadProblem } from './LoadProblem';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useLoads } from '../lib/use-loads';
 
@@ -31,12 +33,26 @@ export function useElementSummary() {
   return (e: Pick<PayElement, 'calculation' | 'amount' | 'rate' | 'ceiling' | 'brackets' | 'roundUpTo'>) => elementSummary(e, t);
 }
 
+/** The field a pay item's problem is about; for the tax table, the first row that is wrong. */
+function wrongItemField(form: ElementForm, problem: ElementProblem): string {
+  const typed = form.brackets.map((b, i) => ({ ...b, i })).filter((b) => b.upTo.trim() || b.rate.trim());
+  switch (problem) {
+    case 'amount': return form.calculation === 'BRACKETS' ? 'allowance' : 'amount';
+    case 'rate': return form.calculation === 'HOURLY' ? 'premium' : 'rate';
+    case 'roundUpTo': return 'round-up';
+    case 'sortOrder': return 'order';
+    case 'brackets': return `b-rate-${typed.find((b) => !(b.rate.trim() !== '' && Number(b.rate) >= 0 && Number(b.rate) <= 100))?.i ?? 0}`;
+    case 'bracketOrder': return `b-up-${typed.find((b, n) => (b.upTo.trim() ? !(Number(b.upTo) > Number(typed[n - 1]?.upTo ?? 0)) : n < typed.length - 1))?.i ?? 0}`;
+    default: return problem;
+  }
+}
+
 /** The company's pay items: earnings, deductions and employer contributions, with the rates the company sets. */
 export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }: Common & { canManage: boolean }) {
   const [items, setItems] = useState<PayElement[] | null>(null);
   const [form, setForm] = useState<ElementForm | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const summary = useElementSummary();
@@ -51,7 +67,7 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
     event.preventDefault();
     if (!form) return;
     const request = elementRequest(form, Boolean(editingId));
-    if ('problem' in request) { setProblem(t(`pi.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setProblem(problemIn(wrongItemField(form, request.problem), t(`pi.problem.${request.problem}`))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -167,7 +183,7 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
           <label className="checkbox full-line"><input type="checkbox" checked={form.appliesToAll} onChange={(e) => set({ appliesToAll: e.target.checked })} /> {t('pi.appliesToAll')}</label>
           <div className="field"><label htmlFor="pi-order">{t('pi.order')}</label><input id="pi-order" type="number" min="0" max="9999" step="1" value={form.sortOrder} onChange={(e) => set({ sortOrder: e.target.value })} /></div>
           {editingId && <label className="checkbox full-line"><input type="checkbox" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} /> {t('pi.active')}</label>}
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="pi" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('pi.save')}</button>
             <button className="button secondary" type="button" onClick={() => { setForm(null); setEditingId(null); }}>{t('p4.cancel')}</button>
@@ -220,7 +236,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
   const [opened, setOpened] = useState<Record<string, string>>({});
   const [ending, setEnding] = useState<{ endDate: string; reason: string } | null>(null);
   const [assign, setAssign] = useState<{ elementId: string; value: string; excluded: boolean }>({ elementId: '', value: '', excluded: false });
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
 
@@ -249,7 +265,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
     }
   }
 
-  if (!employee) return <section className="panel">{problem ? <p className="error" role="alert">{problem}</p> : <p className="muted" role="status">{t('pr.loading')}</p>}</section>;
+  if (!employee) return <section className="panel">{problem ? <FormProblem problem={problem} form="pe" className="error" /> : <p className="muted" role="status">{t('pr.loading')}</p>}</section>;
   const active = employee.employment_status === 'ACTIVE';
   const chosen = elements.find((e) => e.id === assign.elementId);
   const field = (key: string, label: string, props: Record<string, unknown> = {}) => (
@@ -276,7 +292,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
         {employee.social_security_number && (<><dt>{t('pe.ssn')}</dt><dd>{employee.social_security_number}</dd></>)}
         {employee.bank_account_ref && (<><dt>{t('pe.bank')}</dt><dd>{employee.bank_account_ref}</dd></>)}
       </dl>
-      {problem && <p className="error" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="pe" className="error" />
       {!active && <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version={employee.contract_end_date ?? ''} />}
       {canManage && active && !details && !ending && (
         <div className="actions">
@@ -311,7 +327,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
       {ending && (
         <form className="form" noValidate onSubmit={(e) => {
           e.preventDefault();
-          if (!ending.reason.trim()) { setProblem(t('pr.reasonNeeded')); return; }
+          if (!ending.reason.trim()) { setProblem(problemIn('end-reason', t('pr.reasonNeeded'))); return; }
           void act(() => terminateEmployee(token, entityId, employeeId, { endDate: ending.endDate, reason: ending.reason.trim() }), t('pe.endedDone', { number: employee.employee_number }))
             .then((ok) => { if (ok) setEnding(null); });
         }}>
@@ -395,7 +411,7 @@ export function RemittancesPanel({ token, entityId, notify, onChanged, chart, ca
 }) {
   const [data, setData] = useState<Remittances | null>(null);
   const [form, setForm] = useState<{ kind: 'DEDUCTIONS' | 'CONTRIBUTIONS'; paymentDate: string; amount: string; paidFromAccountId: string; reference: string; key: string } | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const loads = useLoads();
@@ -406,8 +422,8 @@ export function RemittancesPanel({ token, entityId, notify, onChanged, chart, ca
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form) return;
-    if (!form.paidFromAccountId) { setProblem(t('pay.pay.chooseAccount')); return; }
-    if (!(Number(form.amount) > 0)) { setProblem(t('rm.problem.amount')); return; }
+    if (!form.paidFromAccountId) { setProblem(problemIn('from', t('pay.pay.chooseAccount'))); return; }
+    if (!(Number(form.amount) > 0)) { setProblem(problemIn('amount', t('rm.problem.amount'))); return; }
     setBusy(true);
     setProblem('');
     try {
@@ -468,7 +484,7 @@ export function RemittancesPanel({ token, entityId, notify, onChanged, chart, ca
             </select>
           </div>
           <div className="field"><label htmlFor="rm-ref">{t('rm.reference')}</label><input id="rm-ref" maxLength={200} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></div>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="rm" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('rm.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>

@@ -7,6 +7,7 @@ import {
   type LayoutForm, type LineForm,
 } from '../lib/statement-layouts';
 import { useLocale } from './LocaleProvider';
+import { FormProblem } from './FormProblem';
 
 /**
  * Edits a statement layout: its code, name and statement, and its lines in
@@ -85,9 +86,9 @@ export function LayoutEditor({ form, onChange, onSave, onCancel, busy, isNew }: 
                     {kinds.map((k) => <option key={k} value={k}>{kindLabel(k, locale)}</option>)}
                   </select>
                 </td>
-                <td><input aria-label={t('sl.lineCode', { n: i + 1 })} className="code-input" value={l.code} maxLength={100} onChange={(e) => setLine(i, { code: e.target.value })} /></td>
+                <td><input id={`ly-line-${i + 1}-code`} aria-label={t('sl.lineCode', { n: i + 1 })} className="code-input" value={l.code} maxLength={100} onChange={(e) => setLine(i, { code: e.target.value })} /></td>
                 <td>
-                  <input aria-label={t('sl.lineLabel', { n: i + 1 })} value={l.label} maxLength={255} onChange={(e) => setLine(i, { label: e.target.value })} />
+                  <input id={`ly-line-${i + 1}-label`} aria-label={t('sl.lineLabel', { n: i + 1 })} value={l.label} maxLength={255} onChange={(e) => setLine(i, { label: e.target.value })} />
                   <input aria-label={t('sl.lineLabelAr', { n: i + 1 })} className="label-ar" dir="rtl" lang="ar" placeholder={t('sl.labelArHint')} value={l.labelAr} maxLength={255}
                     onChange={(e) => setLine(i, { labelAr: e.target.value })} />
                 </td>
@@ -99,14 +100,14 @@ export function LayoutEditor({ form, onChange, onSave, onCancel, busy, isNew }: 
                 <td>
                   {l.kind === 'ACCOUNTS' && (
                     <div className="line-detail">
-                      <input aria-label={t('sl.lineRanges', { n: i + 1 })} placeholder="1100-1199, 1500" value={l.ranges} onChange={(e) => setLine(i, { ranges: e.target.value })} />
+                      <input id={`ly-line-${i + 1}-ranges`} aria-label={t('sl.lineRanges', { n: i + 1 })} placeholder="1100-1199, 1500" value={l.ranges} onChange={(e) => setLine(i, { ranges: e.target.value })} />
                       <label className="check-label"><input type="checkbox" checked={l.showAccounts} onChange={(e) => setLine(i, { showAccounts: e.target.checked })} /> {t('sl.listAccounts')}</label>
                       {form.statement === 'CHANGES_IN_EQUITY' && (
                         <label className="check-label"><input type="checkbox" checked={l.unclosedEarnings} onChange={(e) => setLine(i, { unclosedEarnings: e.target.checked })} /> {t('sl.unclosed')}</label>
                       )}
                     </div>
                   )}
-                  {l.kind === 'TOTAL' && <input aria-label={t('sl.lineFormula', { n: i + 1 })} placeholder="GP - OPEX" value={l.formula} onChange={(e) => setLine(i, { formula: e.target.value })} />}
+                  {l.kind === 'TOTAL' && <input id={`ly-line-${i + 1}-formula`} aria-label={t('sl.lineFormula', { n: i + 1 })} placeholder="GP - OPEX" value={l.formula} onChange={(e) => setLine(i, { formula: e.target.value })} />}
                   {l.kind === 'CASH_BALANCE' && (
                     <select aria-label={t('sl.lineCash', { n: i + 1 })} value={l.cash || 'OPENING'} onChange={(e) => setLine(i, { cash: e.target.value as LineForm['cash'] })}>
                       <option value="OPENING">{t('sl.cashStart')}</option><option value="CLOSING">{t('sl.cashEnd')}</option>
@@ -142,7 +143,7 @@ export function LayoutEditor({ form, onChange, onSave, onCancel, busy, isNew }: 
           <Plus size={16} aria-hidden="true" /> {t('sl.addLine')}
         </button>
         <span className="spacer" />
-        {problem && <span className="warning-text">{problem}</span>}
+        <FormProblem hint as="span" problem={problem} form="ly" className="warning-text" />
         <button type="button" className="button secondary" onClick={onCancel} disabled={busy}>{t('sl.cancel')}</button>
         <button type="submit" className="button" disabled={busy || problem !== null}>{busy ? t('sl.saving') : isNew ? t('sl.save') : t('sl.saveVersion')}</button>
       </div>

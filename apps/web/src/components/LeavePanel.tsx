@@ -14,6 +14,8 @@ import { today } from '../lib/reconciliation';
 import { leavePrintHref } from '../lib/leave-print';
 import { LebanonLeavePanel, LebanonMaternityNote, LebanonSickLeaveNote } from './LebanonPackPanel';
 import { ConfirmButton } from './ConfirmButton';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useLatest } from '../lib/use-loads';
 
@@ -36,7 +38,7 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
   const [leave, setLeave] = useState<Leave[] | null>(null);
   const [error, setError] = useState('');
   const [form, setForm] = useState<{ id: string | null; key: string; f: LeaveForm } | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const [entitlements, setEntitlements] = useState<Record<string, string>>({});
   const [marked, setMarked] = useState<string | null>(null);
@@ -95,7 +97,11 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
     event.preventDefault();
     if (!form) return;
     const p = leaveProblem(form.f);
-    if (p) { setProblem(t(`leave.problem.${p}`)); return; }
+    if (p) {
+      const wrong = { employee: 'employee', dates: form.f.startDate ? 'to' : 'from', order: 'to', year: 'to', days: 'days', tooMany: 'days' }[p];
+      setProblem(problemIn(wrong, t(`leave.problem.${p}`)));
+      return;
+    }
     setBusy(true);
     setProblem('');
     try {
@@ -170,7 +176,7 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
           })()}
           <div className="field full-line"><label htmlFor="leave-note">{t('leave.note')}</label>
             <input id="leave-note" maxLength={500} value={form.f.note} onChange={(e) => set({ note: e.target.value })} /></div>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="leave" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t(form.id ? 'leave.saveChange' : 'leave.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>

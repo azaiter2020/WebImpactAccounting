@@ -83,7 +83,7 @@ export default function ResetPasswordPage() {
               <label htmlFor="rp-confirm">{t('pw.again')}</label>
               <input id="rp-confirm" type="password" autoComplete="new-password" required value={confirm}
                 onChange={(e) => setConfirm(e.target.value)} aria-describedby={showProblem ? 'rp-problem' : undefined} />
-              {showProblem && <p id="rp-problem" className="warning-text" aria-live="polite">{problem}</p>}
+              {showProblem && <p id="rp-problem" className="warning-text" aria-live="polite">{problem?.text}</p>}
             </div>
             <button className="button block" type="submit" disabled={busy || Boolean(problem)}>
               {busy ? <><LoaderCircle size={18} className="spin" aria-hidden="true" /> {t('reset.saving')}</> : t('reset.save')}

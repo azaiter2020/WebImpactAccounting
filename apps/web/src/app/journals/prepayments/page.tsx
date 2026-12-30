@@ -25,6 +25,7 @@ import { amortizationPrintHref } from '../../../lib/amortization-print';
 import { listAccounts, type Account } from '../../../lib/fx-revaluation';
 import type { MessageKey } from '../../../lib/i18n';
 import { localToday } from '../../../lib/periods';
+import { FormProblem } from '../../../components/FormProblem';
 
 const STATUS_TONE: Record<ScheduleStatus, string> = { DRAFT: 'tone-warning', ACTIVE: 'tone-success', ENDED: 'tone-neutral', CANCELLED: 'tone-neutral' };
 
@@ -177,7 +178,7 @@ export default function PrepaymentsPage() {
             <h2>{editor.kind === 'new' ? t('amz.newTitle') : t('amz.editTitle', { code: editor.s.code })}</h2>
             <p className="muted">{t('amz.formIntro')}</p>
             <ScheduleFields form={editor.form} accounts={accounts} onChange={(form) => setEditor({ ...editor, form })} />
-            {submitted && problem && <p className="error" role="alert">{problem}</p>}
+            <FormProblem problem={submitted && problem} form="amz" className="error" />
             <div className="actions">
               <button className="button" type="button" disabled={busy} onClick={() => void save()}>{t('amz.save')}</button>
               <button className="button secondary" type="button" onClick={() => setEditor(null)}>{t('amz.close')}</button>
