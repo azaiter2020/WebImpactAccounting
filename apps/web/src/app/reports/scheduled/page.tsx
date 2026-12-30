@@ -9,6 +9,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
+import { canOpen } from '../../../lib/access';
 import { apiErrorOf, errorText } from '../../../lib/api-error';
 import { screenLabel } from '../../../lib/navigation';
 import { localToday } from '../../../lib/periods';
@@ -49,7 +50,7 @@ function timingFromForm(form: Form): Timing {
  * run is ready. Runs are saved; the figures stay in the app.
  */
 export default function ScheduledReportsPage() {
-  const { token, entityId, session } = useSession();
+  const { token, entityId, session, access } = useSession();
   const { locale, t } = useLocale();
   const [schedules, setSchedules] = useState<Schedule[] | null>(null);
   const [definitions, setDefinitions] = useState<ReportDefinition[]>([]);
@@ -168,7 +169,7 @@ export default function ScheduledReportsPage() {
           <button type="button" className="button secondary" disabled={!schedules || schedules.length === 0} onClick={() => globalThis.print()}>
             <Printer size={16} aria-hidden="true" /> {t('report.print')}
           </button>
-          {entityId && !editor && <button type="button" className="button" onClick={() => open(null)}><Plus size={16} aria-hidden="true" /> {t('sched.new')}</button>}
+          {entityId && !editor && canOpen('/reports/scheduled', access) && <button type="button" className="button" onClick={() => open(null)}><Plus size={16} aria-hidden="true" /> {t('sched.new')}</button>}
         </>} />
 
         <LoadProblem loads={loads} />
