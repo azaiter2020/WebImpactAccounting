@@ -13,8 +13,8 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { refusal, type Refusal } from '../../utils/refusal.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 import { isoDate } from '../../utils/request-validation.js';
+import type { Queryable as Client } from '../../plugins/queryable.js';
 
-type Client = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 /** The request's database (fastify.pg): queries, and transactions on one connection. */
 export type Pg = Client & { transaction: <T>(work: (client: Client) => Promise<T>) => Promise<T> };
 

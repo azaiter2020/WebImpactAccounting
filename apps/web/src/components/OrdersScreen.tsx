@@ -37,6 +37,7 @@ import { deliveryNoteHref } from '../lib/delivery-note';
 import { orderPrintHref } from '../lib/order-print';
 import { listEntities } from '../lib/session';
 import { useLoads } from '../lib/use-loads';
+import { FormProblem } from './FormProblem';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `ord-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -277,10 +278,10 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                 </select>
               </div>
 
-              <OrderLinesEditor lines={form.lines} currency={form.currency} onChange={(next) => edit({ lines: next })}
+              <OrderLinesEditor form="ord" lines={form.lines} currency={form.currency} onChange={(next) => edit({ lines: next })}
                 items={items} warehouses={warehouses} discounts={discounts}
                 listPrices={kind === 'ap' ? (last ? startPrices : undefined) : (lookup ? startPrices : undefined)} priceNote={startNote} />
-              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              <FormProblem problem={submitted && problem} form="ord" />
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('ord.save')}</button>
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>

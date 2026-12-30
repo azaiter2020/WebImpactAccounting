@@ -13,6 +13,8 @@ import {
 import { today } from '../lib/reconciliation';
 import { listStructure, type StructureItem } from '../lib/structure';
 import { ConfirmButton } from './ConfirmButton';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 import { isRefusal } from '../lib/use-loads';
@@ -47,7 +49,7 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
   const [branches, setBranches] = useState<StructureItem[]>([]);
   const [open, setOpen] = useState<Verification | null>(null);
   const [typed, setTyped] = useState<Typed>({});
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -91,7 +93,7 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
   async function make(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!making) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(making.date)) { setProblem(t('acount.problem.date')); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(making.date)) { setProblem(problemIn('date', t('acount.problem.date'))); return; }
     setBusy(true);
     setProblem('');
     try {
@@ -153,7 +155,7 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
             </select></div>
           <div className="field full-line"><label htmlFor="acount-note">{t('acount.note')}</label>
             <input id="acount-note" maxLength={1000} value={making.note} onChange={(e) => setMaking({ ...making, note: e.target.value })} /></div>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="acount" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('acount.make')}</button>
             <button className="button secondary" type="button" onClick={() => setMaking(null)}>{t('p4.cancel')}</button>
@@ -215,7 +217,7 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
             </table>
           </div>
           {open.status === 'COMPLETED' && open.totals.missing + open.totals.damaged > 0 && <p className="muted">{t('acount.followUp')}</p>}
-          {problem && <p className="error" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="acount" className="error" />
           {draft && (
             <div className="actions">
               {canManage && <button className="button" type="button" disabled={busy || !unsaved}

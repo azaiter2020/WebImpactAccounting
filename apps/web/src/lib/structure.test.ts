@@ -34,10 +34,10 @@ describe('company structure', () => {
 
   it('checks the form before sending it', () => {
     const form = { ...emptyStructureForm(), name: 'Desk' };
-    expect(structureFormProblem('cost_centers', form, departments, null)).toBe('Give it a code.');
+    expect(structureFormProblem('cost_centers', form, departments, null)?.text).toBe('Give it a code.');
     expect(structureFormProblem('departments', form, departments, null)).toBeNull();
-    expect(structureFormProblem('branches', { ...form, name: '  ' }, departments, null, 'ar')).toBe('أدخل اسمًا.');
-    expect(structureFormProblem('departments', { ...form, departmentId: 'payments' }, departments, departments[0]!))
+    expect(structureFormProblem('branches', { ...form, name: '  ' }, departments, null, 'ar')?.text).toBe('أدخل اسمًا.');
+    expect(structureFormProblem('departments', { ...form, departmentId: 'payments' }, departments, departments[0]!)?.text)
       .toBe('A department cannot sit under itself or one of its own sub-departments.');
   });
 

@@ -8,6 +8,7 @@
 import { readApiError } from './api-error';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { journalForm, journalRequest, type Journal, type JournalForm, type JournalRequest } from './journals';
+import { problemIn, type Problem } from './form-problem';
 
 export const FREQUENCIES = ['MONTHLY', 'QUARTERLY', 'YEARLY'] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
@@ -139,14 +140,14 @@ export function templateRequest(form: JournalForm, functionalCurrency: string): 
 }
 
 /** What stops the schedule being saved, or null. */
-export function scheduleProblem(s: ScheduleForm, firstDate: string, isNew: boolean, locale: Locale = 'en'): string | null {
+export function scheduleProblem(s: ScheduleForm, firstDate: string, isNew: boolean, locale: Locale = 'en'): Problem | null {
   const T = (key: MessageKey) => translate(locale, key);
-  if (isNew && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$/.test(s.code.trim())) return T('rj.problem.code');
-  if (!s.name.trim()) return T('rj.problem.name');
+  if (isNew && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$/.test(s.code.trim())) return problemIn('code', T('rj.problem.code'));
+  if (!s.name.trim()) return problemIn('name', T('rj.problem.name'));
   const day = Number(s.dayOfMonth);
-  if (!Number.isInteger(day) || day < 1 || day > 31) return T('rj.problem.day');
-  if (s.endDate && !/^\d{4}-\d{2}-\d{2}$/.test(s.endDate)) return T('rj.problem.endDate');
-  if (s.endDate && s.endDate < firstDate) return T('rj.problem.endBeforeStart');
+  if (!Number.isInteger(day) || day < 1 || day > 31) return problemIn('day', T('rj.problem.day'));
+  if (s.endDate && !/^\d{4}-\d{2}-\d{2}$/.test(s.endDate)) return problemIn('end', T('rj.problem.endDate'));
+  if (s.endDate && s.endDate < firstDate) return problemIn('end', T('rj.problem.endBeforeStart'));
   return null;
 }
 

@@ -75,7 +75,7 @@ describe.skipIf(!integrationEnabled)('Customers and suppliers', () => {
     expect((await edit('customers', id, { accountId: accounts['1110'] })).body.account_id).toBe(accounts['1110']);
     expect((await edit('customers', id, { isActive: false })).body.is_active).toBe(false);
     const listed = await call(app, 'GET', path('customers'), { token: alice });
-    expect(listed.body.customers.find((c: any) => c.id === id)).toMatchObject({ name: 'Acme Trading', is_active: false });
+    expect(listed.body.customers.find((c: { id: string }) => c.id === id)).toMatchObject({ name: 'Acme Trading', is_active: false });
 
     // An inactive customer gets no new documents.
     const invoice = await call(app, 'POST', path('ar-invoices'), {
@@ -148,7 +148,7 @@ describe.skipIf(!integrationEnabled)('Customers and suppliers', () => {
     expect(all.body).toMatchObject({ updated: before, remaining: 0 });
     expect(all.body.codes).toEqual(expect.arrayContaining(['BF-2', 'BF-3']));
     const listed = (await call(app, 'GET', path('suppliers'), { token: alice })).body.suppliers;
-    for (const id of [bare1, bare2, bare3, set]) expect(listed.find((x: any) => x.id === id).account_id).toBe(accounts['2100']);
+    for (const id of [bare1, bare2, bare3, set]) expect(listed.find((x: { id: string }) => x.id === id).account_id).toBe(accounts['2100']);
     expect((await assign('suppliers', { accountId: accounts['2100'] })).body).toEqual({ updated: 0, codes: [], remaining: 0 });
   });
 
@@ -161,7 +161,7 @@ describe.skipIf(!integrationEnabled)('Customers and suppliers', () => {
 
     const created = await create('suppliers', { code: 'BANK-1', name: 'Paid by bank', accountId: accounts['2100'] });
     const id = created.body.id;
-    const listed = async () => (await call(app, 'GET', path('suppliers'), { token: alice })).body.suppliers.find((x: any) => x.id === id);
+    const listed = async () => (await call(app, 'GET', path('suppliers'), { token: alice })).body.suppliers.find((x: { id: string }) => x.id === id);
     expect(await listed()).toMatchObject({ iban: null, bank_details_changed_at: null, bank_details_changed_by_name: null });
 
     // Other fields leave the stamp alone; bank details set it.

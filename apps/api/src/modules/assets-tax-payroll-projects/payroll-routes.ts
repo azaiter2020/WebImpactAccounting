@@ -22,6 +22,7 @@ import {
   AccountsOut, EmployeeListOut, EmployeeOut, PayslipOut, ReconciliationOut, RemittanceOut, RemittancesOut, RunDetailOut, RunListOut, RunOut, remittanceRow, runRow,
 } from './payroll-schemas.js';
 import { businessToday } from '../../utils/business-day.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * Employees, payroll runs and their journals, paying a run's net pay, paying
@@ -120,7 +121,6 @@ const AccountsSchema = z.object({
 type EntityRequest = FastifyRequest<{ Params: { entityId: string } }>;
 type RunRequest = FastifyRequest<{ Params: { entityId: string; runId: string } }>;
 type LineRequest = FastifyRequest<{ Params: { entityId: string; runId: string; employeeId: string } }>;
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 type AccountRow = { id: string; code: string; account_type: string; is_active: boolean };
 
 /** What a payroll line keeps of how it was worked out. */

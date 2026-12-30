@@ -10,6 +10,8 @@ import {
 import { listEmployees, type Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { listStructure, type StructureItem } from '../lib/structure';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { isRefusal } from '../lib/use-loads';
 
@@ -27,7 +29,7 @@ export function AssetPlacementPanel({ token, entityId, assetId, disposed, canMov
   const [error, setError] = useState('');
   const [form, setForm] = useState<PlacementForm | null>(null);
   const [choices, setChoices] = useState<Choices | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -63,7 +65,7 @@ export function AssetPlacementPanel({ token, entityId, assetId, disposed, canMov
     event.preventDefault();
     if (!form) return;
     const stop = placementProblem(form, now);
-    if (stop) { setProblem(t(`aplace.problem.${stop}`, { date: now?.effectiveDate ?? '' })); return; }
+    if (stop) { setProblem(problemIn(stop === 'unchanged' ? undefined : 'date', t(`aplace.problem.${stop}`, { date: now?.effectiveDate ?? '' }))); return; }
     setBusy(true);
     setProblem('');
     try {
@@ -131,7 +133,7 @@ export function AssetPlacementPanel({ token, entityId, assetId, disposed, canMov
             <label htmlFor="apl-note">{t('aplace.note')}</label>
             <input id="apl-note" maxLength={500} value={form.note} onChange={(e) => change({ ...form, note: e.target.value })} />
           </div>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="apl" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('aplace.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>

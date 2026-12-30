@@ -15,6 +15,7 @@ import { categoryPath, inCategory, listCategories, type ItemCategory } from '../
 import { itemListHref } from '../../lib/item-list-print';
 import Link from 'next/link';
 import { priceSides } from '../../lib/item-prices';
+import { WhenNear } from '../../components/WhenNear';
 import { ItemAccountFields, ItemAccountsEditor, MovementsPanel, ProductionRoleField, SlowStockPanel, StockPanel, StockValuationPanel, WarehousesPanel } from '../../components/InventoryWork';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -54,6 +55,8 @@ export default function InventoryPage() {
   const [asOf, setAsOf] = useState(today);
   const [reconciliation, setReconciliation] = useState<InventoryReconciliation | null>(null);
   const [grni, setGrni] = useState<GrniReconciliation | null>(null);
+  /** The goods received not invoiced are far down the screen: asked for once the reader gets there. */
+  const [grniNear, setGrniNear] = useState(false);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -117,6 +120,9 @@ export default function InventoryPage() {
     }
   }
 
+  // A list that fails to load is an empty one, so this always comes to an end.
+  const listsLoading = !items || !stock;
+
   const loads = useLoads();
   const { settle, watch } = loads;
 
@@ -163,23 +169,26 @@ export default function InventoryPage() {
   const loadReconciliation = useCallback(async (): Promise<InventoryReconciliation | null> => {
     if (!entityId || !asOf) return null;
     const latest = begin();
-    const [data, goods] = await Promise.all([
-      settle('loadInventoryReconciliation', loadInventoryReconciliation(token, entityId, asOf), null),
-      settle('loadGrniReconciliation', loadGrniReconciliation(token, entityId, asOf), null),
-    ]);
-    if (latest()) {
-      setReconciliation(data);
-      setGrni(goods);
-    }
+    const data = await settle('loadInventoryReconciliation', loadInventoryReconciliation(token, entityId, asOf), null);
+    if (latest()) setReconciliation(data);
     return data;
   }, [entityId, token, asOf, settle, begin]);
 
+  const beginGrni = useLatest();
+  const loadGrni = useCallback(async () => {
+    if (!entityId || !asOf || !grniNear) return;
+    const latest = beginGrni();
+    const goods = await settle('loadGrniReconciliation', loadGrniReconciliation(token, entityId, asOf), null);
+    if (latest()) setGrni(goods);
+  }, [entityId, token, asOf, grniNear, settle, beginGrni]);
+
   useEffect(() => { void loadInventory(); }, [loadInventory]);
   useEffect(() => { void loadReconciliation(); }, [loadReconciliation]);
+  useEffect(() => { void loadGrni(); }, [loadGrni]);
   useEffect(() => { void loadStock(); }, [loadStock]);
 
   async function afterMovement() {
-    await Promise.all([loadStock(), loadReconciliation(), loadInventory()]);
+    await Promise.all([loadStock(), loadReconciliation(), loadGrni(), loadInventory()]);
   }
   useEffect(() => {
     if (!entityId || !token) return;
@@ -191,7 +200,7 @@ export default function InventoryPage() {
   async function refresh() {
     setBusy(true);
     setMessage(null);
-    const data = await loadReconciliation();
+    const [data] = await Promise.all([loadReconciliation(), loadGrni()]);
     if (!data) setMessage({ text: t('stk.loadFailed'), ok: false });
     setBusy(false);
   }
@@ -419,20 +428,20 @@ export default function InventoryPage() {
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
             orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} returnableReceipts={returnableReceipts} issueCustomers={issueCustomers} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
-        {entityId && <LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} />}
-        {entityId && <StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} />}
+        {entityId && <WhenNear title={t('lc.title')}><LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} /></WhenNear>}
+        {entityId && <WhenNear title={t('stc.title')}><StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} /></WhenNear>}
         <StockPanel stock={stock} onCard={entityId ? openCard : undefined} items={items ?? []} categories={categories ?? []} />
         {entityId && <StockCardPanel ref={cardPanel} token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} />}
-        {entityId && <ItemPricesPanel token={token} entityId={entityId} items={items ?? []} sides={sides} />}
-        {entityId && <StockValuationPanel token={token} entityId={entityId} />}
-        {entityId && <SlowStockPanel token={token} entityId={entityId} />}
-        {entityId && <ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} />}
+        {entityId && sides.length > 0 && <WhenNear hold={listsLoading} title={t('iprice.title')}><ItemPricesPanel token={token} entityId={entityId} items={items ?? []} sides={sides} /></WhenNear>}
+        {entityId && <WhenNear hold={listsLoading} title={t('stk.val.title')}><StockValuationPanel token={token} entityId={entityId} /></WhenNear>}
+        {entityId && <WhenNear hold={listsLoading} title={t('stk.slow.title')}><SlowStockPanel token={token} entityId={entityId} /></WhenNear>}
+        {entityId && <WhenNear hold={listsLoading} title={t('rord.title')}><ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} /></WhenNear>}
         {entityId && <ItemCategoriesPanel token={token} entityId={entityId} categories={categories} canManage={mayCreate} onChanged={loadInventory} notify={notify} />}
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
 
         {r && <StockLedgerPanel r={r} />}
-        {grni && <GrniPanel g={grni} />}
-        {entityId && <InventoryAccountsPanel token={token} entityId={entityId} accounts={accounts} canEdit={mayManageAccounts} onSaved={() => void loadReconciliation()} />}
+        {entityId && <WhenNear hold={listsLoading} title={t('stk.grni.title')} onNear={() => setGrniNear(true)}>{grni && <GrniPanel g={grni} />}</WhenNear>}
+        {entityId && <WhenNear hold={listsLoading} title={t('stk.acc.title')}><InventoryAccountsPanel token={token} entityId={entityId} accounts={accounts} canEdit={mayManageAccounts} onSaved={() => { void loadReconciliation(); void loadGrni(); }} /></WhenNear>}
       </main>
     </div>
   );

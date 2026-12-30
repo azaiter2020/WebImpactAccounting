@@ -51,11 +51,11 @@ describe('invoices', () => {
 
   it('checks the form, allowing the rate to wait for the approver', () => {
     expect(invoiceFormProblem(filled(), 'ar', parties, 'USD')).toBeNull();
-    expect(invoiceFormProblem(filled({ partyId: 'c2' }), 'ar', parties, 'USD')).toBe('No account has no receivable account: set one on the customer first.');
-    expect(invoiceFormProblem(filled({ dueDate: '2026-12-01' }), 'ar', parties, 'USD')).toMatch(/due date/);
-    expect(invoiceFormProblem(filled({ taxAccountId: '' }), 'ar', parties, 'USD')).toMatch(/tax account/);
-    expect(invoiceFormProblem(filled({ rate: { ...noRate(), rate: '-1' } }), 'ar', parties, 'USD')).toMatch(/positive number/);
-    expect(invoiceFormProblem(filled({ lines: [{ description: '', quantity: '1', unitPrice: '10', taxAmount: '', accountId: '', goodsReceiptId: '' }] }), 'ap', parties, 'USD'))
+    expect(invoiceFormProblem(filled({ partyId: 'c2' }), 'ar', parties, 'USD')?.text).toBe('No account has no receivable account: set one on the customer first.');
+    expect(invoiceFormProblem(filled({ dueDate: '2026-12-01' }), 'ar', parties, 'USD')?.text).toMatch(/due date/);
+    expect(invoiceFormProblem(filled({ taxAccountId: '' }), 'ar', parties, 'USD')?.text).toMatch(/tax account/);
+    expect(invoiceFormProblem(filled({ rate: { ...noRate(), rate: '-1' } }), 'ar', parties, 'USD')?.text).toMatch(/positive number/);
+    expect(invoiceFormProblem(filled({ lines: [{ description: '', quantity: '1', unitPrice: '10', taxAmount: '', accountId: '', goodsReceiptId: '' }] }), 'ap', parties, 'USD')?.text)
       .toBe('Line 1: choose the expense account.');
   });
 
@@ -78,8 +78,8 @@ describe('invoices', () => {
     expect(invoiceFormProblem(form, 'ar', parties, 'USD')).toBeNull();
     expect(invoiceRequest(form, 'ar', parties, 'USD', null).lines[0]).toMatchObject({ discountAmount: '20' });
     expect(invoiceRequest({ ...form, lines: [{ ...form.lines[0]!, discount: '0' }] }, 'ar', parties, 'USD', null).lines[0]).not.toHaveProperty('discountAmount');
-    expect(invoiceFormProblem({ ...form, lines: [{ ...form.lines[0]!, discount: '200.01' }] }, 'ar', parties, 'USD')).toMatch(/Line 1: the discount/);
-    expect(invoiceFormProblem({ ...form, lines: [{ ...form.lines[0]!, discount: 'x' }] }, 'ar', parties, 'USD')).toMatch(/Line 1: the discount/);
+    expect(invoiceFormProblem({ ...form, lines: [{ ...form.lines[0]!, discount: '200.01' }] }, 'ar', parties, 'USD')?.text).toMatch(/Line 1: the discount/);
+    expect(invoiceFormProblem({ ...form, lines: [{ ...form.lines[0]!, discount: 'x' }] }, 'ar', parties, 'USD')?.text).toMatch(/Line 1: the discount/);
     const detail = { lines: [{ lineNumber: 1, description: null, quantity: '4', unitPrice: '50', discountAmount: '20.0000', taxAmount: '18', lineTotal: '198', accountId: 'rev' },
       { lineNumber: 2, description: null, quantity: '1', unitPrice: '5', discountAmount: '0.0000', taxAmount: '0', lineTotal: '5', accountId: 'rev' }] };
     const edit = invoiceEditForm(detail as never);
@@ -219,14 +219,14 @@ describe('receipts and payments', () => {
 
   it('checks the form and builds the request in the cash account currency', () => {
     const form = { ...newSettlementForm('2026-12-20'), partyId: 'c1', number: 'R-1', cashAccountId: 'bank', amount: '1000', allocations: { a: '600', b: '400' } };
-    expect(settlementFormProblem('ar', form, open, eurBank, 'USD')).toBe('Give the exchange rate: how much 1 EUR is in USD.');
+    expect(settlementFormProblem('ar', form, open, eurBank, 'USD')?.text).toBe('Give the exchange rate: how much 1 EUR is in USD.');
     const rated = { ...form, rate: { ...noRate(), rate: '1.15' } };
     expect(settlementFormProblem('ar', rated, open, eurBank, 'USD')).toBeNull();
     // A number left empty: asked for, unless the company numbers receipts.
-    expect(settlementFormProblem('ar', { ...rated, number: ' ' }, open, eurBank, 'USD')).toBe('Give the receipt number.');
+    expect(settlementFormProblem('ar', { ...rated, number: ' ' }, open, eurBank, 'USD')?.text).toBe('Give the receipt number.');
     expect(settlementFormProblem('ar', { ...rated, number: '' }, open, eurBank, 'USD', 'en', true)).toBeNull();
-    expect(settlementFormProblem('ar', { ...rated, allocations: { a: '700' } }, open, eurBank, 'USD')).toMatch(/more than it still owes/);
-    expect(settlementFormProblem('ar', { ...rated, amount: '500' }, open, eurBank, 'USD')).toMatch(/add up to more/);
+    expect(settlementFormProblem('ar', { ...rated, allocations: { a: '700' } }, open, eurBank, 'USD')?.text).toMatch(/more than it still owes/);
+    expect(settlementFormProblem('ar', { ...rated, amount: '500' }, open, eurBank, 'USD')?.text).toMatch(/add up to more/);
     expect(settlementRequest('ap', rated, eurBank, 'USD', 'k')).toEqual({
       supplierId: 'c1', paymentNumber: 'R-1', paymentDate: '2026-12-20', currency: 'EUR', amount: '1000', paymentMethod: 'BANK_TRANSFER',
       cashAccountId: 'bank', allocations: [{ invoiceId: 'a', amount: '600' }, { invoiceId: 'b', amount: '400' }], idempotencyKey: 'k', exchangeRate: '1.15',
@@ -235,7 +235,7 @@ describe('receipts and payments', () => {
 
   it('needs a cheque number for a cheque, and sends the cheque only with that method', () => {
     const form = { ...newSettlementForm('2026-12-20'), partyId: 'c1', number: 'R-1', cashAccountId: 'bank', amount: '100', rate: { ...noRate(), rate: '1.15' }, paymentMethod: 'CHEQUE' };
-    expect(settlementFormProblem('ar', form, open, eurBank, 'USD')).toBe('Enter the cheque number.');
+    expect(settlementFormProblem('ar', form, open, eurBank, 'USD')?.text).toBe('Enter the cheque number.');
     const cheque = { ...form, chequeNumber: ' 100234 ', chequeBank: ' ', chequeDueDate: '2027-01-15' };
     expect(settlementFormProblem('ar', cheque, open, eurBank, 'USD')).toBeNull();
     expect(settlementRequest('ar', cheque, eurBank, 'USD', 'k')).toMatchObject({ cheque: { number: '100234', dueDate: '2027-01-15' } });
@@ -286,7 +286,7 @@ describe('matching supplier invoice lines to goods receipts', () => {
       .toMatchObject({ itemId: 'i1' });
     expect(invoiceRequest(filled({ lines: [{ ...blank, quantity: '1', unitPrice: '2', accountId: 'rev', itemId: 'i1', salesOrderLineId: 'sol-1' }], taxAccountId: '' }), 'ar', parties, 'USD', null).lines[0])
       .not.toHaveProperty('itemId');
-    expect(invoiceFormProblem(filled({ lines: [line, line], taxAccountId: '' }), 'ap', parties, 'USD')).toBe('Line 2: that goods receipt is already on line 1 or above; a receipt is invoiced once.');
+    expect(invoiceFormProblem(filled({ lines: [line, line], taxAccountId: '' }), 'ap', parties, 'USD')?.text).toBe('Line 2: that goods receipt is already on line 1 or above; a receipt is invoiced once.');
   });
 
   it('reads receipts and edits from the draft being edited', async () => {
@@ -369,11 +369,11 @@ describe('in Arabic', () => {
   it('explains invoice and settlement problems and names statuses and methods in Arabic; English unchanged', async () => {
     const lib = await import('./ar-ap');
     const form = { ...lib.newInvoiceForm('2026-12-10', 'LBP'), partyId: '' };
-    expect(lib.invoiceFormProblem(form, 'ar', [], 'LBP', 'ar')).toBe('اختر العميل.');
-    expect(lib.invoiceFormProblem(form, 'ap', [], 'LBP', 'ar')).toBe('اختر المورد.');
-    expect(lib.invoiceFormProblem(form, 'ar', [], 'LBP')).toBe('Choose the customer.');
-    expect(lib.rateProblem({ rate: '', rateId: null, recordedRate: null }, 'USD', 'LBP', true, 'ar')).toBe('أدخل سعر الصرف: كم تساوي وحدة USD بـLBP.');
-    expect(lib.settlementFormProblem('ap', lib.newSettlementForm('2026-12-10'), [], undefined, 'LBP', 'ar')).toBe('اختر المورد.');
+    expect(lib.invoiceFormProblem(form, 'ar', [], 'LBP', 'ar')?.text).toBe('اختر العميل.');
+    expect(lib.invoiceFormProblem(form, 'ap', [], 'LBP', 'ar')?.text).toBe('اختر المورد.');
+    expect(lib.invoiceFormProblem(form, 'ar', [], 'LBP')?.text).toBe('Choose the customer.');
+    expect(lib.rateProblem({ rate: '', rateId: null, recordedRate: null }, 'USD', 'LBP', true, 'ar')?.text).toBe('أدخل سعر الصرف: كم تساوي وحدة USD بـLBP.');
+    expect(lib.settlementFormProblem('ap', lib.newSettlementForm('2026-12-10'), [], undefined, 'LBP', 'ar')?.text).toBe('اختر المورد.');
     expect(lib.invoiceStatusLabel('PAID', 'ar')).toBe('مدفوعة');
     expect(lib.paymentMethodLabel('CHEQUE', 'ar')).toBe('شيك');
     expect(lib.paymentMethodLabel('BARTER', 'ar')).toBe('BARTER');

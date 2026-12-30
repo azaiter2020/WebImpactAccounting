@@ -134,7 +134,7 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
   const tb = (query: string, tok = token) =>
     call(app, 'GET', `/entities/${T.entityId}/reports/trial-balance?${query}`, { token: tok });
   /** code -> [opening Dr, opening Cr, period Dr, period Cr, closing Dr, closing Cr] */
-  const table = (body: any) => Object.fromEntries(body.accounts.map((a: any) => [
+  const table = (body: { accounts: Array<{ accountCode: string; openingDebit: number; openingCredit: number; periodDebit: number; periodCredit: number; closingDebit: number; closingCredit: number }> }) => Object.fromEntries(body.accounts.map((a) => [
     a.accountCode, [a.openingDebit, a.openingCredit, a.periodDebit, a.periodCredit, a.closingDebit, a.closingCredit],
   ]));
 
@@ -208,7 +208,7 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
     const lines = (code: string, query: string, tok = token, accountId = accounts[code]) =>
       call(app, 'GET', `/entities/${T.entityId}/reports/trial-balance/accounts/${accountId}/lines?${query}`, { token: tok });
     /** [date, debit, credit, running balance] per line */
-    const rows = (body: any) => body.lines.map((l: any) => [l.accountingDate, l.debit, l.credit, l.runningBalance]);
+    const rows = (body: { lines: Array<{ accountingDate: string; debit: number; credit: number; runningBalance: number }> }) => body.lines.map((l) => [l.accountingDate, l.debit, l.credit, l.runningBalance]);
 
     it("lists an account's posted lines in the window, from its opening balance", async () => {
       const res = await lines('1000', `periodId=${T.periodId}`);
@@ -237,7 +237,7 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
           expect(res.body.opening).toEqual({ debit: a.openingDebit, credit: a.openingCredit });
           expect(res.body.period).toEqual({ debit: a.periodDebit, credit: a.periodCredit });
           expect(res.body.closing).toEqual({ debit: a.closingDebit, credit: a.closingCredit });
-          const sum = (k: 'debit' | 'credit') => res.body.lines.reduce((t: number, l: any) => t + l[k], 0);
+          const sum = (k: 'debit' | 'credit') => res.body.lines.reduce((t: number, l: { debit: number; credit: number }) => t + l[k], 0);
           expect([sum('debit'), sum('credit')]).toEqual([a.periodDebit, a.periodCredit]);
           const last = res.body.lines.at(-1);
           if (last) expect(last.runningBalance).toBe(a.closingDebit - a.closingCredit);
@@ -295,7 +295,7 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/trial-bala
       const original = await journal('2026-12-20', T.periodId, '1000', '4000', 50, 'REVERSED');
       const reversal = await journal('2026-12-21', T.periodId, '4000', '1000', 50, 'POSTED');
       const res = await lines('1000', `periodId=${T.periodId}`);
-      expect(res.body.lines.map((l: any) => [l.journalId, l.journalStatus, l.runningBalance])).toEqual([
+      expect(res.body.lines.map((l: { journalId: string; journalStatus: string; runningBalance: number }) => [l.journalId, l.journalStatus, l.runningBalance])).toEqual([
         [expect.any(String), 'POSTED', 1050],
         [expect.any(String), 'POSTED', 1130],
         [original, 'REVERSED', 1180],

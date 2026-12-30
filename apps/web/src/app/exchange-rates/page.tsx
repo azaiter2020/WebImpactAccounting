@@ -18,6 +18,7 @@ import {
 import { listCurrencies, type Currency } from '../../lib/currencies';
 import { localToday } from '../../lib/periods';
 import { listEntities } from '../../lib/session';
+import { FormProblem } from '../../components/FormProblem';
 
 
 export default function ExchangeRatesPage() {
@@ -236,7 +237,7 @@ export default function ExchangeRatesPage() {
                   {' '}{t(move > 0 ? 'xr.moveAbove' : 'xr.moveBelow', { pct: Math.abs(move * 100).toFixed(1) })}
                 </label>
               )}
-              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              <FormProblem problem={submitted && problem} form="xr" />
               {submitted && !problem && move !== null && !confirmed && <p className="error full-line" role="alert">{t('xr.confirm')}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={!token || busy}>{t('xr.recordButton')}</button>

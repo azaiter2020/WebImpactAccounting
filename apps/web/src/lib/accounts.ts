@@ -6,6 +6,7 @@
 
 import { readApiError, type ApiError } from './api-error';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
@@ -183,16 +184,16 @@ export function newAccountForm(today: string, accountType: AccountType = 'ASSET'
 }
 
 /** What stops the form from being sent, or null. Mirrors the server's own checks. */
-export function newAccountProblem(form: NewAccountForm, accounts: Account[], locale: Locale = 'en'): string | null {
+export function newAccountProblem(form: NewAccountForm, accounts: Account[], locale: Locale = 'en'): Problem | null {
   const code = form.code.trim();
-  if (!code) return translate(locale, 'acc.problem.code');
-  if (code.length > 50) return translate(locale, 'acc.problem.codeLong');
-  if (accounts.some((a) => a.code === code)) return translate(locale, 'acc.problem.exists', { code });
-  if (!form.name.trim()) return translate(locale, 'acc.problem.name');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.activeFrom)) return translate(locale, 'acc.problem.from');
+  if (!code) return problemIn('code', translate(locale, 'acc.problem.code'));
+  if (code.length > 50) return problemIn('code', translate(locale, 'acc.problem.codeLong'));
+  if (accounts.some((a) => a.code === code)) return problemIn('code', translate(locale, 'acc.problem.exists', { code }));
+  if (!form.name.trim()) return problemIn('name', translate(locale, 'acc.problem.name'));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.activeFrom)) return problemIn('from', translate(locale, 'acc.problem.from'));
   if (form.parentId && !parentChoices(accounts, form.accountType).some((a) => a.id === form.parentId)) {
     const type = typeLabel(form.accountType, locale);
-    return translate(locale, 'acc.problem.parent', { type: locale === 'en' ? type.toLowerCase() : type });
+    return problemIn('parent', translate(locale, 'acc.problem.parent', { type: locale === 'en' ? type.toLowerCase() : type }));
   }
   return null;
 }

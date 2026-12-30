@@ -44,15 +44,15 @@ describe('a new claim form', () => {
 describe('checking the form', () => {
   it('names the first thing missing, line by line', () => {
     expect(claimFormProblem(filled())).toBeNull();
-    expect(claimFormProblem({ ...filled(), employeeId: '' })).toBe('Choose the employee.');
-    expect(claimFormProblem({ ...filled(), payableAccountId: '' })).toBe('Choose the claims payable account.');
-    expect(claimFormProblem({ ...filled(), lines: [] })).toBe('Add at least one expense.');
+    expect(claimFormProblem({ ...filled(), employeeId: '' })?.text).toBe('Choose the employee.');
+    expect(claimFormProblem({ ...filled(), payableAccountId: '' })?.text).toBe('Choose the claims payable account.');
+    expect(claimFormProblem({ ...filled(), lines: [] })?.text).toBe('Add at least one expense.');
     const f = filled();
     f.lines[1]!.expenseDate = '2026-12-11';
-    expect(claimFormProblem(f)).toBe('Expense 2 is dated after the claim.');
+    expect(claimFormProblem(f)?.text).toBe('Expense 2 is dated after the claim.');
     const g = filled();
     g.lines[0]!.amount = '0';
-    expect(claimFormProblem(g, 'ar')).toBe('المصروف 1: أدخل مبلغاً أكبر من صفر.');
+    expect(claimFormProblem(g, 'ar')?.text).toBe('المصروف 1: أدخل مبلغاً أكبر من صفر.');
   });
 
   it('totals the readable amounts and sends trimmed lines with no project as null', () => {
@@ -92,8 +92,8 @@ describe('what may be done with a claim', () => {
     const pay: PayForm = { cashAccountId: 'c1', date: '2026-12-12', paymentNumber: 'EC-PAY-1', reference: '', advances: [] };
     const claim = { claimDate: '2026-12-10', total: '65.5000' };
     expect(payFormProblem(pay, claim)).toBeNull();
-    expect(payFormProblem({ ...pay, date: '2026-12-09' }, claim)).toBe("The payment can't be dated before the claim.");
-    expect(payFormProblem({ ...pay, paymentNumber: ' ' }, claim)).toBe('Enter the payment number.');
+    expect(payFormProblem({ ...pay, date: '2026-12-09' }, claim)?.text).toBe("The payment can't be dated before the claim.");
+    expect(payFormProblem({ ...pay, paymentNumber: ' ' }, claim)?.text).toBe('Enter the payment number.');
     // With an employee cash series the number may be left empty: the next one is taken.
     expect(payFormProblem({ ...pay, paymentNumber: ' ' }, claim, 'en', true)).toBeNull();
   });
@@ -121,7 +121,7 @@ describe('setting advances against a claim', () => {
       advances: [{ advanceId: 'a1', amount: '50' }, { advanceId: 'a2', amount: '15.5' }],
     });
     const partly = pay(suggestAdvances(open.slice(0, 1), '65.5000'));
-    expect(payFormProblem(partly, claim)).toBe('Choose the cash or bank account.');
+    expect(payFormProblem(partly, claim)?.text).toBe('Choose the cash or bank account.');
     const withCash = { ...partly, cashAccountId: 'c1', paymentNumber: ' P-1 ' };
     expect(payRequest(withCash, claim, 'k')).toEqual({
       expectedVersion: 4, date: '2026-12-12', idempotencyKey: 'k', advances: [{ advanceId: 'a1', amount: '50' }], cashAccountId: 'c1', paymentNumber: 'P-1',
@@ -129,9 +129,9 @@ describe('setting advances against a claim', () => {
   });
 
   it('refuses more than an advance has open, or more than the claim', () => {
-    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '50.0000', amount: '50.01' }]), claim)).toBe("Advance EA-000001 doesn't have that much open.");
-    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '50.0000', amount: '-1' }]), claim)).toBe('Advance EA-000001: enter zero or more.');
-    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '90.0000', amount: '70' }]), claim, 'ar')).toBe('مجموع السلف أكثر من المطالبة.');
+    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '50.0000', amount: '50.01' }]), claim)?.text).toBe("Advance EA-000001 doesn't have that much open.");
+    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '50.0000', amount: '-1' }]), claim)?.text).toBe('Advance EA-000001: enter zero or more.');
+    expect(payFormProblem(pay([{ advanceId: 'a1', number: 'EA-000001', open: '90.0000', amount: '70' }]), claim, 'ar')?.text).toBe('مجموع السلف أكثر من المطالبة.');
   });
 });
 

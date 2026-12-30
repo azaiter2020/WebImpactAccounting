@@ -43,7 +43,13 @@ const SELECT = `
   JOIN "user" u ON u.id = s.emailed_by
   LEFT JOIN email_message m ON m.id = s.email_message_id`;
 
-const out = (r: any): z.infer<typeof StatementEmailSchema> => ({
+/** A row of SELECT. */
+type StatementEmailRow = {
+  id: string; period_from: string; period_to: string; currency: string; closing_balance: string; language: 'en' | 'ar';
+  emailed_to: string; emailed_at: string; emailed_by: string; status: string | null; by_name: string | null;
+};
+
+const out = (r: StatementEmailRow): z.infer<typeof StatementEmailSchema> => ({
   id: r.id, from: r.period_from, to: r.period_to, currency: r.currency, closingBalance: Money.toString(r.closing_balance),
   language: r.language, emailedTo: r.emailed_to, emailedAt: new Date(r.emailed_at).toISOString(),
   emailedBy: { id: r.emailed_by, name: r.by_name ?? '' }, status: r.status ?? null,

@@ -12,6 +12,8 @@ import {
   type LandedCost, type LandedCostForm, type LandedReceipt,
 } from '../lib/landed-costs';
 import { localToday } from '../lib/periods';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 
@@ -35,7 +37,7 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
   // The landed cost series: one posted without a number takes its next one.
   const series = useSeries(token, entityId, 'LANDED_COST', canPost, key);
   const [preview, setPreview] = useState<LandedCost | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const [posted, setPosted] = useState<LandedCost | null>(null);
 
@@ -92,7 +94,7 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
     e.preventDefault();
     if (!form) return;
     const request = landedCostRequest(form, receipts ?? [], key, dryRun, series !== null);
-    if ('problem' in request) { setProblem(t(`lc.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setProblem(problemIn(request.problem === 'receipts' ? undefined : request.problem === 'beforeReceipt' ? 'date' : request.problem, t(`lc.problem.${request.problem}`))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -211,7 +213,7 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
             ))}
           </fieldset>
 
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="lc" />
           {preview && (
             <div className="full-line">
               <div className="table-wrap">

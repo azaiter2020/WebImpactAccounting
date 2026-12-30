@@ -13,6 +13,7 @@ import { refundPrintHref } from '../lib/refund-print';
 import {
   createRefund, listRefunds, newRefundForm, refundAccounts, refundProblem, refundRequest, type Refund, type RefundForm, type RefundSource,
 } from '../lib/refunds';
+import { FormProblem } from './FormProblem';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `rf-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -157,7 +158,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
             <label htmlFor={`${id}-reference`}>{t('refund.reference')}</label>
             <input id={`${id}-reference`} value={form.reference} onChange={(e) => edit({ reference: e.target.value })} />
           </div>
-          {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={submitted && problem} form="id" />
           <div className="actions full-line">
             <button className="button" type="submit" disabled={busy}>{t(`refund.${kind}.save`)}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>

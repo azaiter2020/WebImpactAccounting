@@ -29,6 +29,7 @@ import {
 import type { MessageKey } from '../../../lib/i18n';
 import { localToday } from '../../../lib/periods';
 import { useLatest } from '../../../lib/use-loads';
+import { FormProblem } from '../../../components/FormProblem';
 
 const STATUS_TONE: Record<ClaimStatus, string> = {
   DRAFT: 'tone-neutral', SUBMITTED: 'tone-warning', REJECTED: 'tone-danger', APPROVED: 'tone-info', PAID: 'tone-success', CANCELLED: 'tone-neutral',
@@ -250,7 +251,7 @@ export default function ExpenseClaimsPage() {
             <h2>{editor.kind === 'new' ? t('ec.newTitle') : t('ec.editTitle', { number: editor.claim.number })}</h2>
             <p className="muted">{t('ec.formIntro')}</p>
             <ClaimFields form={editor.form} choices={choices} onChange={(form) => setEditor({ ...editor, form })} />
-            {submitted && problem && <p className="error" role="alert">{problem}</p>}
+            <FormProblem problem={submitted && problem} form="ec" className="error" />
             <div className="actions">
               <button className="button" type="button" disabled={busy} onClick={() => void save()}>{t('ec.save')}</button>
               <button className="button secondary" type="button" onClick={() => setEditor(null)}>{t('ec.close')}</button>
@@ -343,7 +344,7 @@ export default function ExpenseClaimsPage() {
                           <tr key={a.advanceId}>
                             <td>{a.number}</td>
                             <td className="number">{formatAmount(a.open)}</td>
-                            <td><input aria-label={`${t('ec.advanceUse')} ${a.number}`} className="number" inputMode="decimal" value={a.amount}
+                            <td><input id={`ec-advance-${a.number}`} aria-label={`${t('ec.advanceUse')} ${a.number}`} className="number" inputMode="decimal" value={a.amount}
                               onChange={(e) => setPayForm({ ...payForm, advances: payForm.advances.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)) })} /></td>
                           </tr>
                         ))}
@@ -376,7 +377,7 @@ export default function ExpenseClaimsPage() {
                   <input id="ec-pay-reference" maxLength={255} value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
                 </div>
                 </>}
-                {submitted && payProblem && <p className="error full-line" role="alert">{payProblem}</p>}
+                <FormProblem problem={submitted && payProblem} form="ec" />
                 <div className="actions full-line">
                   <button className="button" type="button" disabled={busy} onClick={() => void pay(selected)}>{t('ec.payConfirm')}</button>
                   <button className="button secondary" type="button" onClick={() => setPayForm(null)}>{t('ec.close')}</button>
@@ -482,21 +483,21 @@ function ClaimFields({ form, choices, onChange }: { form: ClaimForm; choices: Cl
           <tbody>
             {form.lines.map((l, i) => (
               <tr key={i}>
-                <td><input aria-label={`${t('ec.col.date')} ${i + 1}`} type="date" value={l.expenseDate} onChange={(e) => setLine(i, { expenseDate: e.target.value })} /></td>
+                <td><input id={`ec-line-${i + 1}-date`} aria-label={`${t('ec.col.date')} ${i + 1}`} type="date" value={l.expenseDate} onChange={(e) => setLine(i, { expenseDate: e.target.value })} /></td>
                 <td>
-                  <select aria-label={`${t('ec.col.account')} ${i + 1}`} value={l.accountId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
+                  <select id={`ec-line-${i + 1}-account`} aria-label={`${t('ec.col.account')} ${i + 1}`} value={l.accountId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
                     <option value="">{t('ec.choose')}</option>
                     {choices.expenseAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} {accountName({ nameEn: a.nameEn, nameAr: a.nameAr ?? '' }, locale)}</option>)}
                   </select>
                 </td>
-                <td><input aria-label={`${t('ec.col.description')} ${i + 1}`} maxLength={500} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
+                <td><input id={`ec-line-${i + 1}-description`} aria-label={`${t('ec.col.description')} ${i + 1}`} maxLength={500} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
                 <td>
                   <select aria-label={`${t('ec.col.project')} ${i + 1}`} value={l.projectId} onChange={(e) => setLine(i, { projectId: e.target.value })}>
                     <option value="">—</option>
                     {choices.projects.map((p) => <option key={p.id} value={p.id}>{p.code ? `${p.code} ` : ''}{p.name}</option>)}
                   </select>
                 </td>
-                <td><input aria-label={`${t('ec.col.amount')} ${i + 1}`} className="number" inputMode="decimal" value={l.amount} onChange={(e) => setLine(i, { amount: e.target.value })} /></td>
+                <td><input id={`ec-line-${i + 1}-amount`} aria-label={`${t('ec.col.amount')} ${i + 1}`} className="number" inputMode="decimal" value={l.amount} onChange={(e) => setLine(i, { amount: e.target.value })} /></td>
                 <td>
                   <button className="button secondary" type="button" disabled={form.lines.length <= 1}
                     onClick={() => onChange({ ...form, lines: form.lines.filter((_, j) => j !== i) })}>{t('ec.removeLine')}</button>

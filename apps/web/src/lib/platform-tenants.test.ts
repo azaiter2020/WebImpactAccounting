@@ -53,8 +53,8 @@ describe('platform tenants', () => {
   });
 
   it('checks the administrator form and sends it trimmed', async () => {
-    expect(administratorFormProblem(newAdministratorForm())).toBe('Give a valid email address');
-    expect(administratorFormProblem({ ...newAdministratorForm(), email: 'maya@cedar.test' })).toBe('Give the first and last name');
+    expect(administratorFormProblem(newAdministratorForm())?.text).toBe('Give a valid email address');
+    expect(administratorFormProblem({ ...newAdministratorForm(), email: 'maya@cedar.test' })?.text).toBe('Give the first and last name');
     expect(administratorFormProblem({ email: 'maya@cedar.test', firstName: 'Maya', lastName: 'Khoury', language: 'ar' })).toBeNull();
     let sent: { url?: string; body?: unknown } = {};
     const fetcher = (async (url: string, init: { body?: unknown }) => {
@@ -66,10 +66,10 @@ describe('platform tenants', () => {
   });
 
   it('checks the form as the server does', () => {
-    expect(tenantFormProblem(newTenantForm())).toBe('Give the tenant a name');
-    expect(tenantFormProblem({ ...newTenantForm(), name: 'x'.repeat(256) })).toMatch(/255/);
+    expect(tenantFormProblem(newTenantForm())?.text).toBe('Give the tenant a name');
+    expect(tenantFormProblem({ ...newTenantForm(), name: 'x'.repeat(256) })?.text).toMatch(/255/);
     expect(tenantFormProblem({ ...newTenantForm(), name: 'Cedar' })).toBeNull();
-    expect(tenantFormProblem(newTenantForm(), 'ar')).not.toBe('Give the tenant a name');
+    expect(tenantFormProblem(newTenantForm(), 'ar')?.text).not.toBe('Give the tenant a name');
   });
 
   it('sends only what changed', () => {

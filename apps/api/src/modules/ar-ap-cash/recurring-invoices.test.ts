@@ -101,7 +101,7 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
     expect(again.status).toBe(409);
     expect(again.body.code).toBe('recurring_invoice_code_taken');
 
-    expect((await call(app, 'GET', path(), { token: auditor.token })).body.recurringInvoices.map((r: any) => r.code)).toEqual(['SUPPORT']);
+    expect((await call(app, 'GET', path(), { token: auditor.token })).body.recurringInvoices.map((r: { code: string }) => r.code)).toEqual(['SUPPORT']);
     expect((await create(auditor.token, { code: 'X' })).status).toBe(403);
   });
 
@@ -165,7 +165,7 @@ describe.skipIf(!integrationEnabled)('recurring customer invoices', () => {
     expect(t).toMatchObject({ status: 'PAUSED', nextDate: '2027-01-31', lastError: { code: 'party_inactive' } });
     expect(t.occurrences[0]).toMatchObject({ date: '2027-01-31', outcome: 'FAILED', invoice: null, error: { code: 'party_inactive' } });
     const told = await data.owner.query(`SELECT user_id FROM notification WHERE dedupe_key = $1`, [`recurring-invoice-paused:${supportId}`]);
-    expect(told.rows.map((r: any) => r.user_id)).toEqual([clerk.id]);
+    expect(told.rows.map((r: { user_id: string }) => r.user_id)).toEqual([clerk.id]);
     expect(await due('2027-01-31')).toEqual([]);
 
     // Still inactive: resuming says why.

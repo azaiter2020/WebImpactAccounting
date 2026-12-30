@@ -6,6 +6,8 @@ import { errorText } from '../lib/api-error';
 import { localToday } from '../lib/periods';
 import { getLebanonPack, lbpRateProblem, loadLebanonAnnualLeave, loadLebanonPayrollItems, loadLebanonTaxCodes, indemnityFor, noticeFor, sickLeaveFor, type LebanonPack } from '../lib/rule-pack';
 import { formatAmount } from '../lib/amounts';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 
 type Props = { token: string | null; entityId: string; part: 'taxCodes' | 'payrollItems'; onLoaded: () => Promise<void> | void };
@@ -20,7 +22,7 @@ export function LebanonPackPanel({ token, entityId, part, onLoaded }: Props) {
   const [from, setFrom] = useState(localToday(new Date()));
   const [rate, setRate] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [done, setDone] = useState('');
 
   async function open() {
@@ -32,7 +34,7 @@ export function LebanonPackPanel({ token, entityId, part, onLoaded }: Props) {
 
   async function load(event: FormEvent) {
     event.preventDefault();
-    if (needsRate && lbpRateProblem(rate)) { setError(t('lp.rateProblem')); return; }
+    if (needsRate && lbpRateProblem(rate)) { setError(problemIn('rate', t('lp.rateProblem'))); return; }
     setBusy(true);
     setError('');
     setDone('');
@@ -58,7 +60,7 @@ export function LebanonPackPanel({ token, entityId, part, onLoaded }: Props) {
     <details className="panel no-print" onToggle={(e) => { if (e.currentTarget.open) void open(); }}>
       <summary><strong>{t(part === 'taxCodes' ? 'lp.titleTax' : 'lp.titlePayroll')}</strong></summary>
       <p className="note" role="note">{t('lp.unreviewed')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <FormProblem problem={error} form="lp" className="error" />
       {done && <p className="success" role="status">{done}</p>}
       {!pack && !error && <p className="muted">{t('lp.loading')}</p>}
       {pack && (

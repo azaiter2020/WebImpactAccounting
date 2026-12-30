@@ -32,6 +32,7 @@ import {
   updateParty, updatePartyRequest, type PartyForm, type PartyRecord,
 } from '../lib/parties';
 import { useLoads } from '../lib/use-loads';
+import { FormProblem } from './FormProblem';
 
 /** Customers (kind 'ar') or suppliers (kind 'ap'): the list, a new one, and editing one. */
 export function PartiesScreen({ kind }: { kind: Kind }) {
@@ -312,7 +313,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                   <span className="muted">{t(`party.${kind}.inactiveNote`)}</span>
                 </div>
               )}
-              {problem && <p className="warning-text full-line">{problem}</p>}
+              <FormProblem hint problem={problem} form="party" className="warning-text full-line" />
               <div className="actions">
                 <button className="button" type="submit" disabled={saving || problem !== null}>{saving ? t('party.saving') : editing.record ? t('party.save') : t(`party.${kind}.create`)}</button>
                 <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('party.cancel')}</button>

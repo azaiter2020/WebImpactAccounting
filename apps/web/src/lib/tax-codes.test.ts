@@ -18,12 +18,12 @@ describe('formProblem', () => {
   const form = { ...emptyForm(), code: 'VAT11', nameEn: 'VAT', rate: '11', effectiveFrom: '2026-01-01' };
   it('accepts a complete form and names the first problem otherwise, in the locale', () => {
     expect(formProblem(form)).toBeNull();
-    expect(formProblem({ ...form, code: ' ' })).toBe('Give the code, such as VAT11.');
-    expect(formProblem({ ...form, rate: '101' })).toMatch(/from 0 to 100/);
-    expect(formProblem({ ...form, rate: '7.12345' })).toMatch(/four decimals/);
-    expect(formProblem({ ...form, rate: '-1' })).toMatch(/from 0 to 100/);
-    expect(formProblem({ ...form, effectiveTo: '2025-12-31' })).toBe('The end date is before the start date.');
-    expect(formProblem({ ...form, nameEn: '' }, 'ar')).toBe('أدخل الاسم بالإنجليزية.');
+    expect(formProblem({ ...form, code: ' ' })?.text).toBe('Give the code, such as VAT11.');
+    expect(formProblem({ ...form, rate: '101' })?.text).toMatch(/from 0 to 100/);
+    expect(formProblem({ ...form, rate: '7.12345' })?.text).toMatch(/four decimals/);
+    expect(formProblem({ ...form, rate: '-1' })?.text).toMatch(/from 0 to 100/);
+    expect(formProblem({ ...form, effectiveTo: '2025-12-31' })?.text).toBe('The end date is before the start date.');
+    expect(formProblem({ ...form, nameEn: '' }, 'ar')?.text).toBe('أدخل الاسم بالإنجليزية.');
   });
 });
 
@@ -50,9 +50,9 @@ describe('new rates', () => {
 
   it('starts a new rate after the current version', () => {
     expect(newRateProblem(code(), '12', '2026-07-01')).toBeNull();
-    expect(newRateProblem(code(), '12', '2026-01-01')).toMatch(/after 2026-01-01/);
-    expect(newRateProblem(code({ effectiveTo: '2026-06-30' }), '12', '2026-06-30')).toMatch(/until 2026-06-30/);
-    expect(newRateProblem(code(), '', '2026-07-01')).toMatch(/percentage/);
+    expect(newRateProblem(code(), '12', '2026-01-01')?.text).toMatch(/after 2026-01-01/);
+    expect(newRateProblem(code({ effectiveTo: '2026-06-30' }), '12', '2026-06-30')?.text).toMatch(/until 2026-06-30/);
+    expect(newRateProblem(code(), '', '2026-07-01')?.text).toMatch(/percentage/);
   });
 
   it('ends the current version the day before, then adds the new one', async () => {

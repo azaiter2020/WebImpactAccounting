@@ -8,6 +8,8 @@ import {
   blankContact, contactForm, contactProblem, listContacts, removeContact, saveContact, type ContactForm, type PartyContact,
 } from '../lib/party-contacts';
 import { ConfirmButton } from './ConfirmButton';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 
 /** The people to deal with at one customer or supplier: listed for anyone who reads them, changed by those who edit the party. */
@@ -18,7 +20,7 @@ export function PartyContactsPanel({ token, entityId, kind, party, canEdit, onCl
   const [contacts, setContacts] = useState<PartyContact[] | null>(null);
   const [error, setError] = useState('');
   const [form, setForm] = useState<{ id: string | null; f: ContactForm } | null>(null);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -36,7 +38,7 @@ export function PartyContactsPanel({ token, entityId, kind, party, canEdit, onCl
     e.preventDefault();
     if (!form) return;
     const p = contactProblem(form.f);
-    if (p) { setProblem(t(`pcon.problem.${p}`)); return; }
+    if (p) { setProblem(problemIn(p, t(`pcon.problem.${p}`))); return; }
     setBusy(true);
     try {
       const saved = await saveContact(token, entityId, kind, party.id, form.id, form.f);
@@ -102,7 +104,7 @@ export function PartyContactsPanel({ token, entityId, kind, party, canEdit, onCl
             </label>
             <span className="muted">{t('pcon.primaryNote')}</span>
           </div>
-          {problem && <p className="warning-text full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="pcon" className="warning-text full-line" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('pcon.save')}</button>
             <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('p4.cancel')}</button>

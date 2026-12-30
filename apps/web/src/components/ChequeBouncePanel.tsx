@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { FormProblem } from './FormProblem';
+import { problemIn } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { errorText } from '../lib/api-error';
 import { RETURN_WORDS, bounceCheque, bounceProblem, type ChequeBounce } from '../lib/cheques';
@@ -69,13 +71,13 @@ export function ChequeBouncePanel({ kind = 'ar', token, entityId, receipt, onBou
       <div className="field">
         <label htmlFor="bounce-date">{t(words.date)}</label>
         <input id="bounce-date" type="date" required min={receipt.date} value={form.date}
-          aria-invalid={submitted && problem !== null} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          onChange={(e) => setForm({ ...form, date: e.target.value })} />
       </div>
       <div className="field">
         <label htmlFor="bounce-reason">{t('chq.bounceReason')}</label>
         <input id="bounce-reason" maxLength={500} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
       </div>
-      {submitted && problem && <p className="error full-line" role="alert">{t(problem, { date: receipt.date })}</p>}
+      {submitted && problem && <FormProblem form="bounce" problem={problemIn('date', t(problem, { date: receipt.date }))} />}
       {error && <p className="error full-line" role="alert">{error}</p>}
       <div className="actions full-line">
         <button className="button" type="submit" disabled={busy}>{t(words.save)}</button>

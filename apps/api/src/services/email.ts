@@ -86,7 +86,7 @@ export function logTransport(log: { info: (obj: object, msg: string) => void }):
  * TLS certificates are verified (nodemailer's default; not overridable here).
  */
 export async function smtpTransport(smtpUrl: string): Promise<EmailTransport> {
-  let nodemailer: any;
+  let nodemailer: typeof import('nodemailer');
   try {
     // Named in the import itself, so the worker's bundle (docker/Dockerfile.worker) carries it.
     nodemailer = await import('nodemailer');

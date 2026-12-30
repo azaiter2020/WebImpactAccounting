@@ -54,7 +54,7 @@ describe.skipIf(!integrationEnabled)('fiscal years', () => {
     expect(res.body).toMatchObject({
       name: 'FY2027', year: 2027, startDate: '2027-01-01', endDate: '2027-12-31', isActive: true, periodCount: 12, periodStates: { FUTURE: 12 },
     });
-    expect(res.body.periods.map((p: any) => [p.periodNumber, p.name, p.startDate, p.endDate, p.state])[1])
+    expect(res.body.periods.map((p: { periodNumber: number; name: string | null; startDate: string; endDate: string; state: string }) => [p.periodNumber, p.name, p.startDate, p.endDate, p.state])[1])
       .toEqual([2, 'February 2027', '2027-02-01', '2027-02-28', 'FUTURE']);
     expect(res.body.periods.at(-1)).toMatchObject({ periodNumber: 12, name: 'December 2027', endDate: '2027-12-31', fiscalYear: 2027 });
   });
@@ -103,11 +103,11 @@ describe.skipIf(!integrationEnabled)('fiscal years', () => {
   it('lists the years newest first and shows one with its periods', async () => {
     const list = await call(app, 'GET', `/entities/${T.entityId}/fiscal-years`, { token: clerk });
     expect(list.status).toBe(200);
-    expect(list.body.fiscalYears.map((y: any) => [y.year, y.periodCount, y.periodStates])).toEqual([
+    expect(list.body.fiscalYears.map((y: { year: number; periodCount: number; periodStates: Record<string, number> }) => [y.year, y.periodCount, y.periodStates])).toEqual([
       [2029, 12, { FUTURE: 12 }], [2027, 12, { FUTURE: 12 }], [2026, 1, { OPEN: 1 }], [2025, 2, { FUTURE: 2 }],
     ]);
     const one = await call(app, 'GET', `/entities/${T.entityId}/fiscal-years/${ids['2025']}`, { token: clerk });
-    expect(one.body.periods.map((p: any) => p.name)).toEqual(['July 2025', null]);
+    expect(one.body.periods.map((p: { name: string | null }) => p.name)).toEqual(['July 2025', null]);
   });
 
   it('deletes a year only while nothing has happened in it', async () => {

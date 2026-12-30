@@ -9,6 +9,7 @@ import { readApiError } from './api-error';
 import { amountString, parseAmount, scaledAmount } from './amounts';
 import { translate, type Locale } from './i18n';
 import { formatIban } from '@impact-erp/domain/bank-account';
+import { problemIn, type Problem } from './form-problem';
 
 export type RunStatus = 'DRAFT' | 'RELEASED' | 'CANCELLED';
 type Person = { id: string; name: string };
@@ -160,20 +161,20 @@ export function pickedTotals(form: RunForm, invoices: ProposedInvoice[]): { tota
 }
 
 /** What stops the run being saved, in words; null when it can be. */
-export function runFormProblem(form: RunForm, invoices: ProposedInvoice[] | null, locale: Locale = 'en', /** The company numbers these left empty. */ numbered = false): string | null {
+export function runFormProblem(form: RunForm, invoices: ProposedInvoice[] | null, locale: Locale = 'en', /** The company numbers these left empty. */ numbered = false): Problem | null {
   const tr = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) => translate(locale, key, values);
-  if (!form.runNumber.trim() && !numbered) return tr('prun.problem.number');
-  if (!form.cashAccountId) return tr('prun.problem.account');
-  if (!form.paymentDate) return tr('prun.problem.date');
-  if (!invoices) return tr('prun.problem.list');
+  if (!form.runNumber.trim() && !numbered) return problemIn('number', tr('prun.problem.number'));
+  if (!form.cashAccountId) return problemIn('account', tr('prun.problem.account'));
+  if (!form.paymentDate) return problemIn('date', tr('prun.problem.date'));
+  if (!invoices) return { text: tr('prun.problem.list') };
   for (const invoice of invoices) {
     const typed = (form.picks[invoice.invoiceId] ?? '').trim();
     if (!typed) continue;
     const amount = parseAmount(typed);
-    if (amount === null || amount < BigInt(0)) return tr('prun.problem.amount', { invoice: invoice.invoiceNumber });
-    if (amount > scaledAmount(invoice.open)) return tr('prun.problem.overOpen', { invoice: invoice.invoiceNumber });
+    if (amount === null || amount < BigInt(0)) return problemIn(`pay-${invoice.invoiceId}`, tr('prun.problem.amount', { invoice: invoice.invoiceNumber }));
+    if (amount > scaledAmount(invoice.open)) return problemIn(`pay-${invoice.invoiceId}`, tr('prun.problem.overOpen', { invoice: invoice.invoiceNumber }));
   }
-  if (pickedLines(form, invoices).length === 0) return tr('prun.problem.none');
+  if (pickedLines(form, invoices).length === 0) return { text: tr('prun.problem.none') };
   return null;
 }
 
@@ -200,16 +201,16 @@ const keptLines = (form: ChangeForm, run: PaymentRunDetail) => run.lines
   .filter((k): k is { line: RunLine; amount: bigint } => k.amount !== null && k.amount > BigInt(0));
 
 /** What stops the change being saved, in words; null when it can be. A blank or zero amount drops the invoice. */
-export function changeProblem(form: ChangeForm, run: PaymentRunDetail, locale: Locale = 'en'): string | null {
-  if (!form.paymentDate) return translate(locale, 'prun.problem.date');
+export function changeProblem(form: ChangeForm, run: PaymentRunDetail, locale: Locale = 'en'): Problem | null {
+  if (!form.paymentDate) return problemIn('change-date', translate(locale, 'prun.problem.date'));
   for (const line of run.lines) {
     const typed = (form.amounts[line.invoiceId] ?? '').trim();
     if (!typed) continue;
     const amount = parseAmount(typed);
-    if (amount === null || amount < BigInt(0)) return translate(locale, 'prun.problem.amount', { invoice: line.invoiceNumber });
-    if (amount > scaledAmount(line.open)) return translate(locale, 'prun.problem.overOpen', { invoice: line.invoiceNumber });
+    if (amount === null || amount < BigInt(0)) return problemIn(`change-pay-${line.invoiceId}`, translate(locale, 'prun.problem.amount', { invoice: line.invoiceNumber }));
+    if (amount > scaledAmount(line.open)) return problemIn(`change-pay-${line.invoiceId}`, translate(locale, 'prun.problem.overOpen', { invoice: line.invoiceNumber }));
   }
-  if (keptLines(form, run).length === 0) return translate(locale, 'prun.problem.keepOne');
+  if (keptLines(form, run).length === 0) return { text: translate(locale, 'prun.problem.keepOne') };
   return null;
 }
 

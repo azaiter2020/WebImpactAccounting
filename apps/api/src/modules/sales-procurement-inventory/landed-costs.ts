@@ -11,6 +11,7 @@ import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
 import { InventoryRefused, LandedCostListOut, LandedCostOut, LandedReceiptsOut } from './inventory-schemas.js';
 import { changeStockOf, lockStock } from './inventory-routes.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * Landed costs (IAS 2.10-11; migration 20261222210000): freight, import
@@ -75,8 +76,6 @@ export function keptOf(receipts: Array<{ received: MoneyInput; date: string; num
 export function stockPart(share: MoneyInput, received: MoneyInput, kept: MoneyInput): string {
   return Money.toString(Money.eq(kept, received) ? Money.of(share) : Money.round(Money.div(Money.mul(share, kept), received)));
 }
-
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 type ReceiptRow = {
   id: string; movement_number: string; movement_date: string; item_id: string; item_code: string; warehouse_id: string; warehouse_code: string;
@@ -314,7 +313,20 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
   );
 }
 
-function voucherOut(v: any, lines: any[]) {
+/** A landed cost as listed, or one worked out and not saved (no id or journal yet). */
+type VoucherRow = {
+  id: string | null; landed_cost_number: string; landed_cost_date: string; method: 'VALUE' | 'QUANTITY';
+  amount: MoneyInput; to_stock: MoneyInput; to_cost_of_sales: MoneyInput; description: string;
+  account_id: string; account_code: string; account_name: string; account_name_ar: string | null;
+  journal_id: string | null; journal_number: string | null; created_at: string | null;
+};
+/** A receipt's share of a landed cost. */
+type ShareRow = {
+  receipt_id: string; movement_number: string; movement_date: string; item_code: string; item_name: string | null; item_name_ar: string | null;
+  warehouse_code: string; allocated: MoneyInput; to_stock: MoneyInput; to_cost_of_sales: MoneyInput;
+};
+
+function voucherOut(v: VoucherRow, lines: ShareRow[]) {
   return {
     id: v.id as string | null,
     landedCostNumber: v.landed_cost_number as string,

@@ -3,6 +3,7 @@
 import { Archive, ArchiveRestore, List, Pencil, Plus } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { LoadProblem } from './LoadProblem';
+import { FormProblem } from './FormProblem';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { CashAccountActivity } from './CashAccountActivity';
@@ -32,7 +33,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [viewing, setViewing] = useState<CashAccount | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; ok: boolean; field?: string } | null>(null);
 
   const loads = useLoads();
   const { settle, watch } = loads;
@@ -59,7 +60,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
     event.preventDefault();
     if (!form) return;
     const problem = cashAccountProblem(form);
-    if (problem) { setMessage({ text: t(`cashacc.problem.${problem}`), ok: false }); return; }
+    if (problem) { setMessage({ text: t(`cashacc.problem.${problem}`), ok: false, field: problem }); return; }
     setBusy(true);
     try {
       const made = await createCashAccount(token, entityId, form);
@@ -99,7 +100,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
       </div>
       <p className="muted">{t('cashacc.intro')}</p>
       <LoadProblem loads={loads} />
-      {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      {message && (message.ok ? <p className="success" role="status">{message.text}</p> : <FormProblem problem={message} form="ca" className="error" />)}
 
       {form && (
         <form className="form" onSubmit={(e) => void add(e)} noValidate>

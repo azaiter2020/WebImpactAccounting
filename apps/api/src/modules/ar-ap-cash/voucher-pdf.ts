@@ -13,6 +13,7 @@ import { htmlToPdf } from '../../services/pdf.js';
 import { amount } from './reminder-email.js';
 import { METHOD } from './payment-advice-email.js';
 import { bdi, filled, labelled, pdfFileName, pdfPage, sellerBlock, taxIdLabel, type PdfLanguage, type PdfSeller } from './document-pdf.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /** ar: a customer receipt; ap: a supplier payment. */
 export type VoucherKind = 'ar' | 'ap';
@@ -77,8 +78,6 @@ export type VoucherPdfData = {
   party: { name: string; nameAr: string | null; taxId: string | null };
   allocations: Array<{ invoiceNumber: string; amount: string }>;
 };
-
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /** The receipt (payment) $2 of company $1, or null when it is not the company's. */
 export async function loadVoucherPdfData(pg: Queryable, kind: VoucherKind, entityId: string, id: string): Promise<VoucherPdfData | null> {

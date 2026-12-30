@@ -27,10 +27,11 @@ describe('credit note form', () => {
   it('says what stops it being sent', () => {
     expect(creditNoteProblem(form(), invoice)).toBeNull();
     expect(creditNoteProblem(form({ creditNumber: ' ' }), invoice)?.key).toBe('cn.needNumber');
-    expect(creditNoteProblem(form({ creditDate: '2026-12-09' }), invoice)).toEqual({ key: 'err.credit_before_invoice', params: { date: '2026-12-10' } });
+    expect(creditNoteProblem(form({ creditDate: '2026-12-09' }), invoice)).toEqual({ key: 'err.credit_before_invoice', params: { date: '2026-12-10' }, field: 'date' });
     expect(creditNoteProblem(form({ reason: '' }), invoice)?.key).toBe('cn.needReason');
-    expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '1', taxAmount: '0', accountId: '' }] }), invoice)?.key).toBe('cn.needAccount');
-    expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '0', unitPrice: '1', taxAmount: '0', accountId: 'rev' }] }), invoice)?.key).toBe('cn.badLine');
+    expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '1', taxAmount: '0', accountId: '' }] }), invoice)).toEqual({ key: 'cn.needAccount', field: 'line-1-account' });
+    expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '0', unitPrice: '1', taxAmount: '0', accountId: 'rev' }] }), invoice)).toEqual({ key: 'cn.badLine', field: 'line-1-quantity' });
+    expect(creditNoteProblem(form({ lines: [form().lines[0]!, { description: '', quantity: '1', unitPrice: '1', taxAmount: 'x', accountId: 'rev' }] }), invoice)).toEqual({ key: 'cn.badLine', field: 'line-2-tax' });
     expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '0', taxAmount: '0', accountId: 'rev' }] }), invoice)?.key).toBe('err.credit_note_empty');
     expect(creditNoteProblem(form({ lines: [{ description: '', quantity: '1', unitPrice: '110.01', taxAmount: '0', accountId: 'rev' }] }), invoice))
       .toEqual({ key: 'cn.overCreditable', params: { creditable: '110.00' } });

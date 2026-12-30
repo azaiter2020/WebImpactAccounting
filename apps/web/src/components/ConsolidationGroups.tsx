@@ -16,6 +16,7 @@ import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { useLoads } from '../lib/use-loads';
+import { FormProblem } from './FormProblem';
 
 
 /** Consolidation groups: create, list, edit, deactivate and reactivate. */
@@ -192,7 +193,7 @@ export function ConsolidationGroups() {
               </select>
             </div>
             {lock && <p className="muted full-line">{lock}</p>}
-            {problem && <p className="warning-text full-line">{problem}</p>}
+            <FormProblem hint problem={problem} form="group" className="warning-text full-line" />
             <div className="actions">
               <button className="button" type="submit" disabled={busy || problem !== null}>{t('grp.save')}</button>
               <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('grp.cancel')}</button>

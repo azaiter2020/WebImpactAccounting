@@ -29,7 +29,8 @@ describe('stock count sheet', () => {
       { itemId: 'p', countedQuantity: null, unitCost: null }, { itemId: 'v', countedQuantity: '4', unitCost: null },
     ] });
     expect(changedLines(count, { ...entries, x: { counted: '2', unitCost: '1.5' } })).toEqual({ lines: [{ itemId: 'x', countedQuantity: '2', unitCost: '1.5' }] });
-    expect(changedLines(count, { ...entries, v: { counted: 'four', unitCost: '' } })).toEqual({ badItem: 'VALVE' });
+    expect(changedLines(count, { ...entries, v: { counted: 'four', unitCost: '' } })).toEqual({ badItem: 'VALVE', itemId: 'v', wrong: 'count' });
+    expect(changedLines(count, { ...entries, v: { counted: '4', unitCost: 'x' } })).toEqual({ badItem: 'VALVE', itemId: 'v', wrong: 'cost' });
   });
 
   it('keeps the line a refused posting names', async () => {

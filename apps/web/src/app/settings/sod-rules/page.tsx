@@ -3,6 +3,8 @@
 import { Pencil, Plus, Power, Printer, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '../../../components/EmptyState';
+import { FormProblem } from '../../../components/FormProblem';
+import { problemIn, type Problem } from '../../../lib/form-problem';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
@@ -38,7 +40,7 @@ export default function SodRulesPage() {
   const [editing, setEditing] = useState<{ id: string | null; form: SodForm } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
@@ -80,7 +82,7 @@ export default function SodRulesPage() {
     if (!editing) return;
     const problem = sodFormProblem(editing.form);
     if (problem) {
-      setError(t(problem));
+      setError(problemIn(problem === 'sod.pv.name' ? 'name' : undefined, t(problem)));
       return;
     }
     const { id, form } = editing;
@@ -117,7 +119,7 @@ export default function SodRulesPage() {
         </>} />
 
         <SessionNotice needsEntity={false} />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="sod" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editing && (

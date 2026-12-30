@@ -11,6 +11,7 @@ import {
 } from '../lib/journals';
 import type { Currency } from '../lib/currencies';
 import { activeChoices, itemLabel, type TagLists } from '../lib/structure';
+import { FormProblem } from './FormProblem';
 
 /**
  * The lines of a manual journal being typed: date, description, currency and rate, and the
@@ -149,13 +150,13 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
                   <Fragment key={line.key}>
                   <tr className={extraRow ? 'has-tags' : undefined}>
                     <td>
-                      <select aria-label={`${t('jr.account')} ${index + 1}`} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value, customerId: '', supplierId: '' })}>
+                      <select id={`je-line-${index + 1}-account`} aria-label={`${t('jr.account')} ${index + 1}`} value={line.accountId} onChange={(e) => setLine(line.key, { accountId: e.target.value, customerId: '', supplierId: '' })}>
                         <option value="">{t('jr.chooseAccount')}</option>
                         {postableAccounts(accounts, form.accountingDate, line.accountId).map((acc) => <option key={acc.id} value={acc.id}>{acc.code} {accountName(acc, locale)}</option>)}
                       </select>
                     </td>
                     <td>
-                      <input aria-label={`${t('jr.lineDescription')} ${index + 1}`} maxLength={500} placeholder={t('jr.asJournal')}
+                      <input id={`je-line-${index + 1}-description`} aria-label={`${t('jr.lineDescription')} ${index + 1}`} maxLength={500} placeholder={t('jr.asJournal')}
                         value={line.description} onChange={(e) => setLine(line.key, { description: e.target.value })} />
                     </td>
                     {foreign && (
@@ -168,11 +169,11 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
                       </td>
                     )}
                     <td>
-                      <input aria-label={`${t('jr.debit')} ${index + 1}`} inputMode="decimal" className="number" value={line.debit}
+                      <input id={`je-line-${index + 1}-debit`} aria-label={`${t('jr.debit')} ${index + 1}`} inputMode="decimal" className="number" value={line.debit}
                         onChange={(e) => setLine(line.key, { debit: e.target.value, ...(e.target.value ? { credit: '' } : {}) })} />
                     </td>
                     <td>
-                      <input aria-label={`${t('jr.credit')} ${index + 1}`} inputMode="decimal" className="number" value={line.credit}
+                      <input id={`je-line-${index + 1}-credit`} aria-label={`${t('jr.credit')} ${index + 1}`} inputMode="decimal" className="number" value={line.credit}
                         onChange={(e) => setLine(line.key, { credit: e.target.value, ...(e.target.value ? { debit: '' } : {}) })} />
                     </td>
                     {foreign && (
@@ -195,7 +196,7 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
                           return (
                             <label key={pk}>
                               <span>{t(`jr.${pk}`)}</span>
-                              <select aria-label={`${t(`jr.${pk}`)} ${index + 1}`} value={line[field]}
+                              <select id={`je-line-${index + 1}-${pk}`} aria-label={`${t(`jr.${pk}`)} ${index + 1}`} value={line[field]}
                                 onChange={(e) => setLine(line.key, { [field]: e.target.value })}>
                                 <option value="">—</option>
                                 {list.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}{p.is_active ? '' : ` (${t('jr.inactiveParty')})`}</option>)}
@@ -248,7 +249,7 @@ export function JournalEditor({ form, accounts, currency, currencies, dimensions
         <button className="button secondary" type="button" onClick={() => onChange({ ...form, lines: [...form.lines, emptyLine()] })}>{t('jr.addLine')}</button>
         {foreign && <p className="muted">{t('jr.foreignNote', { currency: form.currency, base: currency })}</p>}
       </div>
-      {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={submitted && problem} form="je" />
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{saveLabel ?? t('jr.saveDraft')}</button>
         <button className="button secondary" type="button" onClick={onCancel}>{t('jr.cancel')}</button>

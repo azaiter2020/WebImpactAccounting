@@ -9,6 +9,7 @@ import { refusal } from '../../utils/refusal.js';
 import { InventoryRefused, ReorderLevelListOut, ReorderLevelOut } from './inventory-schemas.js';
 import { StockToReorderOut } from './inventory-schemas.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * Reorder levels (migration 20261222220000): for an item in a warehouse, the
@@ -36,8 +37,6 @@ export function reorderSuggestion(point: MoneyInput, quantity: MoneyInput, expec
   return Money.toString(Money.mul(lots, quantity), QUANTITY_SCALE);
 }
 
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
-
 const LevelSchema = z.object({
   itemId: z.string().uuid(),
   warehouseId: z.string().uuid(),
@@ -54,7 +53,15 @@ const LEVEL_SELECT = `
          l.updated_at
   FROM item_reorder_level l JOIN item i ON i.id = l.item_id JOIN warehouse w ON w.id = l.warehouse_id LEFT JOIN supplier s ON s.id = l.supplier_id`;
 
-function levelOut(r: any) {
+/** A row of LEVEL_SELECT; the supplier's columns are null when the level has none. */
+type LevelRow = {
+  id: string; item_id: string; item_code: string; item_name: string; item_name_ar: string | null;
+  warehouse_id: string; warehouse_code: string; warehouse_name: string; warehouse_name_ar: string | null;
+  reorder_point: string; reorder_quantity: string; updated_at: string;
+  supplier_id: string | null; supplier_code: string | null; supplier_name: string | null; supplier_name_ar: string | null; supplier_currency: string | null;
+};
+
+function levelOut(r: LevelRow) {
   return {
     id: r.id as string,
     itemId: r.item_id as string, itemCode: r.item_code as string, itemName: r.item_name as string, itemNameAr: (r.item_name_ar as string | null) ?? null,

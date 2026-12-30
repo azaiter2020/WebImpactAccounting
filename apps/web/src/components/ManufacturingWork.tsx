@@ -14,9 +14,11 @@ import {
   CONVERSION_ACCOUNT_TYPES, PRODUCTION_MOVEMENT_TYPES, WIP_ACCOUNT_TYPES, blankBom, blankBomLine, bomForm, bomRequest, cancelOrder, completeOrder,
   createBom, createOrder, getBom, issueMaterials, materialLines, orderActions, plannedNeeds, productionItems, releaseOrder, returnMaterials,
   saveManufacturingAccounts, shortOf, stillToIssue, trimQuantity, unitCost, updateBom,
-  type Bom, type BomDetail, type BomForm, type ManufacturingAccounts, type OrderDetail, type OrderStatus, type ProductionOrder, type WipReconciliation,
+  type Bom, type BomDetail, type BomForm, type BomProblem, type ManufacturingAccounts, type OrderDetail, type OrderStatus, type ProductionOrder, type WipReconciliation,
 } from '../lib/manufacturing';
 import { today } from '../lib/reconciliation';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 
@@ -152,11 +154,18 @@ function BomLinesTable({ bom }: { bom: BomDetail }) {
   );
 }
 
+/** The field a bill's problem is about; a line's is on that line. */
+const BOM_FIELD: Partial<Record<BomProblem, (line: number) => string>> = {
+  code: () => 'code', name: () => 'name', finishedItem: () => 'item', output: () => 'output',
+  lineItem: (n) => `line-${n}-item`, twice: (n) => `line-${n}-item`, isOutput: (n) => `line-${n}-item`,
+  lineQuantity: (n) => `line-${n}-quantity`, scrap: (n) => `line-${n}-scrap`,
+};
+
 function BomEditor({ token, entityId, bom, items, notify, onDone }: {
   token: string | null; entityId: string; bom: BomDetail | null; items: Item[]; notify: Notify; onDone: (saved: boolean) => Promise<void>;
 }) {
   const [form, setForm] = useState<BomForm>(() => (bom ? bomForm(bom) : blankBom()));
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   const { finished, materials } = useMemo(() => productionItems(items), [items]);
@@ -169,7 +178,7 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
     event.preventDefault();
     const request = bomRequest(form);
     if ('problem' in request) {
-      setProblem(t(`mf.bom.problem.${request.problem}`, { line: request.line ?? '' }));
+      setProblem(problemIn(BOM_FIELD[request.problem]?.(request.line ?? 0), t(`mf.bom.problem.${request.problem}`, { line: request.line ?? '' })));
       return;
     }
     setProblem('');
@@ -219,7 +228,7 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
                   <tr key={index}>
                     <td>{index + 1}</td>
                     <td>
-                      <select aria-label={t('mf.bom.lineItem', { n: index + 1 })} value={line.itemId} disabled={locked} onChange={(e) => setLine(index, { itemId: e.target.value })}>
+                      <select id={`bom-line-${index + 1}-item`} aria-label={t('mf.bom.lineItem', { n: index + 1 })} value={line.itemId} disabled={locked} onChange={(e) => setLine(index, { itemId: e.target.value })}>
                         <option value="">{t('mf.choose')}</option>
                         {bom?.lines.filter((l) => l.item_id === line.itemId && !materials.some((i) => i.id === l.item_id))
                           .map((l) => <option key={l.item_id} value={l.item_id}>{itemName(l, locale)}</option>)}
@@ -228,9 +237,9 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
                         ))}
                       </select>
                     </td>
-                    <td><input aria-label={t('mf.bom.lineQuantity', { n: index + 1 })} inputMode="decimal" value={line.quantity} disabled={locked}
+                    <td><input id={`bom-line-${index + 1}-quantity`} aria-label={t('mf.bom.lineQuantity', { n: index + 1 })} inputMode="decimal" value={line.quantity} disabled={locked}
                       onChange={(e) => setLine(index, { quantity: e.target.value })} /></td>
-                    <td><input aria-label={t('mf.bom.lineScrap', { n: index + 1 })} inputMode="decimal" value={line.scrapPercent} disabled={locked}
+                    <td><input id={`bom-line-${index + 1}-scrap`} aria-label={t('mf.bom.lineScrap', { n: index + 1 })} inputMode="decimal" value={line.scrapPercent} disabled={locked}
                       onChange={(e) => setLine(index, { scrapPercent: e.target.value })} /></td>
                     <td>{!locked && form.lines.length > 1 && (
                       <button className="icon-button" type="button" title={t('mf.bom.removeLine')} aria-label={t('mf.bom.removeLineN', { n: index + 1 })}
@@ -247,7 +256,7 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
             </button>
           )}
         </div>
-        {problem && <p className="error full-line" role="alert">{problem}</p>}
+        <FormProblem problem={problem} form="bom" />
         <div className="actions">
           <button className="button" type="submit" disabled={busy}>{bom ? t('mf.bom.save') : t('mf.bom.create')}</button>
           <button className="button secondary" type="button" onClick={() => void onDone(false)}>{t('stk.cancel')}</button>
@@ -272,7 +281,7 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
   });
   const [bom, setBom] = useState<BomDetail | null>(null);
   const [key] = useState(() => `ui-production-${Date.now()}`);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
 
@@ -292,10 +301,10 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form.orderNumber.trim() && !series) { setProblem(t('mf.order.problem.number')); return; }
-    if (!form.bomId) { setProblem(t('mf.order.problem.bom')); return; }
-    if (!/^\d+(\.\d{1,6})?$/.test(form.quantity.trim()) || Number(form.quantity) <= 0) { setProblem(t('mf.order.problem.quantity')); return; }
-    if (!form.materialsWarehouseId || !form.outputWarehouseId) { setProblem(t('mf.order.problem.warehouse')); return; }
+    if (!form.orderNumber.trim() && !series) { setProblem(problemIn('number', t('mf.order.problem.number'))); return; }
+    if (!form.bomId) { setProblem(problemIn('bom', t('mf.order.problem.bom'))); return; }
+    if (!/^\d+(\.\d{1,6})?$/.test(form.quantity.trim()) || Number(form.quantity) <= 0) { setProblem(problemIn('quantity', t('mf.order.problem.quantity'))); return; }
+    if (!form.materialsWarehouseId || !form.outputWarehouseId) { setProblem(problemIn(form.materialsWarehouseId ? 'to' : 'from', t('mf.order.problem.warehouse'))); return; }
     setProblem('');
     setBusy(true);
     try {
@@ -362,7 +371,7 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
             </div>
           </div>
         )}
-        {problem && <p className="error full-line" role="alert">{problem}</p>}
+        <FormProblem problem={problem} form="po" />
         <div className="actions">
           <button className="button" type="submit" disabled={busy || active.length === 0}>{t('mf.order.create')}</button>
           <button className="button secondary" type="button" onClick={onCancel}>{t('stk.cancel')}</button>
@@ -382,7 +391,7 @@ export function OrderView({ token, entityId, order, may, notify, onChanged, onCl
 }) {
   const [step, setStep] = useState<Step>(null);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const { t, locale } = useLocale();
   const actions = orderActions(order, may);
   const perUnit = unitCost(order);
@@ -483,7 +492,7 @@ export function OrderView({ token, entityId, order, may, notify, onChanged, onCl
         <CancelStep busy={busy} onCancel={() => setStep(null)}
           onSubmit={(reason) => run(() => cancelOrder(token, entityId, order.id, reason), t('mf.order.cancelledDone', { number }), t('mf.order.stepFailed'))} />
       )}
-      {problem && <p className="error" role="alert">{problem}</p>}
+      {problem && <p className="error" role="alert">{typeof problem === 'string' ? problem : problem.text}</p>}
 
       {order.movements.length > 0 && (
         <>
@@ -510,7 +519,7 @@ export function OrderView({ token, entityId, order, may, notify, onChanged, onCl
 }
 
 function MaterialsStep({ order, kind, busy, problem, setProblem, onSubmit, onCancel }: {
-  order: OrderDetail; kind: 'issue' | 'return'; busy: boolean; problem: string; setProblem: (text: string) => void;
+  order: OrderDetail; kind: 'issue' | 'return'; busy: boolean; problem: Problem | string; setProblem: (problem: Problem | string) => void;
   onSubmit: (date: string, lines: Array<{ itemId: string; quantity: string }>, key: string) => Promise<void>; onCancel: () => void;
 }) {
   const [date, setDate] = useState(today);
@@ -521,7 +530,7 @@ function MaterialsStep({ order, kind, busy, problem, setProblem, onSubmit, onCan
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const typed = materialLines(quantities);
-    if ('problem' in typed) { setProblem(t('mf.order.problem.lineQuantity')); return; }
+    if ('problem' in typed) { setProblem(problemIn(`item-${typed.itemId}`, t('mf.order.problem.lineQuantity'))); return; }
     if (typed.lines.length === 0) { setProblem(t('mf.order.problem.noLines')); return; }
     void onSubmit(date, typed.lines, key);
   }
@@ -539,14 +548,14 @@ function MaterialsStep({ order, kind, busy, problem, setProblem, onSubmit, onCan
               <tr key={line.item_id}>
                 <td>{itemName(line, locale)} <span className="muted">{line.uom}</span></td>
                 <td className="number">{kind === 'issue' ? stillToIssue(line) || '0' : quantity(line.issued_quantity)}</td>
-                <td><input aria-label={t('mf.order.lineQuantity', { item: line.item_code })} inputMode="decimal" value={quantities[line.item_id] ?? ''}
+                <td><input id={`${kind}-item-${line.item_id}`} aria-label={t('mf.order.lineQuantity', { item: line.item_code })} inputMode="decimal" value={quantities[line.item_id] ?? ''}
                   onChange={(e) => setQuantities({ ...quantities, [line.item_id]: e.target.value })} /></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form={kind} />
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{kind === 'issue' ? t('mf.order.issueSubmit') : t('mf.order.returnSubmit')}</button>
         <button className="button secondary" type="button" onClick={onCancel}>{t('stk.cancel')}</button>
@@ -556,7 +565,7 @@ function MaterialsStep({ order, kind, busy, problem, setProblem, onSubmit, onCan
 }
 
 function CompleteStep({ order, busy, problem, setProblem, onSubmit, onCancel }: {
-  order: OrderDetail; busy: boolean; problem: string; setProblem: (text: string) => void;
+  order: OrderDetail; busy: boolean; problem: Problem | string; setProblem: (problem: Problem | string) => void;
   onSubmit: (body: { date: string; producedQuantity: string; conversionCost: string; idempotencyKey: string }) => Promise<void>; onCancel: () => void;
 }) {
   const [date, setDate] = useState(today);
@@ -568,9 +577,9 @@ function CompleteStep({ order, busy, problem, setProblem, onSubmit, onCancel }: 
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^\d+(\.\d{1,6})?$/.test(produced.trim()) || Number(produced) <= 0) { setProblem(t('mf.order.problem.produced')); return; }
+    if (!/^\d+(\.\d{1,6})?$/.test(produced.trim()) || Number(produced) <= 0) { setProblem(problemIn('produced', t('mf.order.problem.produced'))); return; }
     const cost = conversion.trim() || '0';
-    if (!/^\d+(\.\d{1,4})?$/.test(cost)) { setProblem(t('mf.order.problem.conversion')); return; }
+    if (!/^\d+(\.\d{1,4})?$/.test(cost)) { setProblem(problemIn('conversion', t('mf.order.problem.conversion'))); return; }
     void onSubmit({ date, producedQuantity: produced.trim(), conversionCost: cost, idempotencyKey: key });
   }
 
@@ -589,7 +598,7 @@ function CompleteStep({ order, busy, problem, setProblem, onSubmit, onCancel }: 
         <li><span>{t('mf.order.finishedValue')}</span><strong>{formatAmount(addDecimal(order.wip_value, conversion))}</strong></li>
         {preview && <li><span>{t('mf.order.unitCost')}</span><strong>{formatAmount(preview, 4)}</strong></li>}
       </ul>
-      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="complete" />
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{t('mf.order.completeSubmit')}</button>
         <button className="button secondary" type="button" onClick={onCancel}>{t('stk.cancel')}</button>
@@ -668,13 +677,13 @@ export function ManufacturingAccountsPanel({ token, entityId, saved, accounts, c
   const [wip, setWip] = useState(saved?.wipAccountId ?? '');
   const [conversion, setConversion] = useState(saved?.conversionAccountId ?? '');
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const { t, locale } = useLocale();
   const list = accounts ?? [];
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!wip) { setProblem(t('mf.acc.problem.wip')); return; }
+    if (!wip) { setProblem(problemIn('wip', t('mf.acc.problem.wip'))); return; }
     setBusy(true);
     setProblem('');
     try {
@@ -708,7 +717,7 @@ export function ManufacturingAccountsPanel({ token, entityId, saved, accounts, c
               <option value="">{t('stk.ia.none')}</option>{options(CONVERSION_ACCOUNT_TYPES, conversion)}
             </select>
             <p className="muted">{t('mf.acc.conversionHint')}</p></div>
-          {problem && <p className="error full-line" role="alert">{problem}</p>}
+          <FormProblem problem={problem} form="mf" />
           <div className="actions"><button className="button" type="submit" disabled={busy}>{t('mf.acc.save')}</button></div>
         </form>
       ) : saved && (

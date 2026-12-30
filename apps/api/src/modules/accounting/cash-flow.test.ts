@@ -214,9 +214,9 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/cash-flow'
 
   const cf = (query: string, tok = token) =>
     call(app, 'GET', `/entities/${T.entityId}/reports/cash-flow?${query}`, { token: tok });
-  const lines = (l: any[]) => l.map((a: any) => [a.accountCode, a.amount]);
+  const lines = (l: Array<{ accountCode: string; amount: number }>) => l.map((a) => [a.accountCode, a.amount]);
   /** [operating, investing, financing, unclassified, net change, opening cash, closing cash] */
-  const totals = (b: any) => [b.operating.total, b.investing.total, b.financing.total, b.unclassified.total, b.netChange, b.openingCash, b.closingCash];
+  const totals = (b: Record<'operating' | 'investing' | 'financing' | 'unclassified', { total: number }> & Record<'netChange' | 'openingCash' | 'closingCash', number>) => [b.operating.total, b.investing.total, b.financing.total, b.unclassified.total, b.netChange, b.openingCash, b.closingCash];
 
   it("explains a period's change in cash by activity", async () => {
     const res = await cf(`periodId=${T.periodId}`);
@@ -266,8 +266,8 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/cash-flow'
     const cashOn = async (date: string) => {
       const bs = (await call(app, 'GET', `/entities/${T.entityId}/reports/balance-sheet?accountingDate=${date}`, { token })).body;
       return [...bs.assets.current.accounts, ...bs.assets.nonCurrent.accounts, ...bs.assets.unclassified.accounts]
-        .filter((a: any) => a.accountCode === '1000' || a.accountCode === '1010')
-        .reduce((t: number, a: any) => t + a.amount, 0);
+        .filter((a: { accountCode: string }) => a.accountCode === '1000' || a.accountCode === '1010')
+        .reduce((t: number, a: { amount: number }) => t + a.amount, 0);
     };
     expect(res.openingCash).toBe(await cashOn('2026-11-30'));
     expect(res.closingCash).toBe(await cashOn('2026-12-31'));

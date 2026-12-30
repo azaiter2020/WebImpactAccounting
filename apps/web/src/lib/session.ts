@@ -10,6 +10,7 @@
 import { ApiError, apiErrorOf } from './api-error';
 import { translate, type Locale } from './i18n';
 import type { KeyRequestOptionsJSON } from './webauthn';
+import { problemIn, type Problem } from './form-problem';
 
 export type SessionUser = {
   id: string;
@@ -64,9 +65,15 @@ const json = { 'Content-Type': 'application/json' };
 /** Asks the API to keep the refresh token in its HttpOnly cookie rather than send it to this code. */
 const cookieTransport = { 'X-Token-Transport': 'cookie' };
 
-async function message(response: Response, fallback: string): Promise<{ text: string; body: any }> {
+/** What a refusal may carry; none of it is certain, so each part is checked where it is used. */
+type Refusal = {
+  error?: unknown; code?: unknown; issues?: Array<{ message?: unknown } | undefined>;
+  mfaRequired?: unknown; methods?: unknown; webauthnOptions?: ConstructorParameters<typeof SignInError>[3];
+};
+
+async function message(response: Response, fallback: string): Promise<{ text: string; body: Refusal | null }> {
   try {
-    const body = await response.json();
+    const body = await response.json() as Refusal | null;
     const text = body?.issues?.[0]?.message ?? body?.error;
     return { text: typeof text === 'string' ? text : fallback, body };
   } catch {
@@ -150,11 +157,11 @@ export async function signOutOnServer(session: Session, fetcher: Fetch = fetch):
 export const MIN_PASSWORD_LENGTH = 12;
 
 /** Why the new password cannot be used, or null. `current` is null when the form does not ask for it. */
-export function newPasswordProblem(current: string | null, next: string, confirm: string, locale: Locale = 'en'): string | null {
-  if (current !== null && !current) return translate(locale, 'pw.pv.current');
-  if (next.length < MIN_PASSWORD_LENGTH) return translate(locale, 'pw.pv.short', { n: MIN_PASSWORD_LENGTH });
-  if (next !== confirm) return translate(locale, 'pw.pv.mismatch');
-  if (current !== null && next === current) return translate(locale, 'pw.pv.same');
+export function newPasswordProblem(current: string | null, next: string, confirm: string, locale: Locale = 'en'): Problem | null {
+  if (current !== null && !current) return problemIn('current', translate(locale, 'pw.pv.current'));
+  if (next.length < MIN_PASSWORD_LENGTH) return problemIn('new', translate(locale, 'pw.pv.short', { n: MIN_PASSWORD_LENGTH }));
+  if (next !== confirm) return problemIn('confirm', translate(locale, 'pw.pv.mismatch'));
+  if (current !== null && next === current) return problemIn('new', translate(locale, 'pw.pv.same'));
   return null;
 }
 

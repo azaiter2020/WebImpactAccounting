@@ -22,11 +22,11 @@ describe('the schedule form', () => {
   it('says what is missing, and sends the first day of the first month', () => {
     const form = { ...newScheduleForm('2026-12-23'), code: 'INS', description: 'Insurance', balanceAccountId: 'b', plAccountId: 'p', amount: '1,200' };
     expect(scheduleFormProblem(form)).toBeNull();
-    expect(scheduleFormProblem({ ...form, plAccountId: '' })).toBe('Choose both accounts.');
-    expect(scheduleFormProblem({ ...form, amount: '0' })).toBe('Give the amount, above zero.');
-    expect(scheduleFormProblem({ ...form, months: '0' })).toBe('Give the number of months, 1 to 360.');
-    expect(scheduleFormProblem({ ...form, months: '1.5' })).toBe('Give the number of months, 1 to 360.');
-    expect(scheduleFormProblem({ ...form, code: ' ' }, 'ar')).toBe('أدخل رمز الجدول.');
+    expect(scheduleFormProblem({ ...form, plAccountId: '' })?.text).toBe('Choose both accounts.');
+    expect(scheduleFormProblem({ ...form, amount: '0' })?.text).toBe('Give the amount, above zero.');
+    expect(scheduleFormProblem({ ...form, months: '0' })?.text).toBe('Give the number of months, 1 to 360.');
+    expect(scheduleFormProblem({ ...form, months: '1.5' })?.text).toBe('Give the number of months, 1 to 360.');
+    expect(scheduleFormProblem({ ...form, code: ' ' }, 'ar')?.text).toBe('أدخل رمز الجدول.');
     expect(scheduleRequest({ ...form, code: ' INS ' })).toMatchObject({ code: 'INS', months: 12, startMonth: '2026-12-01' });
     expect(scheduleForm(schedule())).toMatchObject({ amount: '1200', months: '12', startMonth: '2026-11' });
   });

@@ -10,6 +10,7 @@ import { Refusal, createPostedJournal } from './document-posting.js';
 import { appliedBySql } from './applications.js';
 import { CreditLossRunOut, CreditLossRunsOut, LedgerRefused } from './ledger-schemas.js';
 import { AGE_BUCKETS, ageBucket, type AgeBucket } from './party-statement.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * Allowance for expected credit losses on customer receivables (IFRS 9.5.5.15,
@@ -47,7 +48,7 @@ const RunSchema = z.object({
 });
 type RunBody = z.infer<typeof RunSchema>;
 
-const COLUMN: Record<AgeBucket, string> = { current: 'current', days1to30: '1_30', days31to60: '31_60', days61to90: '61_90', over90: 'over_90' };
+const COLUMN: Record<AgeBucket, BucketColumn> = { current: 'current', days1to30: '1_30', days31to60: '31_60', days61to90: '61_90', over90: 'over_90' };
 
 export type Buckets = Record<AgeBucket, string>;
 
@@ -71,8 +72,6 @@ export function openByAge(invoices: Array<{ dueDate: string; open: MoneyInput; e
   }
   return Object.fromEntries(AGE_BUCKETS.map((b) => [b, Money.toString(sums[b])])) as Buckets;
 }
-
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
@@ -115,7 +114,17 @@ const RUN_SELECT = `
   LEFT JOIN journal_header j ON j.id = r.journal_id
   LEFT JOIN "user" u ON u.id = r.created_by`;
 
-function runOf(r: any) {
+type BucketColumn = 'current' | '1_30' | '31_60' | '61_90' | 'over_90';
+type RunAmounts = Record<`rate_${BucketColumn}` | `open_${BucketColumn}`, MoneyInput>;
+/** A row of RUN_SELECT, or a run worked out and not saved (no id, journal or author yet). */
+type RunRow = RunAmounts & {
+  id: string | null; as_of_date: string; note: string | null; journal_id: string | null; journal_number: string | null; created_at: string | null;
+  required_allowance: MoneyInput; previous_allowance: MoneyInput; adjustment: MoneyInput;
+  allowance_id: string; allowance_code: string; allowance_name: string; allowance_name_ar: string | null;
+  expense_id: string; expense_code: string; expense_name: string; expense_name_ar: string | null; created_by_name?: string | null;
+};
+
+function runOf(r: RunRow) {
   const rates = Object.fromEntries(AGE_BUCKETS.map((b) => [b, Money.toString(r[`rate_${COLUMN[b]}`])])) as Buckets;
   const open = Object.fromEntries(AGE_BUCKETS.map((b) => [b, Money.toString(r[`open_${COLUMN[b]}`])])) as Buckets;
   return {
@@ -205,7 +214,7 @@ export async function creditLossRoutes(fastify: FastifyInstance) {
           const adjustment = Money.sub(required.total, previous);
           const row = {
             id: null, as_of_date: body.asOfDate, note: body.note || null, journal_id: null, journal_number: null, created_at: null, created_by_name: null,
-            ...Object.fromEntries(AGE_BUCKETS.flatMap((b) => [[`rate_${COLUMN[b]}`, body.rates[b]], [`open_${COLUMN[b]}`, open[b]]])),
+            ...Object.fromEntries(AGE_BUCKETS.flatMap((b) => [[`rate_${COLUMN[b]}`, body.rates[b]], [`open_${COLUMN[b]}`, open[b]]])) as RunAmounts,
             required_allowance: required.total, previous_allowance: previous, adjustment: Money.toString(adjustment),
             allowance_id: allowance.id, allowance_code: allowance.code, allowance_name: allowance.name_en, allowance_name_ar: allowance.name_ar,
             expense_id: expense.id, expense_code: expense.code, expense_name: expense.name_en, expense_name_ar: expense.name_ar,

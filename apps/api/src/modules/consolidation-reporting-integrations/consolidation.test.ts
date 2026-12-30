@@ -138,7 +138,7 @@ describe.skipIf(!integrationEnabled)('consolidation ownership checks', () => {
     expect((await patch(fresh.id, { name: '' })).status).toBe(400);
 
     // Group A has a run: its parent and method stay; the name and status may change.
-    const groupAName = (await call(app, 'GET', '/consolidation/groups', { token: tokenA })).body.groups.find((g: any) => g.id === groupA).name;
+    const groupAName = (await call(app, 'GET', '/consolidation/groups', { token: tokenA })).body.groups.find((g: { id: string }) => g.id === groupA).name;
     const fixed = await patch(groupA, { parentEntityId: subsidiary, consolidationMethod: 'EQUITY' });
     expect(fixed.status).toBe(409);
     expect(fixed.body.error).toBe(`${groupAName} has consolidation runs: its parent entity and method stay as those runs used`);
@@ -161,7 +161,7 @@ describe.skipIf(!integrationEnabled)('consolidation ownership checks', () => {
     expect(refused.body.error).toMatch(/is inactive: reactivate it first$/);
     expect((await member(tokenA, g, subsidiary)).status).toBe(409);
     expect((await intercompany(tokenA, g, A.entityId, subsidiary)).status).toBe(409);
-    expect((await call(app, 'GET', '/consolidation/groups', { token: tokenA })).body.groups.find((x: any) => x.id === g).status).toBe('INACTIVE');
+    expect((await call(app, 'GET', '/consolidation/groups', { token: tokenA })).body.groups.find((x: { id: string }) => x.id === g).status).toBe('INACTIVE');
 
     expect((await call(app, 'PATCH', `/consolidation/groups/${g}`, { token: tokenA, body: { status: 'ACTIVE' } })).status).toBe(200);
     expect((await run(tokenA, g)).status).toBe(201);
@@ -182,7 +182,7 @@ describe.skipIf(!integrationEnabled)('consolidation ownership checks', () => {
       expect((await member(tokenA, g, A.entityId)).status).toBe(201);
 
       const listed = (await members(g)).body.members;
-      expect(listed.map((m: any) => [m.legal_entity_id, m.is_parent])).toEqual([[A.entityId, true], [subsidiary, false]]);
+      expect(listed.map((m: { legal_entity_id: string; is_parent: boolean }) => [m.legal_entity_id, m.is_parent])).toEqual([[A.entityId, true], [subsidiary, false]]);
       const edited = await patchMember(g, added.body.id, { ownershipPercentage: 60, controlPercentage: 51, consolidationMethod: 'PROPORTIONATE' });
       expect(edited.status).toBe(200);
       expect(edited.body).toMatchObject({

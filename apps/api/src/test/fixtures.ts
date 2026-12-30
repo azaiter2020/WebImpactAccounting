@@ -39,7 +39,7 @@ export async function call(
     headers: options.token ? { authorization: `Bearer ${options.token}` } : {},
     ...(options.body !== undefined ? { payload: options.body as object } : {}),
   });
-  let body: any = null;
+  let body: unknown = null;
   try {
     body = res.json();
   } catch {
@@ -54,7 +54,7 @@ export async function login(app: FastifyInstance, email: string, extra: Record<s
   return res.body as { accessToken: string; refreshToken: string; user: { id: string; tenantId: string; roles: string[] } };
 }
 
-export function decodeJwt(token: string): Record<string, any> {
+export function decodeJwt(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
 }
 
@@ -355,7 +355,7 @@ export class TestData {
  * with a decimal point are read, so dates, codes and ids stay text. Tests of
  * the exact strings themselves use call().
  */
-export function asNumbers(value: unknown): any {
+export function asNumbers(value: unknown): unknown {
   if (typeof value === 'string') return /^-?\d+\.\d+$/.test(value) ? Number(value) : value;
   if (Array.isArray(value)) return value.map(asNumbers);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, asNumbers(v)]));

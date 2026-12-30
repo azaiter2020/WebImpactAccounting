@@ -10,6 +10,7 @@ import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
 import { newInvoiceForm, type InvoiceEmail, type InvoiceForm, type Kind } from './ar-ap';
+import { problemIn, type Problem } from './form-problem';
 
 type Fetch = typeof fetch;
 
@@ -246,26 +247,26 @@ export function orderFormTotals(form: OrderForm): OrderTotals {
 }
 
 /** What stops the order being saved, in the locale, or null. */
-export function orderFormProblem(form: OrderForm, kind: Kind, locale: Locale = 'en', /** A new order the series numbers when left empty. */ numbered = false): string | null {
+export function orderFormProblem(form: OrderForm, kind: Kind, locale: Locale = 'en', /** A new order the series numbers when left empty. */ numbered = false): Problem | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, vars);
-  if (!form.partyId) return T(`arap.${kind}.chooseParty`);
-  if (!form.orderNumber.trim() && !numbered) return T('ord.problem.number');
-  if (!form.orderDate) return T('ord.problem.date');
-  if (form.deliveryDate && form.deliveryDate < form.orderDate) return T('err.order_delivery_before_order', { date: form.deliveryDate, orderDate: form.orderDate });
-  if (!form.currency) return T('arap.currency');
-  if (form.lines.length === 0) return T('arap.addLine');
+  if (!form.partyId) return problemIn('party', T(`arap.${kind}.chooseParty`));
+  if (!form.orderNumber.trim() && !numbered) return problemIn('number', T('ord.problem.number'));
+  if (!form.orderDate) return problemIn('date', T('ord.problem.date'));
+  if (form.deliveryDate && form.deliveryDate < form.orderDate) return problemIn('delivery', T('err.order_delivery_before_order', { date: form.deliveryDate, orderDate: form.orderDate }));
+  if (!form.currency) return problemIn('currency', T('arap.currency'));
+  if (form.lines.length === 0) return { text: T('arap.addLine') };
   const totals = orderFormTotals(form);
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
-    if (!line.itemId) return T('ord.problem.item', { n });
+    if (!line.itemId) return problemIn(`line-${n}-item`, T('ord.problem.item', { n }));
     const quantity = parseAmount(line.quantity);
-    if (quantity === null || quantity <= BigInt(0)) return T('arap.lineQuantity', { n });
-    if (parseAmount(line.unitPrice) === null) return T('arap.linePrice', { n });
+    if (quantity === null || quantity <= BigInt(0)) return problemIn(`line-${n}-quantity`, T('arap.lineQuantity', { n }));
+    if (parseAmount(line.unitPrice) === null) return problemIn(`line-${n}-price`, T('arap.linePrice', { n }));
     const discount = parseAmount(line.discountAmount);
-    if (discount === null) return T('ord.problem.discount', { n });
-    if (kind === 'ap' && discount > BigInt(0)) return T('err.purchase_order_discount', { line: n });
-    if (parseAmount(line.taxAmount) === null) return T('arap.lineTax', { n });
-    if ((totals.lines[index]?.net ?? BigInt(0)) < BigInt(0)) return T('err.order_discount_exceeds_line', { line: n });
+    if (discount === null) return problemIn(`line-${n}-discount`, T('ord.problem.discount', { n }));
+    if (kind === 'ap' && discount > BigInt(0)) return problemIn(`line-${n}-discount`, T('err.purchase_order_discount', { line: n }));
+    if (parseAmount(line.taxAmount) === null) return problemIn(`line-${n}-tax`, T('arap.lineTax', { n }));
+    if ((totals.lines[index]?.net ?? BigInt(0)) < BigInt(0)) return problemIn(`line-${n}-discount`, T('err.order_discount_exceeds_line', { line: n }));
   }
   return null;
 }

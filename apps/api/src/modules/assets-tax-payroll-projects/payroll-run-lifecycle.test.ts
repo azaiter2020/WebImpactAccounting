@@ -25,8 +25,13 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
 
   const path = (rest: string) => `/entities/${T.entityId}/${rest}`;
   const addItem = (body: Record<string, unknown>, as = officerToken) => call(app, 'POST', path('payroll-elements'), { token: as, body });
-  const line = (body: { lines: Array<Record<string, unknown>> }, employeeId: string) => body.lines.find((l) => l.employeeId === employeeId) as Record<string, any>;
-  const amounts = (l: Record<string, any>) => [l.grossPay, l.employeeDeductions, l.employerContributions, l.netPay].map(Number);
+  /** An employee's line of a run, as far as these tests read it. */
+  type PayLine = {
+    employeeId: string; grossPay: string; employeeDeductions: string; employerContributions: string; netPay: string;
+    items: Array<{ code: string }>; hours: Record<string, string>; unpaidLeave: unknown[];
+  };
+  const line = (body: { lines: PayLine[] }, employeeId: string) => body.lines.find((l) => l.employeeId === employeeId)!;
+  const amounts = (l: PayLine) => [l.grossPay, l.employeeDeductions, l.employerContributions, l.netPay].map(Number);
 
   beforeAll(async () => {
     app = await startApp();

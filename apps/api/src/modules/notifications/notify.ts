@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { Queryable } from '../../plugins/queryable.js';
 /** Writing in-app notifications (table notification) from other modules. */
 
 /** Active members of the tenant who hold any of the permissions through a tenant-wide grant. */
@@ -18,7 +19,7 @@ export async function usersWithPermission(fastify: FastifyInstance, tenantId: st
      ORDER BY u.id`,
     [tenantId, permissions]
   );
-  return result.rows.map((r: any) => r.id);
+  return result.rows.map((r: { id: string }) => r.id);
 }
 
 export interface NotificationInput {
@@ -36,7 +37,7 @@ export interface NotificationInput {
  * Notifies each user once per dedupe key: a user who already has it gets it
  * updated and unread again. `db` is fastify.pg or a transaction client (tenant set).
  */
-export async function notify(db: any, input: NotificationInput): Promise<void> {
+export async function notify(db: Queryable, input: NotificationInput): Promise<void> {
   if (input.userIds.length === 0) return;
   await db.query(
     `INSERT INTO notification (tenant_id, user_id, legal_entity_id, kind, title, body, data, dedupe_key)
@@ -49,6 +50,6 @@ export async function notify(db: any, input: NotificationInput): Promise<void> {
 }
 
 /** Removes a notification from everyone, or from everyone but `keep`. */
-export async function withdraw(db: any, dedupeKey: string, keep: string[] = []): Promise<void> {
+export async function withdraw(db: Queryable, dedupeKey: string, keep: string[] = []): Promise<void> {
   await db.query('DELETE FROM notification WHERE dedupe_key = $1 AND NOT (user_id = ANY($2::uuid[]))', [dedupeKey, keep]);
 }

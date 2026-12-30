@@ -10,6 +10,7 @@ import { can, type Access } from './access';
 import { MESSAGES, translate, type Locale, type MessageKey } from './i18n';
 import { itemLabel, type TagKind, type TagLists } from './structure';
 import { RATE_SCALE, amountString, convert, parseAmount, parseRate, rateString } from './amounts';
+import { problemIn, type Problem } from './form-problem';
 
 export const JOURNAL_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'REJECTED', 'CANCELLED', 'REVERSED'] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
@@ -539,40 +540,40 @@ export function formTotals(form: JournalForm, functionalCurrency: string): FormT
 const abs = (n: bigint) => (n < BigInt(0) ? -n : n);
 
 /** What stops the form being saved (the API checks the same and more), or null. */
-export function journalFormProblem(form: JournalForm, functionalCurrency: string, locale: Locale = 'en', parties?: ControlParties | null): string | null {
+export function journalFormProblem(form: JournalForm, functionalCurrency: string, locale: Locale = 'en', parties?: ControlParties | null): Problem | null {
   const T = (key: MessageKey, vars: Record<string, string | number> = {}) => translate(locale, key, { base: functionalCurrency, currency: form.currency, ...vars });
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return T('jf.date');
-  if (form.reverseOn && !/^\d{4}-\d{2}-\d{2}$/.test(form.reverseOn)) return T('jf.reverseOn');
-  if (form.reverseOn && form.reverseOn <= form.accountingDate) return T('jf.reverseOnAfter');
-  if (!form.description.trim()) return T('jf.description');
-  if (form.description.trim().length > 500) return T('jf.descriptionLong');
-  if (!/^[A-Z]{3}$/.test(form.currency)) return T('jf.currency');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.accountingDate)) return problemIn('date', T('jf.date'));
+  if (form.reverseOn && !/^\d{4}-\d{2}-\d{2}$/.test(form.reverseOn)) return problemIn('reverse-on', T('jf.reverseOn'));
+  if (form.reverseOn && form.reverseOn <= form.accountingDate) return problemIn('reverse-on', T('jf.reverseOnAfter'));
+  if (!form.description.trim()) return problemIn('description', T('jf.description'));
+  if (form.description.trim().length > 500) return problemIn('description', T('jf.descriptionLong'));
+  if (!/^[A-Z]{3}$/.test(form.currency)) return problemIn('currency', T('jf.currency'));
   const foreign = form.currency !== functionalCurrency;
-  if (foreign && formRate(form, functionalCurrency) === null) return T('jf.rate');
-  if (form.lines.length < 2) return T('jf.twoLines');
+  if (foreign && formRate(form, functionalCurrency) === null) return problemIn('rate', T('jf.rate'));
+  if (form.lines.length < 2) return { text: T('jf.twoLines') };
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
-    if (!line.accountId) return T('jf.lineAccount', { n });
+    if (!line.accountId) return problemIn(`line-${n}-account`, T('jf.lineAccount', { n }));
     const debit = parseAmount(line.debit);
     const credit = parseAmount(line.credit);
-    if (debit === null || credit === null) return T('jf.lineAmounts', { n });
-    if (debit > BigInt(0) && credit > BigInt(0)) return T('jf.lineBoth', { n });
-    if (debit === BigInt(0) && credit === BigInt(0)) return T('jf.lineNone', { n });
+    if (debit === null || credit === null) return problemIn(`line-${n}-debit`, T('jf.lineAmounts', { n }));
+    if (debit > BigInt(0) && credit > BigInt(0)) return problemIn(`line-${n}-debit`, T('jf.lineBoth', { n }));
+    if (debit === BigInt(0) && credit === BigInt(0)) return problemIn(`line-${n}-debit`, T('jf.lineNone', { n }));
     const a = lineAmounts(line, form, functionalCurrency);
-    if (a.foreign && a.debitFunc === BigInt(0) && a.creditFunc === BigInt(0)) return T('jf.lineTiny', { n });
-    if (line.description.trim().length > 500) return T('jf.lineDescriptionLong', { n });
+    if (a.foreign && a.debitFunc === BigInt(0) && a.creditFunc === BigInt(0)) return problemIn(`line-${n}-debit`, T('jf.lineTiny', { n }));
+    if (line.description.trim().length > 500) return problemIn(`line-${n}-description`, T('jf.lineDescriptionLong', { n }));
     const kind = controlKind(line.accountId, parties);
     const named = (kind === 'customer' && line.customerId) || (kind === 'supplier' && line.supplierId)
       || (kind === 'party' && (line.customerId || line.supplierId));
-    if (kind && !named) return T(`jf.line_${kind}`, { n });
+    if (kind && !named) return problemIn(`line-${n}-${kind === 'supplier' ? 'supplier' : 'customer'}`, T(`jf.line_${kind}`, { n }));
   }
   const totals = formTotals(form, functionalCurrency);
   if (totals.difference !== BigInt(0)) {
     const hasBaseLine = form.lines.some((l) => l.base);
     const foreignOnly = foreign && !hasBaseLine;
     const amount = amountString(abs(totals.difference));
-    if (foreignOnly && totals.foreignDebit === totals.foreignCredit) return T('jf.rounding', { amount });
-    return T('jf.unbalanced', { amount });
+    if (foreignOnly && totals.foreignDebit === totals.foreignCredit) return { text: T('jf.rounding', { amount }) };
+    return { text: T('jf.unbalanced', { amount }) };
   }
   return null;
 }

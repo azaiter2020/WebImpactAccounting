@@ -33,6 +33,8 @@ import {
 } from '../lib/quotations';
 import { listEntities } from '../lib/session';
 import { useLoads } from '../lib/use-loads';
+import { FormProblem } from './FormProblem';
+import { problemIn } from '../lib/form-problem';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `quo-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const TONE: Record<QuotationStatus, string> = { DRAFT: 'tone-neutral', SENT: 'tone-info', ACCEPTED: 'tone-success', DECLINED: 'tone-warning', CANCELLED: 'tone-neutral' };
@@ -264,10 +266,10 @@ export function QuotationsScreen() {
                 <label htmlFor="quo-note">{tr('quo.note')}</label>
                 <textarea id="quo-note" rows={2} maxLength={2000} value={form.note} onChange={(e) => edit({ note: e.target.value })} />
               </div>
-              <OrderLinesEditor lines={form.lines} currency={form.currency} onChange={(lines) => edit({ lines })}
+              <OrderLinesEditor form="quo" lines={form.lines} currency={form.currency} onChange={(lines) => edit({ lines })}
                 items={items} warehouses={warehouses} discounts
                 listPrices={lookup ? priceMap(lookup) : undefined} priceNote={priceNote(lookup, locale)} />
-              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              <FormProblem problem={submitted && problem} form="quo" />
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('quo.save')}</button>
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>
@@ -334,7 +336,7 @@ export function QuotationsScreen() {
                   <label htmlFor="quo-order-date">{tr('quo.orderDate')}</label>
                   <input id="quo-order-date" type="date" required max={selected.valid_until} value={accepting.orderDate} onChange={(e) => setAccepting({ ...accepting, orderDate: e.target.value })} />
                 </div>
-                {accepting.tried && !accepting.orderNumber.trim() && !orderSeries && <p className="error full-line" role="alert">{tr('quo.problem.orderNumber')}</p>}
+                <FormProblem problem={accepting.tried && !accepting.orderNumber.trim() && !orderSeries && problemIn('order-number', tr('quo.problem.orderNumber'))} form="quo" />
                 <div className="actions full-line">
                   <button className="button" type="submit" disabled={busy}>{tr('quo.acceptIt')}</button>
                   <button className="button secondary" type="button" onClick={() => setAccepting(null)}>{tr('inv.cancel')}</button>

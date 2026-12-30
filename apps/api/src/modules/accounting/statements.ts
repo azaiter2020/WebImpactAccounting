@@ -1,3 +1,4 @@
+import type { QueryResult } from 'pg';
 import { Money } from '@impact-erp/domain';
 import { refusal, type Refusal } from '../../utils/refusal.js';
 import { buildBalanceSheet, type ClassifiedSection, type StatementGroup } from './balance-sheet.js';
@@ -8,7 +9,7 @@ import { dimensionConditions, type DimensionFilter } from './dimension-filter.js
 import { YEAR_END_CLOSE_SOURCE } from './year-end-close.js';
 
 /** Runs a query: fastify.pg or a transaction client. */
-export type Query = (sql: string, params: unknown[]) => Promise<{ rows: any[] }>;
+export type Query = (sql: string, params: unknown[]) => Promise<QueryResult>;
 
 const n = (m: Parameters<typeof Money.toString>[0]) => Money.toString(m);
 /** A zero amount as the statements write it. */

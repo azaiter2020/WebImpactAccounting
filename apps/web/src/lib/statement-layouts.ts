@@ -7,6 +7,7 @@
 import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale } from './i18n';
 import type { CompareTo } from './reports';
+import { problemIn, type Problem } from './form-problem';
 
 type Fetch = typeof fetch;
 
@@ -228,19 +229,19 @@ export function layoutForm(layout: Layout): LayoutForm {
 }
 
 /** What stops the form from being saved, as the editor can tell; the API checks the rest. */
-export function layoutFormProblem(form: LayoutForm, locale: Locale = 'en'): string | null {
-  if (!/^[A-Za-z0-9_.-]+$/.test(form.code.trim())) return translate(locale, 'sl.pv.code');
-  if (!form.name.trim()) return translate(locale, 'sl.pv.name');
-  if (form.lines.length === 0) return translate(locale, 'sl.pv.noLines');
+export function layoutFormProblem(form: LayoutForm, locale: Locale = 'en'): Problem | null {
+  if (!/^[A-Za-z0-9_.-]+$/.test(form.code.trim())) return problemIn('code', translate(locale, 'sl.pv.code'));
+  if (!form.name.trim()) return problemIn('name', translate(locale, 'sl.pv.name'));
+  if (form.lines.length === 0) return { text: translate(locale, 'sl.pv.noLines') };
   const codes = new Set<string>();
   for (const [i, l] of form.lines.entries()) {
     const at = l.code ? translate(locale, 'sl.pv.atCode', { n: i + 1, code: l.code }) : translate(locale, 'sl.pv.at', { n: i + 1 });
-    if (!/^[A-Za-z0-9_.-]+$/.test(l.code.trim())) return translate(locale, 'sl.pv.lineCode', { at });
-    if (codes.has(l.code.trim())) return translate(locale, 'sl.pv.twice', { at, code: l.code.trim() });
+    if (!/^[A-Za-z0-9_.-]+$/.test(l.code.trim())) return problemIn(`line-${i + 1}-code`, translate(locale, 'sl.pv.lineCode', { at }));
+    if (codes.has(l.code.trim())) return problemIn(`line-${i + 1}-code`, translate(locale, 'sl.pv.twice', { at, code: l.code.trim() }));
     codes.add(l.code.trim());
-    if (!l.label.trim()) return translate(locale, 'sl.pv.label', { at });
-    if (l.kind === 'ACCOUNTS' && parseRanges(l.ranges) === null) return translate(locale, 'sl.pv.ranges', { at });
-    if (l.kind === 'TOTAL' && (parseFormula(l.formula) === null || parseFormula(l.formula)!.length === 0)) return translate(locale, 'sl.pv.formula', { at });
+    if (!l.label.trim()) return problemIn(`line-${i + 1}-label`, translate(locale, 'sl.pv.label', { at }));
+    if (l.kind === 'ACCOUNTS' && parseRanges(l.ranges) === null) return problemIn(`line-${i + 1}-ranges`, translate(locale, 'sl.pv.ranges', { at }));
+    if (l.kind === 'TOTAL' && (parseFormula(l.formula) === null || parseFormula(l.formula)!.length === 0)) return problemIn(`line-${i + 1}-formula`, translate(locale, 'sl.pv.formula', { at }));
   }
   return null;
 }

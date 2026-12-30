@@ -8,6 +8,7 @@
 import { readApiError, type ApiError } from './api-error';
 import { can, type Access } from './access';
 import type { Locale } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 type Fetch = typeof fetch;
 
@@ -65,11 +66,11 @@ export function departmentChoices(kind: StructureKind, departments: StructureIte
 }
 
 /** Why the form can't be saved, or null. */
-export function structureFormProblem(kind: StructureKind, form: StructureForm, departments: StructureItem[], editing: StructureItem | null, locale: Locale = 'en'): string | null {
+export function structureFormProblem(kind: StructureKind, form: StructureForm, departments: StructureItem[], editing: StructureItem | null, locale: Locale = 'en'): Problem | null {
   const text = PROBLEMS[locale];
-  if (!form.name.trim()) return text.name;
-  if (KIND_RULES[kind].code === 'required' && !form.code.trim()) return text.code;
-  if (kind === 'departments' && editing && form.departmentId && departmentAndBelow(departments, editing.id).has(form.departmentId)) return text.self;
+  if (!form.name.trim()) return problemIn('name', text.name);
+  if (KIND_RULES[kind].code === 'required' && !form.code.trim()) return problemIn('code', text.code);
+  if (kind === 'departments' && editing && form.departmentId && departmentAndBelow(departments, editing.id).has(form.departmentId)) return problemIn('dept', text.self);
   return null;
 }
 

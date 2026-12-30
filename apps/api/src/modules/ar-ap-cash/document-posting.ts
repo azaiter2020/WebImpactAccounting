@@ -1,5 +1,5 @@
 import { Decimal } from 'decimal.js';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Money, type MoneyInput } from '@impact-erp/domain';
 import { inverseRateText, rateText } from '../../utils/decimal.js';
 import { storedRate } from './document-fx.js';
@@ -124,7 +124,7 @@ export type PostingLine = {
  */
 export async function createPostedJournal(
   fastify: FastifyInstance,
-  request: any,
+  request: Pick<FastifyRequest, 'tenantContext'>,
   params: {
     entityId: string;
     accountingDate: string;
@@ -150,7 +150,7 @@ export async function createPostedJournal(
 
   const entity = await fastify.pg.query(
     'SELECT base_currency FROM legal_entity WHERE id = $1 AND tenant_id = $2',
-    [params.entityId, request.tenantContext.tenantId]
+    [params.entityId, request.tenantContext!.tenantId]
   );
   if (entity.rows.length === 0) throw new Error('Legal entity not found');
   const baseCurrency = String(entity.rows[0].base_currency).trim();
@@ -189,10 +189,10 @@ export async function createPostedJournal(
         $1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,'POSTED',$12,$13,$13,NOW()
       ) RETURNING id, journal_number, status`,
       [
-        request.tenantContext.tenantId, params.entityId, journalNumber, params.source,
+        request.tenantContext!.tenantId, params.entityId, journalNumber, params.source,
         JSON.stringify(params.documentReference), params.accountingDate, period.rows[0].id,
         params.transactionCurrency, rateText(params.exchangeRate), baseCurrency, params.description,
-        params.idempotencyKey, request.tenantContext.userId,
+        params.idempotencyKey, request.tenantContext!.userId,
       ]
     );
 

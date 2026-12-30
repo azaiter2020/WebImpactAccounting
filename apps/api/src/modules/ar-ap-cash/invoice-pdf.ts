@@ -15,6 +15,7 @@ import { html, type SafeHtml } from '../../services/html-template.js';
 import { htmlToPdf } from '../../services/pdf.js';
 import { amount } from './reminder-email.js';
 import { bdi, filled, labelled, pdfFileName, pdfPage, sellerBlock, taxIdLabel, type PdfLanguage, type PdfSeller } from './document-pdf.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 export type { PdfLanguage } from './document-pdf.js';
 
@@ -47,8 +48,6 @@ export type InvoicePdfData = {
   customer: { name: string; nameAr: string | null; taxId: string | null; email: string | null; phone: string | null };
   lines: Array<{ number: number; item: string | null; description: string | null; quantity: string; unitPrice: string; discount: string; tax: string; total: string }>;
 };
-
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 const isZero = (value: string) => Money.isZero(Money.round(value));
 

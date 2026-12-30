@@ -6,6 +6,7 @@ import { AttachmentsPanel } from './AttachmentsPanel';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { LoadProblem } from './LoadProblem';
 import { ListLimit } from './ListLimit';
+import { FormProblem } from './FormProblem';
 import { useLocale } from './LocaleProvider';
 import { useSession } from './SessionProvider';
 import { RateField } from './RateField';
@@ -44,7 +45,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
   const [busy, setBusy] = useState(false);
   // The transfer series, read again after each transfer so the next number shown is current.
   const series = useSeries(token, entityId, 'CASH_TRANSFER', canTransfer, key);
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; ok: boolean; field?: string } | null>(null);
 
   const loads = useLoads();
   const { settle } = loads;
@@ -74,7 +75,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
     event.preventDefault();
     if (!form) return;
     const problem = transferProblem(form, active, baseCurrency, series !== null);
-    if (problem) { setMessage({ text: t(`xfer.problem.${problem}`), ok: false }); return; }
+    if (problem) { setMessage({ text: t(`xfer.problem.${problem}`), ok: false, field: problem === 'same' || problem === 'currency' ? 'to' : problem }); return; }
     setBusy(true);
     try {
       const made = await createTransfer(token, entityId, transferRequest(form, active, baseCurrency, key));
@@ -102,7 +103,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
       </div>
       <p className="muted">{t('xfer.intro')}</p>
       <LoadProblem loads={loads} />
-      {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      {message && (message.ok ? <p className="success" role="status">{message.text}</p> : <FormProblem problem={message} form="xfer" className="error" />)}
 
       {form && (
         <form className="form" onSubmit={(e) => void send(e)} noValidate>

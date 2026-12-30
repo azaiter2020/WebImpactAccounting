@@ -24,15 +24,15 @@ describe('requisition form', () => {
 
   it('names what stops saving', () => {
     const form = { ...newRequisitionForm('2026-12-10', 'USD'), requisitionNumber: 'PR-1' };
-    expect(requisitionFormProblem({ ...form, requisitionNumber: ' ' })).toBe('Give the requisition number.');
-    expect(requisitionFormProblem({ ...form, requisitionNumber: '' }, 'en', true)).toBe('Line 1: choose the item.');
-    expect(requisitionFormProblem({ ...form, neededBy: '2026-12-01' })).toMatch(/must not be before/);
-    expect(requisitionFormProblem(form)).toBe('Line 1: choose the item.');
+    expect(requisitionFormProblem({ ...form, requisitionNumber: ' ' })?.text).toBe('Give the requisition number.');
+    expect(requisitionFormProblem({ ...form, requisitionNumber: '' }, 'en', true)?.text).toBe('Line 1: choose the item.');
+    expect(requisitionFormProblem({ ...form, neededBy: '2026-12-01' })?.text).toMatch(/must not be before/);
+    expect(requisitionFormProblem(form)?.text).toBe('Line 1: choose the item.');
     const line = { itemId: 'i1', warehouseId: '', quantity: '0', estimatedPrice: '' };
-    expect(requisitionFormProblem({ ...form, lines: [line] })).toMatch(/^Line 1: the quantity/);
-    expect(requisitionFormProblem({ ...form, lines: [{ ...line, quantity: '2', estimatedPrice: '1.23456' }] })).toMatch(/^Line 1: the price/);
+    expect(requisitionFormProblem({ ...form, lines: [line] })?.text).toMatch(/^Line 1: the quantity/);
+    expect(requisitionFormProblem({ ...form, lines: [{ ...line, quantity: '2', estimatedPrice: '1.23456' }] })?.text).toMatch(/^Line 1: the price/);
     expect(requisitionFormProblem({ ...form, lines: [{ ...line, quantity: '2' }] })).toBeNull();
-    expect(requisitionFormProblem({ ...form, requisitionNumber: '' }, 'ar')).not.toBe('Give the requisition number.');
+    expect(requisitionFormProblem({ ...form, requisitionNumber: '' }, 'ar')?.text).not.toBe('Give the requisition number.');
   });
 
   it('sends exact decimals and leaves out what is empty', () => {
@@ -69,13 +69,13 @@ describe('ordering a requisition', () => {
     const plan = orderPlan(detail, '2026-12-12');
     expect(plan).toEqual({ supplierId: 's1', orderNumber: 'PO-7', orderDate: '2026-12-12', currency: 'USD',
       lines: [{ line: 1, unitPrice: '2.5', taxAmount: '' }, { line: 2, unitPrice: '', taxAmount: '' }] });
-    expect(orderPlanProblem(plan)).toBe('Line 2 has no estimated price: give its price');
+    expect(orderPlanProblem(plan)?.text).toBe('Line 2 has no estimated price: give its price');
     const priced = { ...plan, lines: [plan.lines[0]!, { line: 2, unitPrice: '3', taxAmount: '1.5' }] };
     expect(orderPlanProblem(priced)).toBeNull();
-    expect(orderPlanProblem({ ...priced, supplierId: '' })).toBe('Choose the supplier.');
+    expect(orderPlanProblem({ ...priced, supplierId: '' })?.text).toBe('Choose the supplier.');
     // With a purchase order series the number starts empty and may stay so.
     expect(orderPlan(detail, '2026-12-12', true).orderNumber).toBe('');
-    expect(orderPlanProblem({ ...priced, orderNumber: '' })).toBe('Give the order number.');
+    expect(orderPlanProblem({ ...priced, orderNumber: '' })?.text).toBe('Give the order number.');
     expect(orderPlanProblem({ ...priced, orderNumber: '' }, 'en', true)).toBeNull();
     expect(orderPlanTotal(detail, priced)).toBe(BigInt(1180000));
     expect(orderPlanRequest(priced, 'k')).toEqual({ supplierId: 's1', orderNumber: 'PO-7', orderDate: '2026-12-12', currency: 'USD', idempotencyKey: 'k',

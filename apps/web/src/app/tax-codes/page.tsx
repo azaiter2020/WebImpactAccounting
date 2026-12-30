@@ -16,6 +16,8 @@ import {
   listTaxCodes, newRateProblem, newTaxCodeBody, recoverabilityLabel, typeLabel, updateTaxCode, versionState,
   type TaxCode, type TaxCodeForm, type TaxType,
 } from '../../lib/tax-codes';
+import { FormProblem } from '../../components/FormProblem';
+import type { Problem } from '../../lib/form-problem';
 
 
 /** The add/edit form: `editing` is the tax code changed, null when adding one. */
@@ -36,7 +38,7 @@ export default function TaxCodesPage() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [newRate, setNewRate] = useState<NewRate | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   const today = localToday(new Date());
 
@@ -153,7 +155,7 @@ export default function TaxCodesPage() {
         </>} />
 
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form={newRate ? 'nr' : 'tc'} className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
         {canCreate && entityId && <LebanonPackPanel token={token} entityId={entityId} part="taxCodes" onLoaded={load} />}
 

@@ -269,7 +269,7 @@ export function cashReconciliation(balances: LayoutAccountBalance[], cash: CashB
 export async function layoutBalances(
   q: Query, entityId: string, statement: LayoutStatementKind, window: { fromDate?: string; toDate: string }
 ): Promise<{ balances: LayoutAccountBalance[]; cash?: CashBalances }> {
-  const rows = (r: { rows: any[] }) =>
+  const rows = (r: { rows: Array<{ account_id: string; account_code: string; account_name: string; net: string }> }) =>
     r.rows.map((x) => ({ accountId: x.account_id, accountCode: x.account_code, accountName: x.account_name, net: x.net }));
 
   // Posted journals (posted_at stays set on a REVERSED one; its reversal offsets it).

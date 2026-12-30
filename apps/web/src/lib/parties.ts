@@ -10,6 +10,7 @@ import { amountString, parseAmount } from './amounts';
 import { translate, type Locale } from './i18n';
 import { KIND_TEXT, type Kind } from './ar-ap';
 import { ibanProblem, isValidSwift, normalizeIban, normalizeSwift } from '@impact-erp/domain/bank-account';
+import { problemIn, type Problem } from './form-problem';
 
 export type PartyRecord = {
   id: string;
@@ -161,22 +162,22 @@ export function partyForm(record: PartyRecord, kind: Kind): PartyForm {
 }
 
 /** What stops the form being sent, or null (in the language). */
-export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean, locale: Locale = 'en', /** The company codes parties left without one. */ numbered = false): string | null {
-  if (creating && !form.code.trim() && !numbered) return translate(locale, `party.${kind}.problemCode`);
-  if (!form.name.trim()) return translate(locale, `party.${kind}.problemName`);
-  if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return translate(locale, 'party.problemEmail');
+export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean, locale: Locale = 'en', /** The company codes parties left without one. */ numbered = false): Problem | null {
+  if (creating && !form.code.trim() && !numbered) return problemIn('code', translate(locale, `party.${kind}.problemCode`));
+  if (!form.name.trim()) return problemIn('name', translate(locale, `party.${kind}.problemName`));
+  if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return problemIn('email', translate(locale, 'party.problemEmail'));
   const days = form.paymentTermDays.trim();
-  if (!/^\d+$/.test(days) || Number(days) > 3650) return translate(locale, 'party.problemTerms');
+  if (!/^\d+$/.test(days) || Number(days) > 3650) return problemIn('terms', translate(locale, 'party.problemTerms'));
   const extra = parseAmount(form.extra);
-  if (extra === null) return translate(locale, 'party.problemExtra', { label: translate(locale, `party.${kind}.extra`) });
-  if (kind === 'ap' && extra > BigInt(100) * BigInt(10000)) return translate(locale, 'party.problemWithholding');
-  if (!form.accountId) return translate(locale, `party.${kind}.problemAccount`);
+  if (extra === null) return problemIn('extra', translate(locale, 'party.problemExtra', { label: translate(locale, `party.${kind}.extra`) }));
+  if (kind === 'ap' && extra > BigInt(100) * BigInt(10000)) return problemIn('extra', translate(locale, 'party.problemWithholding'));
+  if (!form.accountId) return problemIn('account', translate(locale, `party.${kind}.problemAccount`));
   if (kind === 'ap') {
     const iban = normalizeIban(form.iban);
     const wrong = iban ? ibanProblem(iban) : null;
-    if (wrong) return translate(locale, `err.iban_${wrong}`, { iban });
+    if (wrong) return problemIn('iban', translate(locale, `err.iban_${wrong}`, { iban }));
     const swift = normalizeSwift(form.swiftBic);
-    if (swift && !isValidSwift(swift)) return translate(locale, 'err.swift_invalid', { swift });
+    if (swift && !isValidSwift(swift)) return problemIn('swift', translate(locale, 'err.swift_invalid', { swift }));
   }
   return null;
 }

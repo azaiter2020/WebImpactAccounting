@@ -48,16 +48,17 @@ export const entriesOf = (count: StockCount): Record<string, CountEntry> =>
 
 /**
  * The lines to send: those whose entry differs from what the sheet holds (a blank count clears it).
- * Null with the first item whose entry is not a number.
+ * Or the first item whose entry is not a number, and which of its two entries that is.
  */
 export function changedLines(count: StockCount, entries: Record<string, CountEntry>):
-  { lines: Array<{ itemId: string; countedQuantity: string | null; unitCost: string | null }> } | { badItem: string } {
+  { lines: Array<{ itemId: string; countedQuantity: string | null; unitCost: string | null }> } | { badItem: string; itemId: string; wrong: 'count' | 'cost' } {
   const lines = [];
   for (const [itemId, entry] of Object.entries(entries)) {
     const line = count.lines.find((l) => l.itemId === itemId);
     const counted = entry.counted.trim();
     const cost = entry.unitCost.trim();
-    if ((counted && !decimalText(counted, 6)) || (cost && !decimalText(cost, 4))) return { badItem: line?.itemCode ?? itemId };
+    const wrong = counted && !decimalText(counted, 6) ? 'count' : cost && !decimalText(cost, 4) ? 'cost' : null;
+    if (wrong) return { badItem: line?.itemCode ?? itemId, itemId, wrong };
     if (line && counted === trimmed(line.counted) && cost === trimmed(line.unitCost)) continue;
     lines.push({ itemId, countedQuantity: counted || null, unitCost: cost || null });
   }

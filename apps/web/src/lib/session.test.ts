@@ -181,10 +181,10 @@ describe('changing the password', () => {
   it('checks the new password before sending it', () => {
     expect(newPasswordProblem('Temporary-pass-77', 'My-own-password-42', 'My-own-password-42')).toBeNull();
     expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-42')).toBeNull();
-    expect(newPasswordProblem('', 'My-own-password-42', 'My-own-password-42')).toBe('Enter your current password.');
-    expect(newPasswordProblem(null, 'short', 'short')).toMatch(/at least 12/);
-    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-43')).toBe('The two new passwords do not match.');
-    expect(newPasswordProblem('Same-password-123', 'Same-password-123', 'Same-password-123')).toMatch(/different/);
+    expect(newPasswordProblem('', 'My-own-password-42', 'My-own-password-42')?.text).toBe('Enter your current password.');
+    expect(newPasswordProblem(null, 'short', 'short')?.text).toMatch(/at least 12/);
+    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-43')?.text).toBe('The two new passwords do not match.');
+    expect(newPasswordProblem('Same-password-123', 'Same-password-123', 'Same-password-123')?.text).toMatch(/different/);
   });
 });
 
@@ -249,7 +249,7 @@ describe('choosing the company', () => {
 
 describe('password checks in Arabic', () => {
   it('explains a weak or mismatched new password in Arabic', () => {
-    expect(newPasswordProblem(null, 'short', 'short', 'ar')).toBe('يجب ألا تقل كلمة مرورك الجديدة عن 12 حرفاً.');
-    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-43', 'ar')).toBe('كلمتا المرور الجديدتان غير متطابقتين.');
+    expect(newPasswordProblem(null, 'short', 'short', 'ar')?.text).toBe('يجب ألا تقل كلمة مرورك الجديدة عن 12 حرفاً.');
+    expect(newPasswordProblem(null, 'My-own-password-42', 'My-own-password-43', 'ar')?.text).toBe('كلمتا المرور الجديدتان غير متطابقتين.');
   });
 });

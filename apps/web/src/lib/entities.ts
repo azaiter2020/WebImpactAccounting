@@ -6,6 +6,7 @@
 
 import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale, type MessageKey } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export type EntityStatus = 'ACTIVE' | 'INACTIVE';
 
@@ -31,15 +32,15 @@ export const formFromEntity = (e: EntityDetail): EntityForm => ({
 });
 
 /** What stops the form being sent (the API checks the same and more), or null. */
-export function entityFormProblem(form: EntityForm, locale: Locale = 'en'): string | null {
+export function entityFormProblem(form: EntityForm, locale: Locale = 'en'): Problem | null {
   const T = (key: MessageKey) => translate(locale, key);
-  if (!form.name.trim()) return T('ent.err.name');
-  if (!form.legalName.trim()) return T('ent.err.legalName');
-  if (form.name.trim().length > 255 || form.legalName.trim().length > 255) return T('ent.err.long');
-  if (form.registrationNumber.trim().length > 100 || form.taxId.trim().length > 100) return T('ent.err.idLong');
-  if (!/^[A-Z]{3}$/.test(form.baseCurrency)) return T('ent.err.currency');
+  if (!form.name.trim()) return problemIn('name', T('ent.err.name'));
+  if (!form.legalName.trim()) return problemIn('legal', T('ent.err.legalName'));
+  if (form.name.trim().length > 255 || form.legalName.trim().length > 255) return problemIn(form.name.trim().length > 255 ? 'name' : 'legal', T('ent.err.long'));
+  if (form.registrationNumber.trim().length > 100 || form.taxId.trim().length > 100) return problemIn(form.registrationNumber.trim().length > 100 ? 'reg' : 'tax', T('ent.err.idLong'));
+  if (!/^[A-Z]{3}$/.test(form.baseCurrency)) return problemIn('currency', T('ent.err.currency'));
   const month = Number(form.fiscalYearStart);
-  if (!Number.isInteger(month) || month < 1 || month > 12) return T('ent.err.month');
+  if (!Number.isInteger(month) || month < 1 || month > 12) return problemIn('month', T('ent.err.month'));
   return null;
 }
 

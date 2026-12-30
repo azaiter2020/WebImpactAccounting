@@ -14,6 +14,7 @@ import {
   tenantFormProblem, toggleModule, unmetModuleNeed, updateTenant,
   type AdministratorForm, type LifecycleStep, type Tenant, type TenantForm, type TenantModule, type TenantStatus,
 } from '../../../lib/platform-tenants';
+import { FormProblem } from '../../../components/FormProblem';
 
 const STATUS_TONE: Record<TenantStatus, string> = { ACTIVE: 'tone-success', SUSPENDED: 'tone-warning', CANCELLED: 'tone-neutral' };
 
@@ -177,7 +178,7 @@ export default function PlatformTenantsPage() {
             <p className="muted">{t('ten.intro')}</p>
             <form className="form" onSubmit={(e) => void add(e)}>
               <TenantFields id="add" form={adding} onChange={setAdding} />
-              {addSubmitted && addProblem && <p className="error full-line" role="alert">{addProblem}</p>}
+              <FormProblem problem={addSubmitted && addProblem} form="add" />
               <div className="actions">
                 <button className="button" type="submit" disabled={!token || busy}>{t('ten.addButton')}</button>
               </div>
@@ -223,7 +224,7 @@ export default function PlatformTenantsPage() {
                               <form className="form" onSubmit={(e) => void invite(e, x)}>
                                 <p className="muted full-line">{t('ten.inviteIntro', { name: x.name })}</p>
                                 <AdministratorFields id={`invite-${x.id}`} form={inviting.form} onChange={(form) => setInviting({ ...inviting, form })} />
-                                {inviting.submitted && inviteProblem && <p className="error full-line" role="alert">{inviteProblem}</p>}
+                                <FormProblem problem={inviting.submitted && inviteProblem} form={`invite-${x.id}`} />
                                 <div className="actions">
                                   <button className="button" type="submit" disabled={busy}>{t('ten.inviteSend')}</button>
                                   <button className="button secondary" type="button" onClick={() => setInviting(null)}>{t('ten.cancelEdit')}</button>
@@ -249,7 +250,7 @@ export default function PlatformTenantsPage() {
                           <td colSpan={6}>
                             <form className="form" onSubmit={(e) => void save(e, x)}>
                               <TenantFields id={`edit-${x.id}`} form={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
-                              {editing.submitted && editProblem && <p className="error full-line" role="alert">{editProblem}</p>}
+                              <FormProblem problem={editing.submitted && editProblem} form={`edit-${x.id}`} />
                               <div className="actions">
                                 <button className="button" type="submit" disabled={busy}>{t('ten.save')}</button>
                                 <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('ten.cancelEdit')}</button>

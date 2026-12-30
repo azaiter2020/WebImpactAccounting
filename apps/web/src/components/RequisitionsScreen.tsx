@@ -31,6 +31,7 @@ import {
 } from '../lib/requisitions';
 import { listEntities } from '../lib/session';
 import { useLoads } from '../lib/use-loads';
+import { FormProblem } from './FormProblem';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `preq-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const TONE: Record<RequisitionStatus, string> = {
@@ -267,7 +268,7 @@ export function RequisitionsScreen() {
                       return (
                         <tr key={index}>
                           <td>
-                            <select aria-label={label(tr('ord.item'))} value={line.itemId} onChange={(e) => editLine(index, { itemId: e.target.value })}>
+                            <select id={`preq-line-${index + 1}-item`} aria-label={label(tr('ord.item'))} value={line.itemId} onChange={(e) => editLine(index, { itemId: e.target.value })}>
                               <option value="">{tr('inv.choose')}</option>
                               {activeItems.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
                             </select>
@@ -278,8 +279,8 @@ export function RequisitionsScreen() {
                               {activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.code} {w.name}</option>)}
                             </select>
                           </td>
-                          <td><input aria-label={label(tr('inv.quantity'))} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
-                          <td><input aria-label={label(tr('preq.estimatedPrice'))} className="number" inputMode="decimal" value={line.estimatedPrice} onChange={(e) => editLine(index, { estimatedPrice: e.target.value })} /></td>
+                          <td><input id={`preq-line-${index + 1}-quantity`} aria-label={label(tr('inv.quantity'))} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
+                          <td><input id={`preq-line-${index + 1}-price`} aria-label={label(tr('preq.estimatedPrice'))} className="number" inputMode="decimal" value={line.estimatedPrice} onChange={(e) => editLine(index, { estimatedPrice: e.target.value })} /></td>
                           <td className="row-actions">
                             {form.lines.length > 1 && (
                               <button className="button secondary" type="button" onClick={() => edit({ lines: form.lines.filter((_, i) => i !== index) })}>{tr('inv.remove')}</button>
@@ -298,7 +299,7 @@ export function RequisitionsScreen() {
               <dl className="facts full-line">
                 <dt>{tr('preq.estimate')}</dt><dd><strong>{formatAmount(amountString(requisitionEstimate(form.lines)))} {form.currency}</strong></dd>
               </dl>
-              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              <FormProblem problem={submitted && problem} form="preq" />
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{tr('preq.save')}</button>
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>
@@ -402,8 +403,8 @@ export function RequisitionsScreen() {
                           <tr key={p.line}>
                             <td>{p.line}</td><td>{line ? `${line.item_code} ${line.item_name}` : ''}</td>
                             <td className="number">{line ? formatAmount(line.quantity, 4) : ''}</td>
-                            <td><input aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={p.unitPrice} onChange={(e) => editPrice(p.line, { unitPrice: e.target.value })} /></td>
-                            <td><input aria-label={label(tr('inv.tax'))} className="number" inputMode="decimal" value={p.taxAmount} onChange={(e) => editPrice(p.line, { taxAmount: e.target.value })} /></td>
+                            <td><input id={`preq-order-line-${p.line}-price`} aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={p.unitPrice} onChange={(e) => editPrice(p.line, { unitPrice: e.target.value })} /></td>
+                            <td><input id={`preq-order-line-${p.line}-tax`} aria-label={label(tr('inv.tax'))} className="number" inputMode="decimal" value={p.taxAmount} onChange={(e) => editPrice(p.line, { taxAmount: e.target.value })} /></td>
                           </tr>
                         );
                       })}
@@ -413,7 +414,7 @@ export function RequisitionsScreen() {
                 <dl className="facts full-line">
                   <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(amountString(orderPlanTotal(selected, ordering.plan)))} {ordering.plan.currency}</strong></dd>
                 </dl>
-                {ordering.tried && planProblem && <p className="error full-line" role="alert">{planProblem}</p>}
+                <FormProblem problem={ordering.tried && planProblem} form="preq-order" />
                 <div className="actions full-line">
                   <button className="button" type="submit" disabled={busy}>{tr('preq.orderIt')}</button>
                   <button className="button secondary" type="button" onClick={() => setOrdering(null)}>{tr('inv.cancel')}</button>

@@ -8,6 +8,7 @@ import { apiErrorOf } from './api-error';
 import { amountString, formatAmount, parseAmount } from './amounts';
 import { rateProblem, statedRate, noRate, type CashAccount, type Kind, type RateField } from './ar-ap';
 import { translate, type Locale } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 type Fetch = typeof fetch;
 
@@ -78,16 +79,16 @@ export function newRefundForm(source: RefundSource, accounts: CashAccount[], tod
 }
 
 /** What stops the refund being sent, in the reader's language; checked before the API sees it. */
-export function refundProblem(form: RefundForm, source: RefundSource, accounts: CashAccount[], baseCurrency: string, locale: Locale = 'en', /** The company numbers these left empty. */ numbered = false): string | null {
+export function refundProblem(form: RefundForm, source: RefundSource, accounts: CashAccount[], baseCurrency: string, locale: Locale = 'en', /** The company numbers these left empty. */ numbered = false): Problem | null {
   const T = (key: Parameters<typeof translate>[1], vars: Record<string, string | number> = {}) => translate(locale, key, vars);
-  if (!refundAccounts(source, accounts).some((a) => a.id === form.cashAccountId)) return T('refund.needAccount', { currency: source.currency });
-  if (!form.refundNumber.trim() && !numbered) return T('refund.needNumber');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return T('refund.needDate');
-  if (form.date < source.date) return T('err.refund_too_early', { number: source.number, date: source.date });
+  if (!refundAccounts(source, accounts).some((a) => a.id === form.cashAccountId)) return problemIn('cash', T('refund.needAccount', { currency: source.currency }));
+  if (!form.refundNumber.trim() && !numbered) return problemIn('number', T('refund.needNumber'));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return problemIn('date', T('refund.needDate'));
+  if (form.date < source.date) return problemIn('date', T('err.refund_too_early', { number: source.number, date: source.date }));
   const amount = parseAmount(form.amount);
-  if (amount === null || amount <= BigInt(0)) return T('refund.needAmount');
+  if (amount === null || amount <= BigInt(0)) return problemIn('amount', T('refund.needAmount'));
   if (amount > (parseAmount(source.available) ?? BigInt(0))) {
-    return T('err.refund_exceeds_available', { number: source.number, available: formatAmount(source.available) });
+    return problemIn('amount', T('err.refund_exceeds_available', { number: source.number, available: formatAmount(source.available) }));
   }
   return rateProblem(form.rate, source.currency, baseCurrency, true, locale);
 }

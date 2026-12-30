@@ -15,6 +15,8 @@ import { dayCount } from '../lib/employee-leave';
 import { today } from '../lib/reconciliation';
 import { registerPrintHref } from '../lib/register-print';
 import { ConfirmButton } from './ConfirmButton';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 import { useLatest } from '../lib/use-loads';
@@ -33,7 +35,7 @@ export function NewCalculatedRun({ token, entityId, notify, onChanged, employees
   const [payrollDate, setPayrollDate] = useState(today);
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(employees.map((e) => e.id)));
   const [key] = useState(() => `ui-payroll-${Date.now()}`);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   // The payroll run series: a run left without a number takes its next one.
@@ -42,8 +44,8 @@ export function NewCalculatedRun({ token, entityId, notify, onChanged, employees
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!runNumber.trim() && !series) { setProblem(t('pay.run.problem.number')); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(payrollDate)) { setProblem(t('pay.run.problem.date')); return; }
+    if (!runNumber.trim() && !series) { setProblem(problemIn('number', t('pay.run.problem.number'))); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(payrollDate)) { setProblem(problemIn('date', t('pay.run.problem.date'))); return; }
     const ids = onDate.filter((e) => chosen.has(e.id)).map((e) => e.id);
     if (ids.length === 0) { setProblem(t('pay.run.problem.noLines')); return; }
     setProblem('');
@@ -82,7 +84,7 @@ export function NewCalculatedRun({ token, entityId, notify, onChanged, employees
         ))}
       </fieldset>
       <p className="muted full-line">{t('pr.calculatedIntro')}</p>
-      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="crun" />
       <div className="actions">
         <button className="button" type="submit" disabled={busy}><Calculator size={16} aria-hidden="true" /> {t('pr.workOut')}</button>
         <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
@@ -105,7 +107,7 @@ function LineEditor({ token, entityId, runId, line, onSaved, onClose, notify }: 
   const [manual, setManual] = useState(() => ({
     grossPay: String(Number(line.grossPay)), employeeDeductions: String(Number(line.employeeDeductions)), employerContributions: String(Number(line.employerContributions)),
   }));
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -159,7 +161,7 @@ function LineEditor({ token, entityId, runId, line, onSaved, onClose, notify }: 
           </div>
         ))
       )}
-      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="ml" />
       <div className="actions">
         <button className="button" type="submit" disabled={busy}>{t('pr.saveLine')}</button>
         <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
@@ -179,7 +181,7 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
   const [open, setOpen] = useState<AdvanceSummary[] | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>(() => Object.fromEntries(run.lines.flatMap((l) =>
     (l.advanceRecoveries ?? []).map((x) => [x.advanceId, amountString(parseAmount(x.amount) ?? BigInt(0))]))));
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | string>('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -201,8 +203,8 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
       const text = (typed[a.id] ?? '').trim();
       if (!text) continue;
       const amount = parseAmount(text);
-      if (amount === null || amount < BigInt(0)) { setProblem(t('pr.rec.badAmount', { number: a.number })); return; }
-      if (amount > (parseAmount(a.open) ?? BigInt(0))) { setProblem(t('pr.rec.overOpen', { number: a.number, open: formatAmount(a.open) })); return; }
+      if (amount === null || amount < BigInt(0)) { setProblem(problemIn(a.id, t('pr.rec.badAmount', { number: a.number }))); return; }
+      if (amount > (parseAmount(a.open) ?? BigInt(0))) { setProblem(problemIn(a.id, t('pr.rec.overOpen', { number: a.number, open: formatAmount(a.open) }))); return; }
       if (amount > BigInt(0)) recoveries.push({ employeeId: a.employeeId, advanceId: a.id, amount: text });
     }
     setBusy(true);
@@ -250,7 +252,7 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
                     <td className="number">{formatAmount(a.open)}</td>
                     {anyInstalment && <td className="number">{a.instalment ? formatAmount(a.instalment) : ''}</td>}
                     <td className="number">{line ? formatAmount(line.netPay) : ''}</td>
-                    <td><input aria-label={t('pr.rec.amountFor', { number: a.number })} className="number" inputMode="decimal" value={typed[a.id] ?? ''}
+                    <td><input id={`rec-${a.id}`} aria-label={t('pr.rec.amountFor', { number: a.number })} className="number" inputMode="decimal" value={typed[a.id] ?? ''}
                       onChange={(e) => setTyped((s) => ({ ...s, [a.id]: e.target.value }))} /></td>
                   </tr>
                 );
@@ -260,7 +262,7 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
         </div>
       )}
       {note && <p className="muted full-line" role="status">{note}</p>}
-      {problem && <p className="error full-line" role="alert">{problem}</p>}
+      <FormProblem problem={problem} form="rec" />
       <div className="actions">
         <button className="button" type="submit" disabled={busy || !open}>{t('pr.rec.save')}</button>
         {anyInstalment && <button className="button secondary" type="button" disabled={busy} onClick={fillInstalments}>{t('pr.rec.fill')}</button>}

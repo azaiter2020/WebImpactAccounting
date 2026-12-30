@@ -18,8 +18,8 @@ describe('consolidation groups', () => {
 
   it('says what stops the form', () => {
     expect(groupFormProblem(groupForm(group()))).toBeNull();
-    expect(groupFormProblem({ ...groupForm(group()), name: ' ' })).toBe('Give the group a name.');
-    expect(groupFormProblem({ ...groupForm(group()), parentEntityId: '' })).toBe('Choose the parent entity.');
+    expect(groupFormProblem({ ...groupForm(group()), name: ' ' })?.text).toBe('Give the group a name.');
+    expect(groupFormProblem({ ...groupForm(group()), parentEntityId: '' })?.text).toBe('Choose the parent entity.');
   });
 
   it('explains why a group with runs keeps its parent, currency and method', () => {
@@ -54,10 +54,10 @@ describe('consolidation group members', () => {
   });
 
   it('checks the percentages', () => {
-    expect(memberFormProblem(newMemberForm(), true)).toBe('Choose the entity.');
+    expect(memberFormProblem(newMemberForm(), true)?.text).toBe('Choose the entity.');
     expect(memberFormProblem({ ...newMemberForm(), legalEntityId: 'e2' }, true)).toBeNull();
-    expect(memberFormProblem({ ...memberForm(m), ownershipPercentage: '100.5' }, false)).toBe('Ownership is a percentage from 0 to 100, with at most 6 decimals.');
-    expect(memberFormProblem({ ...memberForm(m), controlPercentage: '-1' }, false)).toBe('Control is a percentage from 0 to 100, with at most 6 decimals.');
+    expect(memberFormProblem({ ...memberForm(m), ownershipPercentage: '100.5' }, false)?.text).toBe('Ownership is a percentage from 0 to 100, with at most 6 decimals.');
+    expect(memberFormProblem({ ...memberForm(m), controlPercentage: '-1' }, false)?.text).toBe('Control is a percentage from 0 to 100, with at most 6 decimals.');
     expect(addMemberRequest({ ...newMemberForm(), legalEntityId: 'e2', ownershipPercentage: '80' }))
       .toEqual({ legalEntityId: 'e2', ownershipPercentage: 80, controlPercentage: 100, consolidationMethod: 'FULL' });
   });
@@ -81,7 +81,7 @@ describe('in Arabic', () => {
     expect(methodLabel('ODD', 'ar')).toBe('ODD');
     expect(groupLockReason(group({ runs: 1 }), 'ar')).toMatch(/^تستخدم عملية توحيد واحدة/);
     expect(groupLockReason(group({ runs: 3 }), 'ar')).toContain('3');
-    expect(groupFormProblem({ ...groupForm(group()), name: ' ' }, 'ar')).toBe('أدخل اسماً للمجموعة.');
-    expect(memberFormProblem(newMemberForm(), true, 'ar')).toBe('اختر الكيان.');
+    expect(groupFormProblem({ ...groupForm(group()), name: ' ' }, 'ar')?.text).toBe('أدخل اسماً للمجموعة.');
+    expect(memberFormProblem(newMemberForm(), true, 'ar')?.text).toBe('اختر الكيان.');
   });
 });

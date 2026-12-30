@@ -16,6 +16,8 @@ import {
   monthName, sortEntities, updateEntity,
   type EntityDetail, type EntityForm, type EntitySummary,
 } from '../../lib/entities';
+import { FormProblem } from '../../components/FormProblem';
+import type { Problem } from '../../lib/form-problem';
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
@@ -31,7 +33,7 @@ export default function EntitiesPage() {
   /** The company waiting for the user to confirm its deactivation. */
   const [confirming, setConfirming] = useState<EntitySummary | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   const canAdd = can(access, 'addEntity');
   const canEdit = can(access, 'editEntity');
@@ -136,7 +138,7 @@ export default function EntitiesPage() {
         </>} />
 
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="ent" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
 
         {editor && (

@@ -229,7 +229,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
       const tenantId = request.tenantContext!.tenantId;
 
       try {
-        const order = await fastify.pg.transaction(async (client: any) => {
+        const order = await fastify.pg.transaction(async (client) => {
           await lockIdempotencyKey(client, k.table, entityId, body.idempotencyKey);
           const existing = await client.query(`SELECT id, order_number, status FROM ${k.table} WHERE legal_entity_id = $1 AND idempotency_key = $2`,
             [entityId, body.idempotencyKey]);

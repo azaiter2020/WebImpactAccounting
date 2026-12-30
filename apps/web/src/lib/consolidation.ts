@@ -7,6 +7,7 @@
  */
 import { readApiError } from './api-error';
 import { translate, type Locale } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export type ConsolidationMethod = 'FULL' | 'PROPORTIONATE' | 'EQUITY';
 
@@ -69,10 +70,10 @@ export function groupLockReason(group: Group, locale: Locale = 'en'): string | n
   return group.runs === 1 ? translate(locale, 'grp.lockOne') : translate(locale, 'grp.lockMany', { n: group.runs });
 }
 
-export function groupFormProblem(form: GroupForm, locale: Locale = 'en'): string | null {
-  if (!form.name.trim()) return translate(locale, 'grp.pv.name');
-  if (!form.parentEntityId) return translate(locale, 'grp.pv.parent');
-  if (!form.functionalCurrency) return translate(locale, 'grp.pv.currency');
+export function groupFormProblem(form: GroupForm, locale: Locale = 'en'): Problem | null {
+  if (!form.name.trim()) return problemIn('name', translate(locale, 'grp.pv.name'));
+  if (!form.parentEntityId) return problemIn('parent', translate(locale, 'grp.pv.parent'));
+  if (!form.functionalCurrency) return problemIn('currency', translate(locale, 'grp.pv.currency'));
   return null;
 }
 
@@ -149,10 +150,10 @@ const percent = (text: string) => {
   return value <= 100 ? value : null;
 };
 
-export function memberFormProblem(form: MemberForm, adding: boolean, locale: Locale = 'en'): string | null {
-  if (adding && !form.legalEntityId) return translate(locale, 'grp.pv.entity');
-  if (percent(form.ownershipPercentage) === null) return translate(locale, 'grp.pv.ownership');
-  if (percent(form.controlPercentage) === null) return translate(locale, 'grp.pv.control');
+export function memberFormProblem(form: MemberForm, adding: boolean, locale: Locale = 'en'): Problem | null {
+  if (adding && !form.legalEntityId) return problemIn('entity', translate(locale, 'grp.pv.entity'));
+  if (percent(form.ownershipPercentage) === null) return problemIn('ownership', translate(locale, 'grp.pv.ownership'));
+  if (percent(form.controlPercentage) === null) return problemIn('control', translate(locale, 'grp.pv.control'));
   return null;
 }
 

@@ -56,7 +56,7 @@ describe.skipIf(!integrationEnabled)('/platform/exchange-rate-feed', () => {
     const res = await feed();
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ provider: null, problem: null, rateTypes: ['SPOT', 'CLOSING'], schedule: '0 18 * * 1-5' });
-    expect(res.body.neverFromFeed.map((c: any) => c.currency)).toEqual(['LBP']);
+    expect(res.body.neverFromFeed.map((c: { currency: string }) => c.currency)).toEqual(['LBP']);
     const run = await runNow();
     expect(run.status).toBe(409);
     expect(run.body.error).toMatch(/^No exchange-rate source is set up/);
@@ -103,7 +103,7 @@ describe.skipIf(!integrationEnabled)('/platform/exchange-rate-feed', () => {
     expect((await runNow()).body).toMatchObject({ status: 'SUCCEEDED', rates_created: 0, rates_unchanged: 4 });
     const listed = await feed();
     expect(listed.body.provider).toEqual({ name, source: 'PROVIDER', isOfficial: false });
-    expect(listed.body.runs.filter((r: any) => r.provider === name)).toHaveLength(2);
+    expect(listed.body.runs.filter((r: { provider: string }) => r.provider === name)).toHaveLength(2);
   });
 
   it('records a failed run and loads nothing when a rate differs or the provider fails', async () => {
@@ -115,7 +115,7 @@ describe.skipIf(!integrationEnabled)('/platform/exchange-rate-feed', () => {
     const differs = await runNow();
     expect(differs.body.status).toBe('FAILED');
     expect(differs.body.error).toMatch(/^2 rate\(s\) differ from the shared rates on file; nothing was loaded/);
-    expect((await shared()).some((r: any) => r.pair === 'KWD/QAR')).toBe(false);
+    expect((await shared()).some((r: { pair: string }) => r.pair === 'KWD/QAR')).toBe(false);
 
     answer = async () => { throw new Error('service unavailable'); };
     expect((await runNow()).body).toMatchObject({ status: 'FAILED', error: 'The provider did not give the rates: service unavailable' });

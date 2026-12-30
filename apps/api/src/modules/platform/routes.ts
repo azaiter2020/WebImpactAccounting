@@ -8,6 +8,7 @@ import { requireCurrentAccess } from '../../middleware/tenant-context.js';
 import { recordAuthEvent } from '../../services/audit.js';
 import { sendInvitation } from '../identity/password-reset-link.js';
 import { MODULE_KEYS, MODULE_NEEDS, MODULE_SWITCHES, unmetNeeds, type ModuleKey } from '../../services/modules.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /** The system tenant_admin role (migration seed). */
 const TENANT_ADMIN_ROLE_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002';
@@ -54,8 +55,6 @@ const SetModulesSchema = z.object({
   modules: z.partialRecord(z.enum(MODULE_KEYS as [ModuleKey, ...ModuleKey[]]), z.boolean()),
 });
 
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
-
 /** Every switchable module of a tenant, on unless an entitlement row switches it off. */
 async function tenantModules(db: Queryable, tenantId: string): Promise<Record<ModuleKey, boolean>> {
   const rows = await db.query('SELECT module, enabled FROM entitlement WHERE tenant_id = $1', [tenantId]);
@@ -75,7 +74,7 @@ export async function platformRoutes(app: FastifyInstance) {
   fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);
-    const user = (request as any).user;
+    const user = request.user!;
     if (!user.roles.includes('platform_operator')) {
       reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
       throw new RequestAnswered('Forbidden');

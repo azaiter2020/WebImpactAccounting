@@ -14,6 +14,8 @@ import {
   type LevelForm, type OrderChoice, type ReorderLine,
 } from '../lib/reorder';
 import { reorderPrintHref } from '../lib/reorder-print';
+import { FormProblem } from './FormProblem';
+import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 
 const newKey = () => globalThis.crypto.randomUUID();
@@ -33,11 +35,11 @@ export function ReorderPanel({ token, entityId, items, warehouses, baseCurrency,
   const [reload, setReload] = useState(0);
   const [suppliers, setSuppliers] = useState<Party[]>([]);
   const [form, setForm] = useState<LevelForm | null>(null);
-  const [formProblem, setFormProblem] = useState('');
+  const [formProblem, setFormProblem] = useState<Problem | string>('');
   const [chosen, setChosen] = useState<Record<string, OrderChoice>>({});
   const [orderDate, setOrderDate] = useState(() => localToday(new Date()));
   const [keys, setKeys] = useState<Record<string, string>>({});
-  const [orderProblem, setOrderProblem] = useState('');
+  const [orderProblem, setOrderProblem] = useState<Problem | string>('');
   const [made, setMade] = useState<Array<{ id: string; number: string }>>([]);
   const [busy, setBusy] = useState(false);
 
@@ -66,7 +68,7 @@ export function ReorderPanel({ token, entityId, items, warehouses, baseCurrency,
     e.preventDefault();
     if (!form) return;
     const request = levelRequest(form);
-    if ('problem' in request) { setFormProblem(t(`rord.problem.${request.problem}`)); return; }
+    if ('problem' in request) { setFormProblem(problemIn(request.problem, t(`rord.problem.${request.problem}`))); return; }
     setBusy(true);
     try {
       await saveReorderLevel(token, entityId, request.body);
@@ -101,11 +103,16 @@ export function ReorderPanel({ token, entityId, items, warehouses, baseCurrency,
 
   async function draft() {
     if (!lines) return;
-    if (!choicesReady(chosen)) { setOrderProblem(t('rord.problem.choice')); return; }
+    if (!choicesReady(chosen)) {
+      const [id, choice] = Object.entries(chosen).find(([key, c]) => !choicesReady({ [key]: c }))!;
+      const quantityWrong = !choicesReady({ [id]: { ...choice, unitPrice: '1' } });
+      setOrderProblem(problemIn(`line-${id}-${quantityWrong ? 'quantity' : 'price'}`, t('rord.problem.choice')));
+      return;
+    }
     const orders = draftOrders(lines, chosen, orderDate, baseCurrency);
     for (const o of orders) {
       const problem = orderFormProblem(o.form, 'ap', locale);
-      if (problem) { setOrderProblem(`${o.supplier.code}: ${problem}`); return; }
+      if (problem) { setOrderProblem(`${o.supplier.code}: ${problem.text}`); return; }
     }
     setOrderProblem('');
     setBusy(true);
@@ -186,7 +193,7 @@ export function ReorderPanel({ token, entityId, items, warehouses, baseCurrency,
               {suppliers.filter((s) => s.is_active || s.id === form.supplierId).map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
             </select>
           </div>
-          {formProblem && <p className="error full-line" role="alert">{formProblem}</p>}
+          <FormProblem problem={formProblem} form="reo" />
           <div className="actions">
             <button className="button" type="submit" disabled={busy}>{t('rord.save')}</button>
             <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('rord.cancel')}</button>
@@ -268,16 +275,16 @@ export function ReorderPanel({ token, entityId, items, warehouses, baseCurrency,
                     <td>{l.supplier?.code}</td>
                     <td>{l.itemCode}</td>
                     <td>{l.warehouseCode}</td>
-                    <td><input inputMode="decimal" aria-label={t('rord.orderQuantityOf', { item: l.itemCode })} value={chosen[l.id]!.quantity}
+                    <td><input id={`reo-line-${l.id}-quantity`} inputMode="decimal" aria-label={t('rord.orderQuantityOf', { item: l.itemCode })} value={chosen[l.id]!.quantity}
                       onChange={(e) => changeChoice(l.id, { quantity: e.target.value })} /></td>
-                    <td><input inputMode="decimal" aria-label={t('rord.unitPriceOf', { item: l.itemCode })} value={chosen[l.id]!.unitPrice}
+                    <td><input id={`reo-line-${l.id}-price`} inputMode="decimal" aria-label={t('rord.unitPriceOf', { item: l.itemCode })} value={chosen[l.id]!.unitPrice}
                       onChange={(e) => changeChoice(l.id, { unitPrice: e.target.value })} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {orderProblem && <p className="error" role="alert">{orderProblem}</p>}
+          <FormProblem problem={orderProblem} form="reo" className="error" />
           <div className="actions">
             <button className="button" type="button" disabled={busy} onClick={() => void draft()}>
               <ShoppingCart size={16} aria-hidden="true" /> {t('rord.draft')}

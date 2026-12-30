@@ -12,6 +12,7 @@ import {
 } from './ar-ap';
 import { translate, type Locale } from './i18n';
 import { scheduleProblem, type Frequency, type RecurringError, type RecurringStatus, type RecurringStep, type ScheduleForm } from './recurring-journals';
+import { problemIn, type Problem } from './form-problem';
 
 export { FREQUENCIES, describeSchedule, recurringActions } from './recurring-journals';
 
@@ -165,11 +166,11 @@ export function invoiceTemplateRequest(kind: Kind, form: InvoiceForm, parties: P
 /** What stops the template being saved, or null. */
 export function recurringInvoiceProblem(
   kind: Kind, s: InvoiceScheduleForm, form: InvoiceForm, parties: Party[], baseCurrency: string, isNew: boolean, locale: Locale = 'en',
-): string | null {
+): Problem | null {
   const schedule = scheduleProblem({ ...s, name: s.name.trim() ? s.name : '-' }, form.invoiceDate, isNew, locale);
   if (schedule) return schedule;
-  if (!s.name.trim()) return translate(locale, 'ri.problem.name');
+  if (!s.name.trim()) return problemIn('name', translate(locale, 'ri.problem.name'));
   const due = Number(s.dueDays);
-  if (!/^\d{1,4}$/.test(s.dueDays.trim()) || due > 3650) return translate(locale, 'ri.problem.dueDays');
+  if (!/^\d{1,4}$/.test(s.dueDays.trim()) || due > 3650) return problemIn('due', translate(locale, 'ri.problem.dueDays'));
   return invoiceFormProblem(asInvoice(form, s.code.trim(), due), kind, parties, baseCurrency, locale);
 }

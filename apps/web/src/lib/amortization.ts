@@ -6,6 +6,7 @@ import { readApiError } from './api-error';
 import { parseAmount } from './amounts';
 import type { Account } from './fx-revaluation';
 import { translate, type Locale } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export const KINDS = ['PREPAID_EXPENSE', 'DEFERRED_INCOME'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -50,15 +51,15 @@ export const accountsFor = (accounts: Account[], kind: Kind, side: 'balance' | '
   accounts.filter((a) => a.isActive && !a.blockedForPosting && a.accountType === ACCOUNT_TYPES[kind][side]);
 
 /** What stops the form being saved (the API checks more), or null. */
-export function scheduleFormProblem(form: ScheduleForm, locale: Locale = 'en'): string | null {
+export function scheduleFormProblem(form: ScheduleForm, locale: Locale = 'en'): Problem | null {
   const T = (key: Parameters<typeof translate>[1]) => translate(locale, key);
-  if (!form.code.trim()) return T('amz.problem.code');
-  if (!form.description.trim()) return T('amz.problem.description');
-  if (!form.balanceAccountId || !form.plAccountId) return T('amz.problem.accounts');
+  if (!form.code.trim()) return problemIn('code', T('amz.problem.code'));
+  if (!form.description.trim()) return problemIn('description', T('amz.problem.description'));
+  if (!form.balanceAccountId || !form.plAccountId) return problemIn(form.balanceAccountId ? 'pl' : 'balance', T('amz.problem.accounts'));
   const amount = parseAmount(form.amount);
-  if (amount === null || amount <= BigInt(0)) return T('amz.problem.amount');
-  if (!/^\d+$/.test(form.months.trim()) || Number(form.months) < 1 || Number(form.months) > 360) return T('amz.problem.months');
-  if (!/^\d{4}-\d{2}$/.test(form.startMonth)) return T('amz.problem.start');
+  if (amount === null || amount <= BigInt(0)) return problemIn('amount', T('amz.problem.amount'));
+  if (!/^\d+$/.test(form.months.trim()) || Number(form.months) < 1 || Number(form.months) > 360) return problemIn('months', T('amz.problem.months'));
+  if (!/^\d{4}-\d{2}$/.test(form.startMonth)) return problemIn('start', T('amz.problem.start'));
   return null;
 }
 

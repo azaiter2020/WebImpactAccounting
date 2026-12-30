@@ -8,6 +8,7 @@ import {
 import { errorText } from '../lib/api-error';
 import type { Entity } from '../lib/session';
 import { useLocale } from './LocaleProvider';
+import { FormProblem } from './FormProblem';
 
 const percentText = (value: string) => `${value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value}%`;
 
@@ -103,7 +104,7 @@ export function GroupMembers({ token, group, entities, canManage, onClose }: {
           {METHODS.map((value) => <option key={value} value={value}>{methodLabel(value, locale)}</option>)}
         </select>
       </div>
-      {problem && <p className="warning-text full-line">{problem}</p>}
+      <FormProblem hint problem={problem} form="member" className="warning-text full-line" />
     </>
   );
 

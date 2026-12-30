@@ -48,10 +48,10 @@ describe('examples', () => {
 describe('layoutFormProblem', () => {
   it('asks for codes, unique line codes, labels and readable ranges and formulas', () => {
     const form = exampleLayout('PROFIT_AND_LOSS');
-    expect(layoutFormProblem({ ...form, code: 'P L' })).toMatch(/layout code/);
-    expect(layoutFormProblem({ ...form, lines: [form.lines[0]!, { ...form.lines[1]!, code: 'REV' }] })).toBe('Line 2 (REV): code REV is used twice.');
-    expect(layoutFormProblem({ ...form, lines: [{ ...form.lines[0]!, label: ' ' }] })).toBe('Line 1 (REV): give it a label.');
-    expect(layoutFormProblem({ ...form, lines: [{ ...form.lines[2]!, formula: 'REV -' }] })).toMatch(/formula/);
+    expect(layoutFormProblem({ ...form, code: 'P L' })?.text).toMatch(/layout code/);
+    expect(layoutFormProblem({ ...form, lines: [form.lines[0]!, { ...form.lines[1]!, code: 'REV' }] })?.text).toBe('Line 2 (REV): code REV is used twice.');
+    expect(layoutFormProblem({ ...form, lines: [{ ...form.lines[0]!, label: ' ' }] })?.text).toBe('Line 1 (REV): give it a label.');
+    expect(layoutFormProblem({ ...form, lines: [{ ...form.lines[2]!, formula: 'REV -' }] })?.text).toMatch(/formula/);
   });
 });
 
@@ -81,7 +81,7 @@ describe('custom statements in Arabic', () => {
     expect(statementLabel('CASH_FLOW', 'ar')).toBe('التدفقات النقدية');
     expect(kindLabel('TOTAL', 'ar')).toBe('مجموع');
     const form = exampleLayout('PROFIT_AND_LOSS');
-    expect(layoutFormProblem({ ...form, lines: [form.lines[0]!, { ...form.lines[1]!, code: 'REV' }] }, 'ar')).toBe('السطر 2 (REV): الرمز REV مستخدم مرتين.');
+    expect(layoutFormProblem({ ...form, lines: [form.lines[0]!, { ...form.lines[1]!, code: 'REV' }] }, 'ar')?.text).toBe('السطر 2 (REV): الرمز REV مستخدم مرتين.');
   });
 
   it('starts layouts bilingual and shows the Arabic text when there is one', () => {

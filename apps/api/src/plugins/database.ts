@@ -1,9 +1,10 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isIP } from 'node:net';
-import { Pool, PoolClient, QueryResult, types as pgTypes } from 'pg';
+import { Pool, PoolClient, types as pgTypes } from 'pg';
 import { getEnv } from '../config/index.js';
+import type { Queryable as QueryRunner } from './queryable.js';
 
 /**
  * Database access with row-level security.
@@ -35,8 +36,7 @@ pgTypes.setTypeParser(pgTypes.builtins.TIMESTAMPTZ, (value: string) => toIsoStri
 // TIMESTAMP without time zone is read as UTC.
 pgTypes.setTypeParser(pgTypes.builtins.TIMESTAMP, (value: string) => toIsoString(parseTimestamptz(`${value}+00`), value));
 
-type Queryable = {
-  query: (text: string, params?: unknown[]) => Promise<QueryResult>;
+type Queryable = QueryRunner & {
   transaction: <T>(callback: (client: PoolClient) => Promise<T>) => Promise<T>;
 };
 
@@ -97,6 +97,7 @@ export class RequestFinishedError extends Error {
 
 const requestState = new AsyncLocalStorage<RequestDbState>();
 const DB_STATE = Symbol('dbState');
+type RequestWithDbState = FastifyRequest & { [DB_STATE]?: RequestDbState };
 
 /** Scopes this request's queries to a tenant (and optionally a legal entity). */
 export function setDbTenantContext(tenantId: string, entityId: string | null): void {
@@ -339,7 +340,7 @@ async function databasePlugin(fastify: FastifyInstance) {
   // One state object per request; requireTenantContext fills in the tenant.
   // The state is also kept on the request: onResponse/onRequestAbort fire from
   // socket events and may not run inside the request's async context.
-  fastify.addHook('onRequest', (request: any, _reply: unknown, done: () => void) => {
+  fastify.addHook('onRequest', (request: RequestWithDbState, _reply: unknown, done: () => void) => {
     const userAgent = request.headers['user-agent'];
     const state: RequestDbState = {
       txDepth: 0,
@@ -350,10 +351,10 @@ async function databasePlugin(fastify: FastifyInstance) {
     request[DB_STATE] = state;
     requestState.run(state, done);
   });
-  fastify.addHook('onResponse', async (request: any) => {
+  fastify.addHook('onResponse', async (request: RequestWithDbState) => {
     await releaseRequestClient(request[DB_STATE]);
   });
-  fastify.addHook('onRequestAbort', async (request: any) => {
+  fastify.addHook('onRequestAbort', async (request: RequestWithDbState) => {
     await releaseRequestClient(request[DB_STATE]);
   });
 

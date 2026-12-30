@@ -44,6 +44,8 @@ import { Sidebar } from './Sidebar';
 import { useLoads } from '../lib/use-loads';
 import { lineTaxCodes, withLineTax, withOrderTaxCodes } from '../lib/invoice-tax';
 import { useTaxCodes } from '../lib/use-tax-codes';
+import { FormProblem } from './FormProblem';
+import type { Problem } from '../lib/form-problem';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const LINE_TYPES: Record<Kind, string[]> = { ar: ['REVENUE'], ap: ['EXPENSE', 'ASSET'] };
@@ -92,7 +94,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [credit, setCredit] = useState<CreditPosition | null>(null);
   const [overLimit, setOverLimit] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | string>('');
   const [notice, setNotice] = useState('');
   /** Supplier invoices: goods receipts a line can be matched to, and the GRNI account it is then coded to. */
   const [receipts, setReceipts] = useState<UnmatchedReceipt[]>([]);
@@ -412,7 +414,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
 
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {error && <p className="error" role="alert">{error}</p>}
+        <FormProblem problem={error} form="post" className="error" />
         {notice && <p className="success" role="status">{notice}</p>}
 
         {form && totals && (
@@ -487,7 +489,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                         <tr key={index}>
                           {matching && (
                             <td>
-                              <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.receipt') })} value={line.goodsReceiptId} onChange={(e) => chooseReceipt(index, e.target.value)}>
+                              <select id={`inv-line-${index + 1}-receipt`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.receipt') })} value={line.goodsReceiptId} onChange={(e) => chooseReceipt(index, e.target.value)}>
                                 <option value="">{tr('inv.noReceipt')}</option>
                                 {receipts.filter((r) => r.id === line.goodsReceiptId || supplierReceipts.includes(r)).map((r) => <option key={r.id} value={r.id}>{receiptLabel(r)}</option>)}
                               </select>
@@ -506,9 +508,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                             </td>
                           )}
                           <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.description') })} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
-                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.quantity') })} className="number" inputMode="decimal" value={line.quantity} readOnly={!!line.goodsReceiptId} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
-                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.price') })} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
-                          {kind === 'ar' && <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.discount') })} className="number" inputMode="decimal" value={line.discount ?? ''} onChange={(e) => editLine(index, { discount: e.target.value })} /></td>}
+                          <td><input id={`inv-line-${index + 1}-quantity`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.quantity') })} className="number" inputMode="decimal" value={line.quantity} readOnly={!!line.goodsReceiptId} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
+                          <td><input id={`inv-line-${index + 1}-price`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.price') })} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
+                          {kind === 'ar' && <td><input id={`inv-line-${index + 1}-discount`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.discount') })} className="number" inputMode="decimal" value={line.discount ?? ''} onChange={(e) => editLine(index, { discount: e.target.value })} /></td>}
                           {coding && (
                             <td>
                               <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.taxCode') })} value={line.taxCodeId ?? ''} onChange={(e) => editLine(index, { taxCodeId: e.target.value })}>
@@ -517,9 +519,9 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                               </select>
                             </td>
                           )}
-                          <td><input aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.tax') })} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
+                          <td><input id={`inv-line-${index + 1}-tax`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.tax') })} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
                           <td>
-                            <select aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} disabled={!!line.goodsReceiptId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
+                            <select id={`inv-line-${index + 1}-account`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} disabled={!!line.goodsReceiptId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
                               <option value="">{tr('inv.choose')}</option>
                               {line.goodsReceiptId && grniAccount && <option value={grniAccount.id}>{accountLabel(grniAccount)}</option>}
                               {postableAccounts(lineAccounts, form.invoiceDate, line.accountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
@@ -571,7 +573,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   </>
                 )}
               </dl>
-              {submitted && problem && <p className="error full-line" role="alert">{problem}</p>}
+              <FormProblem problem={submitted && problem} form="inv" />
               <div className="actions">
                 <button className="button" type="submit" disabled={busy}>{editingId ? tr('inv.saveChanges') : tr('inv.saveDraft')}</button>
                 <button className="button secondary" type="button" onClick={closeForm}>{tr('inv.cancel')}</button>

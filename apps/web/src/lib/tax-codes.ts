@@ -9,6 +9,7 @@
 
 import { readApiError, type ApiError } from './api-error';
 import { translate, type Locale, type MessageKey } from './i18n';
+import { problemIn, type Problem } from './form-problem';
 
 export const TAX_TYPES = ['VAT', 'WHT', 'INCOME', 'CUSTOM'] as const;
 export type TaxType = (typeof TAX_TYPES)[number];
@@ -92,17 +93,17 @@ export const formFrom = (t: TaxCode): TaxCodeForm => ({
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** What stops the form from being saved, in the locale (null: nothing). */
-export function formProblem(form: TaxCodeForm, locale: Locale = 'en'): string | null {
+export function formProblem(form: TaxCodeForm, locale: Locale = 'en'): Problem | null {
   const t = (key: MessageKey) => translate(locale, key);
-  if (!form.code.trim()) return t('tax.pv.code');
-  if (form.code.trim().length > 50) return t('tax.pv.codeLong');
-  if (!form.nameEn.trim()) return t('tax.pv.name');
-  if (form.nameEn.trim().length > 255 || form.nameAr.trim().length > 255) return t('tax.pv.nameLong');
+  if (!form.code.trim()) return problemIn('code', t('tax.pv.code'));
+  if (form.code.trim().length > 50) return problemIn('code', t('tax.pv.codeLong'));
+  if (!form.nameEn.trim()) return problemIn('name', t('tax.pv.name'));
+  if (form.nameEn.trim().length > 255 || form.nameAr.trim().length > 255) return problemIn(form.nameEn.trim().length > 255 ? 'name' : 'name-ar', t('tax.pv.nameLong'));
   const rate = Number(form.rate);
-  if (form.rate.trim() === '' || !Number.isFinite(rate) || rate < 0 || rate > 100 || !/^\d+(\.\d{1,4})?$/.test(form.rate.trim())) return t('tax.pv.rate');
-  if (!DATE.test(form.effectiveFrom)) return t('tax.pv.from');
-  if (form.effectiveTo && !DATE.test(form.effectiveTo)) return t('tax.pv.to');
-  if (form.effectiveTo && form.effectiveTo < form.effectiveFrom) return t('tax.pv.order');
+  if (form.rate.trim() === '' || !Number.isFinite(rate) || rate < 0 || rate > 100 || !/^\d+(\.\d{1,4})?$/.test(form.rate.trim())) return problemIn('rate', t('tax.pv.rate'));
+  if (!DATE.test(form.effectiveFrom)) return problemIn('from', t('tax.pv.from'));
+  if (form.effectiveTo && !DATE.test(form.effectiveTo)) return problemIn('to', t('tax.pv.to'));
+  if (form.effectiveTo && form.effectiveTo < form.effectiveFrom) return problemIn('to', t('tax.pv.order'));
   return null;
 }
 
@@ -137,13 +138,13 @@ export function dayBefore(date: string): string {
 }
 
 /** What stops a new rate from starting on `from` (null: nothing). */
-export function newRateProblem(current: TaxCode, rate: string, from: string, locale: Locale = 'en'): string | null {
+export function newRateProblem(current: TaxCode, rate: string, from: string, locale: Locale = 'en'): Problem | null {
   const t = (key: MessageKey, vars?: Record<string, string>) => translate(locale, key, vars);
   const value = Number(rate);
-  if (rate.trim() === '' || !Number.isFinite(value) || value < 0 || value > 100 || !/^\d+(\.\d{1,4})?$/.test(rate.trim())) return t('tax.pv.rate');
-  if (!DATE.test(from)) return t('tax.pv.from');
-  if (from <= current.effectiveFrom) return t('tax.nr.after', { date: current.effectiveFrom });
-  if (current.effectiveTo && from <= current.effectiveTo) return t('tax.nr.afterEnd', { date: current.effectiveTo });
+  if (rate.trim() === '' || !Number.isFinite(value) || value < 0 || value > 100 || !/^\d+(\.\d{1,4})?$/.test(rate.trim())) return problemIn('rate', t('tax.pv.rate'));
+  if (!DATE.test(from)) return problemIn('from', t('tax.pv.from'));
+  if (from <= current.effectiveFrom) return problemIn('from', t('tax.nr.after', { date: current.effectiveFrom }));
+  if (current.effectiveTo && from <= current.effectiveTo) return problemIn('from', t('tax.nr.afterEnd', { date: current.effectiveTo }));
   return null;
 }
 

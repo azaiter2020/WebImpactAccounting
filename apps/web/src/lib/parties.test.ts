@@ -44,16 +44,16 @@ describe('customer and supplier forms', () => {
   it('says what stops the form', () => {
     const form = { ...newPartyForm('USD'), code: 'C9', name: 'New', accountId: 'recv' };
     expect(partyFormProblem(form, 'ar', true)).toBeNull();
-    expect(partyFormProblem({ ...form, code: ' ' }, 'ar', true)).toBe('Enter the customer code');
+    expect(partyFormProblem({ ...form, code: ' ' }, 'ar', true)?.text).toBe('Enter the customer code');
     expect(partyFormProblem({ ...form, code: '' }, 'ar', false)).toBeNull();
     expect(partyFormProblem({ ...form, code: ' ' }, 'ar', true, 'en', true)).toBeNull();
-    expect(partyFormProblem({ ...form, name: '' }, 'ap', true)).toBe("Enter the supplier's name");
-    expect(partyFormProblem({ ...form, email: 'nope' }, 'ar', true)).toBe('Enter a valid email address, or leave it empty');
-    expect(partyFormProblem({ ...form, paymentTermDays: '1.5' }, 'ar', true)).toBe('Payment terms are whole days, from 0 to 3650');
-    expect(partyFormProblem({ ...form, extra: '-1' }, 'ar', true)).toBe('Credit limit must be a number of at most 4 decimals, zero or more');
-    expect(partyFormProblem({ ...form, extra: '100.0001' }, 'ap', true)).toBe('Withholding tax is at most 100%');
+    expect(partyFormProblem({ ...form, name: '' }, 'ap', true)?.text).toBe("Enter the supplier's name");
+    expect(partyFormProblem({ ...form, email: 'nope' }, 'ar', true)?.text).toBe('Enter a valid email address, or leave it empty');
+    expect(partyFormProblem({ ...form, paymentTermDays: '1.5' }, 'ar', true)?.text).toBe('Payment terms are whole days, from 0 to 3650');
+    expect(partyFormProblem({ ...form, extra: '-1' }, 'ar', true)?.text).toBe('Credit limit must be a number of at most 4 decimals, zero or more');
+    expect(partyFormProblem({ ...form, extra: '100.0001' }, 'ap', true)?.text).toBe('Withholding tax is at most 100%');
     expect(partyFormProblem({ ...form, extra: '100' }, 'ap', true)).toBeNull();
-    expect(partyFormProblem({ ...form, accountId: '' }, 'ap', true)).toBe('Choose the payable account');
+    expect(partyFormProblem({ ...form, accountId: '' }, 'ap', true)?.text).toBe('Choose the payable account');
   });
 
   it('creates with trimmed fields and the right extra field', () => {
@@ -71,9 +71,9 @@ describe('customer and supplier forms', () => {
 
   it('checks a supplier\'s bank details and sends only those that changed', () => {
     const form = { ...newPartyForm('USD'), code: 'S1', name: 'Parts', accountId: 'pay' };
-    expect(partyFormProblem({ ...form, iban: 'GB82 WEST 1234 5698 7654 33' }, 'ap', true)).toBe('The IBAN GB82WEST12345698765433 is mistyped: its check digits do not match');
-    expect(partyFormProblem({ ...form, iban: 'LB62 0999' }, 'ap', true)).toBe('The IBAN LB620999 has the wrong length for its country');
-    expect(partyFormProblem({ ...form, swiftBic: 'BLTD' }, 'ap', true)).toMatch(/^The SWIFT\/BIC code BLTD must be 8 or 11/);
+    expect(partyFormProblem({ ...form, iban: 'GB82 WEST 1234 5698 7654 33' }, 'ap', true)?.text).toBe('The IBAN GB82WEST12345698765433 is mistyped: its check digits do not match');
+    expect(partyFormProblem({ ...form, iban: 'LB62 0999' }, 'ap', true)?.text).toBe('The IBAN LB620999 has the wrong length for its country');
+    expect(partyFormProblem({ ...form, swiftBic: 'BLTD' }, 'ap', true)?.text).toMatch(/^The SWIFT\/BIC code BLTD must be 8 or 11/);
     expect(partyFormProblem({ ...form, iban: 'GB82 WEST 1234 5698 7654 33' }, 'ar', true)).toBeNull();
     expect(partyFormProblem({ ...form, iban: 'gb82 west 1234 5698 7654 32', swiftBic: 'deutdeff' }, 'ap', true)).toBeNull();
 
@@ -86,7 +86,7 @@ describe('customer and supplier forms', () => {
     expect(updatePartyRequest(changed, record, 'ap')).toEqual({ iban: null, bankName: 'East', swiftBic: 'DEUTDEFF' });
     expect(bankDetailsChanged(changed, record)).toBe(true);
     expect(bankDetailsChanged(newPartyForm('USD'), null)).toBe(false);
-    expect(partyFormProblem({ ...form, iban: 'GB82 WEST 1234 5698 7654 33' }, 'ap', true, 'ar')).toContain('GB82WEST12345698765433');
+    expect(partyFormProblem({ ...form, iban: 'GB82 WEST 1234 5698 7654 33' }, 'ap', true, 'ar')?.text).toContain('GB82WEST12345698765433');
   });
 
   it('sends only what changed, clearing emptied fields', () => {
@@ -134,9 +134,9 @@ describe('in Arabic', () => {
   it('explains problems for customers and suppliers in Arabic, and English stays as it was', async () => {
     const lib = await import('./parties');
     const form = { ...lib.newPartyForm('LBP'), code: 'C1', name: 'Acme', accountId: '', paymentTermDays: '30', extra: '0' };
-    expect(lib.partyFormProblem(form, 'ar', true, 'ar')).toBe('اختر حساب الذمم المدينة');
-    expect(lib.partyFormProblem(form, 'ap', true, 'ar')).toBe('اختر حساب الذمم الدائنة');
-    expect(lib.partyFormProblem({ ...form, extra: 'x' }, 'ap', true, 'ar')).toBe('الضريبة المقتطعة (%): رقم صفر أو أكثر بأربع خانات عشرية على الأكثر');
-    expect(lib.partyFormProblem(form, 'ar', true)).toBe('Choose the receivable account');
+    expect(lib.partyFormProblem(form, 'ar', true, 'ar')?.text).toBe('اختر حساب الذمم المدينة');
+    expect(lib.partyFormProblem(form, 'ap', true, 'ar')?.text).toBe('اختر حساب الذمم الدائنة');
+    expect(lib.partyFormProblem({ ...form, extra: 'x' }, 'ap', true, 'ar')?.text).toBe('الضريبة المقتطعة (%): رقم صفر أو أكثر بأربع خانات عشرية على الأكثر');
+    expect(lib.partyFormProblem(form, 'ar', true)?.text).toBe('Choose the receivable account');
   });
 });

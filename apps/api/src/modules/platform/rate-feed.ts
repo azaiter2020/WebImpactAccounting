@@ -1,5 +1,6 @@
 import { ecbProvider } from './providers/ecb.js';
 import { insertSharedRates, sharedRateProblems, type SharedRateRow } from './shared-rates.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * The automatic exchange-rate feed: a provider gives a day's rates, which are
@@ -14,7 +15,6 @@ import { insertSharedRates, sharedRateProblems, type SharedRateRow } from './sha
  * (PD-005, PD-007, LEB-FX-001..004): LBP rates are entered by hand.
  */
 
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 type System = Queryable & { transaction: <T>(work: (client: Queryable) => Promise<T>) => Promise<T> };
 
 export type FeedRate = {
@@ -119,7 +119,7 @@ export async function runRateFeed(
     if (Number.isNaN(effectiveAt.getTime())) throw new FeedFailure(`The provider gave no valid date for its rates: ${result.effectiveAt}`);
 
     // Leave out what a feed may not set, and what the catalogue doesn't have (reported, not an error).
-    const catalogue = new Set((await pg.query('SELECT code FROM currency WHERE is_active')).rows.map((c: any) => String(c.code).trim()));
+    const catalogue = new Set((await pg.query('SELECT code FROM currency WHERE is_active')).rows.map((c: { code: string }) => String(c.code).trim()));
     const skippedSet = new Set<string>();
     const kept: FeedRate[] = [];
     for (const r of result.rates ?? []) {

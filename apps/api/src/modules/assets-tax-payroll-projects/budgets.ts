@@ -8,6 +8,7 @@ import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
 import { BudgetByPeriodOut, BudgetListOut, BudgetOut, BudgetProposalOut, BudgetRefused, BudgetVsActualOut } from './budget-schemas.js';
 import { refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * Budgets: one of the company's fiscal years, lines on revenue and expense accounts
@@ -169,7 +170,6 @@ const ProposalQuery = z.object({
   byPeriod: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
 }).refine((q) => Boolean(q.fromBudgetId) !== Boolean(q.fromFiscalYearId), 'Start from either a budget or a fiscal year');
 
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 type EntityParams = { entityId: string };
 type BudgetParams = { entityId: string; budgetId: string };
 
@@ -235,7 +235,15 @@ const HEADER = `SELECT b.id, b.name, b.version, b.status, b.fiscal_year, b.fisca
 
 const money = (m: MoneyInput) => Money.toString(m);
 
-function header(row: any) {
+/** A row of HEADER. */
+type HeaderRow = {
+  id: string; name: string; version: number; status: string; fiscal_year: number; fiscal_calendar_id: string | null; fiscal_year_name: string | null;
+  start_date: string | null; end_date: string | null; line_count: number; revenue: string; expenses: string;
+  created_by: string; created_at: string; last_edited_by: string | null; edited_by_all: string[]; last_edited_at: string | null;
+  approved_by: string | null; approved_at: string | null;
+};
+
+function header(row: HeaderRow) {
   return {
     id: row.id, name: row.name, version: row.version, status: row.status,
     fiscalYearId: row.fiscal_calendar_id, fiscalYear: row.fiscal_year, fiscalYearName: row.fiscal_year_name,
@@ -286,7 +294,8 @@ export async function budgetVsActual(db: Queryable, entityId: string, budgetId: 
   const budget = await loadBudget(db, entityId, budgetId);
   if (!budget) return null;
   if (!budget.fiscalYearId) throw new Refusal(422, refusal('budget_no_fiscal_year', 'This budget is not tied to a fiscal year; recreate it for one'));
-  const asOf = !asOfDate || asOfDate > budget.endDate ? budget.endDate : asOfDate;
+  const endDate = budget.endDate!; // it has a fiscal year
+  const asOf = !asOfDate || asOfDate > endDate ? endDate : asOfDate;
   const periods = (await db.query(
     'SELECT id, start_date::text AS start_date FROM period WHERE fiscal_calendar_id = $1 ORDER BY start_date', [budget.fiscalYearId]
   )).rows.map((p) => ({ id: p.id as string, startDate: p.start_date as string }));

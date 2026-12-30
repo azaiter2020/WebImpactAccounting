@@ -28,6 +28,7 @@ import {
 import { claimChoices, type ClaimChoices } from '../../../lib/expense-claims';
 import type { MessageKey } from '../../../lib/i18n';
 import { localToday } from '../../../lib/periods';
+import { FormProblem } from '../../../components/FormProblem';
 
 /** '40.0000' → '40', for an input. */
 const plainAmount = (value: string) => (value.includes('.') ? value.replace(/\.?0+$/, '') : value);
@@ -280,7 +281,7 @@ export default function EmployeeAdvancesPage() {
                 <small id="ea-instalment-hint" className="muted">{t('adv.instalmentHint')}</small>
               </div>
             </div>
-            {submitted && problem && <p className="error" role="alert">{problem}</p>}
+            <FormProblem problem={submitted && problem} form="ea" className="error" />
             <div className="actions">
               <button className="button" type="button" disabled={busy} onClick={() => void save()}>{t('adv.save')}</button>
               <button className="button secondary" type="button" onClick={() => setEditor(null)}>{t('ec.close')}</button>
@@ -366,7 +367,7 @@ export default function EmployeeAdvancesPage() {
                   <label htmlFor="ea-pay-reference">{t('ec.payReference')}</label>
                   <input id="ea-pay-reference" maxLength={255} value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
                 </div>
-                {submitted && payProblem && <p className="error full-line" role="alert">{payProblem}</p>}
+                <FormProblem problem={submitted && payProblem} form="ea" />
                 <div className="actions full-line">
                   <button className="button" type="button" disabled={busy} onClick={() => void pay(selected)}>{payForm.mode === 'pay' ? t('ec.payConfirm') : t('adv.returnConfirm')}</button>
                   <button className="button secondary" type="button" onClick={() => setPayForm(null)}>{t('ec.close')}</button>

@@ -142,7 +142,16 @@ export function creditFunctional(
   return { lines, total: Money.toString(Money.fromString(closingFunc)) };
 }
 
-function creditOut(row: any) {
+/** ar_credit_note or ap_credit_note; the columns after refunded come only from readOne or one of the two tables. */
+type CreditRow = {
+  id: string; credit_number: string; invoice_id: string; credit_date: string | Date; reason: string; currency: string; exchange_rate: string | null;
+  subtotal: string; tax_amount: string; total_amount: string; total_func: string | null; applied_amount?: string | null; status: string;
+  journal_id: string | null; created_by: string; posted_by: string | null; posted_at: string | null; created_at: string;
+  used_later?: string; refunded?: string; invoice_number?: string; party_name?: string;
+  customer_id?: string; supplier_id?: string; supplier_reference?: string | null; write_off?: boolean;
+};
+
+function creditOut(row: CreditRow) {
   return {
     id: row.id,
     creditNumber: row.credit_number,
@@ -184,7 +193,8 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
       return await work();
     } catch (error) {
       if (error instanceof Refusal) return reply.code(error.status).send(error.body);
-      if ((error as any)?.code === '23505' && String((error as any)?.constraint ?? '').includes('credit_number')) {
+      const pgError = error as { code?: string; constraint?: string } | null;
+      if (pgError?.code === '23505' && String(pgError?.constraint ?? '').includes('credit_number')) {
         return reply.code(409).send(refusal('credit_number_used', 'That credit note number is already used'));
       }
       throw error;

@@ -17,6 +17,7 @@ import { goodsReceiptProblem, lockReceipts } from './goods-receipt-matching.js';
 import { lockSalesOrderLines } from './sales-order-invoicing.js';
 import { takeSeriesNumber } from './document-series.js';
 import { isoDate } from '../../utils/request-validation.js';
+import type { Queryable as Client } from '../../plugins/queryable.js';
 
 const dateSchema = isoDate;
 
@@ -81,7 +82,6 @@ export type InvoiceKind = 'ar' | 'ap';
 export type InvoiceLine = z.infer<typeof InvoiceLineSchema>;
 /** A draft of either kind: the customer's or the supplier's fields, as sent. */
 export type InvoiceDraft = z.infer<typeof EditArInvoiceSchema> & z.infer<typeof EditApInvoiceSchema>;
-type Client = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /**
  * Invoice totals in exact decimal arithmetic. Each line's net amount

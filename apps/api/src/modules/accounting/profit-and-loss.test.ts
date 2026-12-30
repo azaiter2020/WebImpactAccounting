@@ -230,10 +230,10 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/profit-and
   const pl = (query: string, tok = token) =>
     call(app, 'GET', `/entities/${T.entityId}/reports/profit-and-loss?${query}`, { token: tok });
   /** [code, amount] per line of a section */
-  const lines = (section: any) => section.accounts.map((a: any) => [a.accountCode, a.amount]);
+  const lines = (section: { accounts: Array<{ accountCode: string; amount: number }> }) => section.accounts.map((a) => [a.accountCode, a.amount]);
 
   /** The statement's subtotals, in order. */
-  const results = (b: any) => [b.revenue.total, b.costOfSales.total, b.grossProfit, b.operatingProfit, b.profitBeforeTax, b.netProfit];
+  const results = (b: Record<'revenue' | 'costOfSales', { total: number }> & Record<'grossProfit' | 'operatingProfit' | 'profitBeforeTax' | 'netProfit', number>) => [b.revenue.total, b.costOfSales.total, b.grossProfit, b.operatingProfit, b.profitBeforeTax, b.netProfit];
 
   it("lays out a period's statement by function", async () => {
     const res = await pl(`periodId=${T.periodId}`);

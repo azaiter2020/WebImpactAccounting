@@ -28,6 +28,7 @@ import { refusal } from '../../utils/refusal.js';
 import { functionalAmount } from '../accounting/journal-currency.js';
 import { AppliedOut, AvailableCreditsOut, DocumentRefused } from './document-schemas.js';
 import { Refusal, createPostedJournal, realizedFxAccounts, type PostingLine } from './document-posting.js';
+import type { Queryable as Db } from '../../plugins/queryable.js';
 
 type Kind = 'ar' | 'ap';
 const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
@@ -87,8 +88,6 @@ const AvailableQuery = z.object({ invoiceId: z.string().uuid() });
 
 export type Credit = { id: string; number: string; date: string; partyId: string; currency: string; rate: string; available: string; availableFunc: string };
 const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
-
-type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /**
  * What a receipt (payment) or credit note still has on the account, `lock` to hold it for the

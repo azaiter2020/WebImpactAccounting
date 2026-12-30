@@ -33,6 +33,7 @@ import { activeChoices, itemLabel, listProjectTags, type StructureItem } from '.
 import { listOrderItems, type OrderItem } from '../lib/orders';
 import { lineTaxCodes, withLineTax } from '../lib/invoice-tax';
 import { useTaxCodes } from '../lib/use-tax-codes';
+import { FormProblem } from './FormProblem';
 
 const STATUS_TONE: Record<RecurringStatus, string> = { ACTIVE: 'tone-success', PAUSED: 'tone-warning', ENDED: 'tone-neutral' };
 const TAX_TYPES = ['LIABILITY', 'ASSET'];
@@ -90,7 +91,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
   useEffect(() => {
     if (!entityId || !canOpen(screen.path, access)) return;
     reload().catch((e: unknown) => setError(errorText(e, t, t('ri.loadFailed'))));
-  }, [entityId, access, reload, t]);
+  }, [entityId, access, screen.path, reload, t]);
 
   // A template named in the address (from a notification or an invoice) opens on load.
   useRecordInAddress(Boolean(token && entityId), (id) => {
@@ -235,7 +236,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
             <p className="muted">{t(`ri.${kind}.formIntro`)}</p>
             <TemplateEditor kind={kind} editor={editor} parties={parties} accounts={accounts} currencies={currencies} baseCurrency={baseCurrency} projects={projects} items={items}
               busy={busy} onChange={setEditor} onSave={() => void save()} onCancel={() => setEditor(null)} />
-            {submitted && problem && <p className="error" role="alert">{problem}</p>}
+            <FormProblem problem={submitted && problem} form="ri" className="error" />
           </section>
         )}
 
@@ -461,8 +462,8 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
                     </td>
                   )}
                   <td><input aria-label={label('inv.description')} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
-                  <td><input aria-label={label('inv.quantity')} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
-                  <td><input aria-label={label('inv.price')} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
+                  <td><input id={`ri-line-${index + 1}-quantity`} aria-label={label('inv.quantity')} className="number" inputMode="decimal" value={line.quantity} onChange={(e) => editLine(index, { quantity: e.target.value })} /></td>
+                  <td><input id={`ri-line-${index + 1}-price`} aria-label={label('inv.price')} className="number" inputMode="decimal" value={line.unitPrice} onChange={(e) => editLine(index, { unitPrice: e.target.value })} /></td>
                   {coding && (
                     <td>
                       <select aria-label={label('inv.taxCode')} value={line.taxCodeId ?? ''} onChange={(e) => editLine(index, { taxCodeId: e.target.value })}>
@@ -471,9 +472,9 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
                       </select>
                     </td>
                   )}
-                  <td><input aria-label={label('inv.tax')} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
+                  <td><input id={`ri-line-${index + 1}-tax`} aria-label={label('inv.tax')} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
                   <td>
-                    <select aria-label={label('inv.account')} value={line.accountId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
+                    <select id={`ri-line-${index + 1}-account`} aria-label={label('inv.account')} value={line.accountId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
                       <option value="">{t('inv.choose')}</option>
                       {postableAccounts(lineAccounts, form.invoiceDate, line.accountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                     </select>

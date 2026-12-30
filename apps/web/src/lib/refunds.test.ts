@@ -23,16 +23,16 @@ describe('refunding what is left on an account', () => {
   it('says what stops it being sent, in either language', () => {
     const form = { ...newRefundForm(receipt, accounts, '2026-12-10'), refundNumber: 'RF-1', rate: { rate: '1.1', rateId: null, recordedRate: null } };
     expect(refundProblem(form, receipt, accounts, 'USD')).toBeNull();
-    expect(refundProblem({ ...form, cashAccountId: 'usd' }, receipt, accounts, 'USD')).toBe('Choose a EUR cash or bank account');
-    expect(refundProblem({ ...form, refundNumber: ' ' }, receipt, accounts, 'USD')).toBe('Give the refund a number');
+    expect(refundProblem({ ...form, cashAccountId: 'usd' }, receipt, accounts, 'USD')?.text).toBe('Choose a EUR cash or bank account');
+    expect(refundProblem({ ...form, refundNumber: ' ' }, receipt, accounts, 'USD')?.text).toBe('Give the refund a number');
     expect(refundProblem({ ...form, refundNumber: ' ' }, receipt, accounts, 'USD', 'en', true)).toBeNull();
-    expect(refundProblem({ ...form, date: '2026-12-04' }, receipt, accounts, 'USD')).toBe('R-1 is dated 2026-12-05: it can be refunded from then on');
-    expect(refundProblem({ ...form, amount: '0' }, receipt, accounts, 'USD')).toBe('Give an amount above zero');
-    expect(refundProblem({ ...form, amount: '50.01' }, receipt, accounts, 'USD')).toBe('R-1 has 50.00 left on the account');
-    expect(refundProblem({ ...form, rate: { rate: '', rateId: null, recordedRate: null } }, receipt, accounts, 'USD')).toMatch(/rate/i);
+    expect(refundProblem({ ...form, date: '2026-12-04' }, receipt, accounts, 'USD')?.text).toBe('R-1 is dated 2026-12-05: it can be refunded from then on');
+    expect(refundProblem({ ...form, amount: '0' }, receipt, accounts, 'USD')?.text).toBe('Give an amount above zero');
+    expect(refundProblem({ ...form, amount: '50.01' }, receipt, accounts, 'USD')?.text).toBe('R-1 has 50.00 left on the account');
+    expect(refundProblem({ ...form, rate: { rate: '', rateId: null, recordedRate: null } }, receipt, accounts, 'USD')?.text).toMatch(/rate/i);
     // In the company's own currency no rate is asked for.
     expect(refundProblem({ ...form, rate: { rate: '', rateId: null, recordedRate: null } }, receipt, accounts, 'EUR')).toBeNull();
-    expect(refundProblem({ ...form, refundNumber: '' }, receipt, accounts, 'USD', 'ar')).toBe(translate('ar', 'refund.needNumber'));
+    expect(refundProblem({ ...form, refundNumber: '' }, receipt, accounts, 'USD', 'ar')?.text).toBe(translate('ar', 'refund.needNumber'));
   });
 
   it('sends the source, the account and the stated rate', () => {
