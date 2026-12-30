@@ -4,6 +4,7 @@ A complete, international-ready enterprise resource planning platform with Leban
 
 ## Documentation
 
+- **Progress**: [docs/PROGRESS.md](docs/PROGRESS.md): what is done, tested and left
 - **Phase 0 Deliverables**: `docs/phase-0/`
   - Discovery report, PRD, domain model, architecture, accounting engine spec, security model, Lebanon localization, i18n/RTL spec, deployment ops, test strategy, ADR register, risk register, MVP backlog, closure record
 - **Phase 1 Planning**: `docs/phase-1/`
