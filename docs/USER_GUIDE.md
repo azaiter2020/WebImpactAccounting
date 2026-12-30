@@ -24,7 +24,9 @@ Setting up the server is a separate guide: [SERVER_SETUP.md](SERVER_SETUP.md).
 - **العربية** switches the screens to Arabic; **English** switches back.
 - **Two-step sign-in**, in the menu under your name, adds a security key or an authenticator app. Turn it
   on if you post, approve or pay. Keep the recovery codes somewhere safe.
-- **Approvals** lists what is waiting for you.
+- **Approvals** lists what is waiting for you: journals, invoices, requisitions, payment runs and more.
+- Each browser tab signs in on its own. If a new tab says **Sign in to use this screen**, sign in there too.
+- Buttons that post, approve or pay ask you to confirm before anything happens.
 
 ## Who does what
 
@@ -34,22 +36,22 @@ people**.
 
 | Role | Main work |
 |---|---|
-| **Administrator** | Everything in the company, including users and settings |
-| **Finance director** | Posts customer and supplier invoices, approves journals and requisitions, closes periods |
-| **Chief accountant** | Approves journals, runs depreciation, posts stock counts, works through the close checklist |
-| **Accountant** | Prepares journals, and posts them once approved |
+| **Tenant administration** | Everything in the company, including users and settings |
+| **Finance director/controller** | Posts customer and supplier invoices, approves journals, requisitions and payroll, puts customers and suppliers on hold, closes periods |
+| **Chief accountant** | Approves journals and payroll, puts customers and suppliers on hold, runs depreciation, posts stock counts, works through the close checklist |
+| **General accountant** | Prepares journals, and posts them once approved |
 | **AR clerk** | Customers, customer invoices, receipts |
 | **AP clerk** | Suppliers, supplier invoices, payments |
-| **Cashier** | Receipts, cash accounts and transfers, bank reconciliation, releasing payment runs |
+| **Cashier/treasury** | Receipts, cash accounts and transfers, bank reconciliation, releasing payment runs, paying back expense claims |
 | **Sales officer** | Customers, quotations, price lists, sales orders |
 | **Procurement officer** | Suppliers, requisitions, purchase orders |
 | **Warehouse operator** | Items, goods in and out, stock counts, requisitions |
 | **Production manager** | Production orders, requisitions |
 | **Payroll officer** | Employees, preparing payroll runs |
 | **Executive** | Reads the reports, approves requisitions |
-| **Auditor** | Reads everything, changes nothing |
+| **Auditor/read-only** | Reads everything, changes nothing |
 
-A person can have more than one role. Outside auditors are added under **External auditors**, with an end
+This guide calls the person with **Tenant administration** the administrator. A person can have more than one role. Outside auditors are added under **External auditors**, with an end
 date.
 
 ## Setting up a company
@@ -58,22 +60,30 @@ The administrator does this once, in this order.
 
 1. **Legal entities**: add the company, with its base currency. Every report is in that currency, so be
    sure before you start.
-2. **Fiscal years**: create the year. Its periods come with it.
+2. **Fiscal years**: create the year. Its periods come with it, but closed to posting: under **Periods**, choose
+   **Open** for the month you start in and for the month of your opening balances.
 3. **Chart of accounts**: start from a template or load your own, then adjust it. The Lebanese chart is a
    draft: have your accountant confirm it first.
 4. **Currencies** and **Exchange rates**: choose the currencies you trade in and record their rates. You can
    record a rate either way round, for example 1 USD = 89,500 LBP.
 5. **Tax codes**: add the taxes you charge and withhold.
-6. **Document numbering**: say how invoices, orders and receipts are numbered.
+6. **Document numbering**: choose **Number them automatically** for invoices, orders, receipts and the rest.
+   Until you do, each number is typed in.
 7. **Cash**: add each bank and cash account.
-8. **Users**: add people and give them roles. Each gets an email to choose a password.
-9. **Customers**, **Suppliers** and **Inventory**: add your customers, suppliers, items and warehouses.
+8. **Users**: add people and give them roles. Leave the password empty and they get an email to choose their own.
+9. **Customers** and **Suppliers**: add them, each with its account in the chart.
+10. **Inventory**: choose **Set the accounts**, then add warehouses and items. Give each stock item its three
+    accounts: inventory, cost of sales and sales.
+11. **Assets, payroll & projects**: for fixed assets, add the asset categories. For payroll, choose
+    **Set the accounts** and add the pay items.
+12. **FX revaluation**, if you trade in a foreign currency: choose **Set the accounts** and
+    **Record the approved policy**.
 
 ## Starting balances
 
 Use **Opening balances** to bring in what the company has on the day it starts. You need two people.
 
-1. Choose the **Opening date**, usually the last day before you start, and the **Clearing account**. New
+1. Choose **Load a file**. Set the **Opening date**, usually the last day before you start, and the **Clearing account**. New
    companies on the Lebanese chart have account 471 for this. Use the same account every time.
 2. Load one CSV file for each kind: **Unpaid customer invoices**, **Unpaid supplier invoices**, **Stock** and
    **Fixed assets**. The screen lists the columns and offers a sample file.
@@ -102,7 +112,8 @@ Two limits to know before you start:
    each invoice (**Allocate oldest first** fills this in for you). Then **Record and post**. It posts at once, with no second
    person.
 
-A customer on sales hold gets no deliveries. An invoice above the customer's credit limit needs someone
+A customer on sales hold gets no new orders, deliveries or posted invoices. The finance director or chief
+accountant puts the hold on, or lifts it, from the customer's line under **Customers**. An invoice above the customer's credit limit needs someone
 allowed to override the limit.
 
 **Receivables ageing** shows who is late, and **Payment reminders** prints the letters.
@@ -110,7 +121,7 @@ allowed to override the limit.
 ## Buying
 
 1. **Requisitions** (optional): ask for what you need and choose **Submit for approval**. Once approved, the
-   buyer chooses **Make purchase order**.
+   buyer chooses **Make purchase order**. Requisitions waiting for you are also under **Approvals**.
 2. **Purchase orders**: record what you order.
 3. Receive: the warehouse records a **Receipt** against the order in **Inventory**.
 4. **Supplier invoices**: enter the invoice and match its lines to the goods received. Attach the supplier's
@@ -121,7 +132,8 @@ allowed to override the limit.
    - **Payment runs** pays many together. One person lists the invoices; another chooses
      **Release payments**.
 
-Money that staff spend goes through **Expense claims** and **Employee advances**.
+Money that staff spend goes through **Expense claims** and **Employee advances**. Someone else approves a claim,
+then the cashier chooses **Pay back**.
 
 ## Stock
 
@@ -136,8 +148,11 @@ Everything is under **Inventory**, with **Record movement**.
 | Sending goods back | **Return to supplier** |
 | Damage, loss or a correction | **Adjustment** |
 
-Stock is valued at its average cost. For a full count, the warehouse enters what it counted and an
-accountant posts the differences.
+Record movements in date order: once an item has a movement in a warehouse on the 10th, you cannot add one there
+dated the 5th.
+
+Stock is valued at its average cost. For a full count, the warehouse chooses **New stock count** and enters what it
+counted. The chief accountant then chooses **Post the count**.
 
 ## Bank
 
@@ -159,21 +174,23 @@ Use a journal for what no other screen covers, such as accruals and corrections.
 4. **Post**. A journal changes the books only once it is posted.
 
 For an entry that repeats, use **Recurring journals**. For a cost paid in advance, use
-**Prepayments & deferrals**. For an accrual, set **Reverses itself on** and the system reverses it that day.
+**Prepayments & deferrals**. For an accrual, tick **Reverse automatically (accrual)** and check the
+date under **Reverses itself on**.
 
 ## Payroll and fixed assets
 
 Both are under **Assets, payroll & projects**.
 
 - **Payroll:** set up each employee's salary and pay items once. Each month choose **New payroll run**, check
-  each person's pay, then **Submit for approval**. Someone else chooses **Approve and post**. The Lebanese
+  each person's pay, then **Submit for approval**. The finance director or chief accountant chooses **Approve and post**. The Lebanese
   payroll rules come from public sources, so have a payroll specialist confirm them before the first real run.
 - **Fixed assets:** an administrator adds the assets; the chief accountant then uses **Run depreciation** once a month. A posted run cannot be changed.
 
 ## Closing the month
 
-Open **Periods** and choose **Checklist** for the month. Work down the list; each step says what is missing
-and links to the screen that fixes it:
+Open **Periods** and choose **Checklist** for the month. Work down the list and mark each
+step **Done**. If a step does not apply, choose **Not applicable** and say why; for example, the first month has no
+bank statement to reconcile. Each step says what is missing:
 
 1. **Subledger reconciliation**
 2. **Bank reconciliation**
@@ -185,14 +202,16 @@ and links to the screen that fixes it:
 8. **Trial balance review**
 9. **Financial statement preview**
 
-Then choose **Close** on the period. First post every journal that belongs in it, because none can be posted
+Then the finance director chooses **Close** on the period. First post every journal that belongs in it, because none can be posted
 in it once it is closed.
 
-A closed period can be reopened with **Request reopening**, a reason and someone's approval. A period you
+A closed period can be reopened with **Request reopening** and a reason. Two people must approve it, one as finance
+director and one as controller (the chief accountant). The person who asks cannot be one of them, so when the finance
+director asks, the administrator approves in their place. A period you
 **Lock** is much harder to open: it needs the external auditor's approval too.
 
 The reports are under **Reports**: **Trial balance**, **Balance sheet**, **Profit and loss**, **Cash flow** and
-others. You can print them or save them as PDF.
+others. Choose **Print** for paper or, in the print window, a PDF. **Export CSV** gives a file for a spreadsheet.
 
 ## Correcting a mistake
 
@@ -201,7 +220,7 @@ document:
 
 | What is wrong | What to do |
 |---|---|
-| A posted invoice | Open it and choose **Credit this invoice**, then enter it again if needed |
+| A posted invoice | Open it and choose **Credit this invoice**. Someone else posts the credit note. Enter the invoice again if needed |
 | A posted journal | Open it and choose **Reverse**; the reversal needs approval too |
 | A stock quantity | Record an **Adjustment** |
 | Someone's password | The administrator chooses **Reset password** under **Users** |
@@ -211,6 +230,7 @@ document:
 - **You prepared it yourself.** Ask someone else to post or approve it.
 - **The period is closed or not open.** Check the date, or ask for the period to be opened.
 - **There is no exchange rate.** Record one under **Exchange rates** for that date or earlier.
+- **The movement is out of date order.** Use the date of the item's last movement in that warehouse, or a later one.
 - **A screen is missing from your menu.** Your role doesn't include it. Ask your administrator.
 - **"Part of this screen could not be loaded".** Choose **Try again**. If it continues, tell your administrator.
 
