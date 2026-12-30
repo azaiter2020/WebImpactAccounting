@@ -34,6 +34,23 @@ export function eachJob<T>(handle: (data: T) => Promise<void>) {
   };
 }
 
+/** The jobs that start by the clock. */
+async function scheduleJobs(boss: PgBoss): Promise<void> {
+  await boss.schedule('depreciation_run', '0 2 * * *', {});
+  await boss.schedule('fx_revaluation', '0 3 * * *', {});
+  await boss.schedule('exchange_rate_feed', RATE_FEED_SCHEDULE, {});
+  // A payroll run posts its own accrual (payroll.ts); the old nightly accrual job did nothing.
+  await boss.unschedule('payroll_accrual').catch(() => undefined);
+  await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
+  await boss.schedule('email_delivery', '*/5 * * * *', {});
+  await boss.schedule('report_schedule_tick', '* * * * *', {});
+  await boss.schedule('recurring_journals', '30 1 * * *', {});
+  await boss.schedule('journal_auto_reversals', '15 1 * * *', {});
+  await boss.schedule('amortization', '20 1 * * *', {});
+  await boss.schedule('recurring_invoices', '45 1 * * *', {});
+  await boss.schedule('webhook_delivery', '* * * * *', {});
+}
+
 async function queuePlugin(fastify: FastifyInstance) {
   const env = getEnv();
   // pg-boss 12 takes no polling or retention options here: polling is set per
@@ -196,20 +213,9 @@ async function queuePlugin(fastify: FastifyInstance) {
     );
   }));
 
-  // Scheduled jobs
-  await boss.schedule('depreciation_run', '0 2 * * *', {});
-  await boss.schedule('fx_revaluation', '0 3 * * *', {});
-  await boss.schedule('exchange_rate_feed', RATE_FEED_SCHEDULE, {});
-  // A payroll run posts its own accrual (payroll.ts); the old nightly accrual job did nothing.
-  await boss.unschedule('payroll_accrual').catch(() => undefined);
-  await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
-  await boss.schedule('email_delivery', '*/5 * * * *', {});
-  await boss.schedule('report_schedule_tick', '* * * * *', {});
-  await boss.schedule('recurring_journals', '30 1 * * *', {});
-  await boss.schedule('journal_auto_reversals', '15 1 * * *', {});
-  await boss.schedule('amortization', '20 1 * * *', {});
-  await boss.schedule('recurring_invoices', '45 1 * * *', {});
-  await boss.schedule('webhook_delivery', '* * * * *', {});
+  // Scheduled jobs. Not in tests: each test file starts the whole app on one database, so a job that
+  // starts by the clock would take what another file's test is about to handle itself.
+  if (env.NODE_ENV !== 'test') await scheduleJobs(boss);
 
   fastify.decorate('queue', boss);
 
