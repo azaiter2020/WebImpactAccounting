@@ -6,6 +6,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, ImpairForm, ImpairmentsList } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { AssetPlacementPanel } from '../../components/AssetPlacement';
+import { AssetUsagePanel } from '../../components/AssetUsage';
 import { AssetCountsPanel } from '../../components/AssetCounts';
 import { DepreciationRunsPanel } from '../../components/AssetDepreciation';
 import { LeavePanel } from '../../components/LeavePanel';
@@ -87,6 +88,9 @@ export default function PhaseFourPage() {
   const [saving, setSaving] = useState(false);
   // One key per asset being registered: trying again after a lost reply finds it instead of registering a second one.
   const assetKey = useRef<string | null>(null);
+  // The category chosen in the asset form: one depreciated by units asks for the total units.
+  const [assetCategory, setAssetCategory] = useState('');
+  const byUnits = (categories: AssetCategory[] | null) => categories?.find((c) => c.id === assetCategory)?.depreciation_method === 'UNITS_OF_PRODUCTION';
   const costKey = useRef<string | null>(null);
   const [disposing, setDisposing] = useState<string | null>(null);
   // A write-off started from an asset count is dated that count's day.
@@ -217,6 +221,7 @@ export default function PhaseFourPage() {
       // Decimal strings, exact (gap G-14).
       acquisitionCost: typedAmount(String(form.get('acquisitionCost') ?? '')),
       residualValue: typedAmount(String(form.get('residualValue') ?? '')),
+      ...(form.get('totalUnits') ? { totalUnits: Number(form.get('totalUnits')) } : {}),
       ...(form.get('creditAccountId') ? { creditAccountId: String(form.get('creditAccountId')) } : {}),
       idempotencyKey: (assetKey.current ??= newKey()),
     }, (made) => t('p4.assetRegistered', { number: String(made['asset_number'] ?? '') }), t('p4.assetFailed'));
@@ -260,7 +265,7 @@ export default function PhaseFourPage() {
   const assetSeries = useSeries(token, entityId, 'FIXED_ASSET', mayAddAsset, assets.length);
   const projectSeries = useSeries(token, entityId, 'PROJECT', mayManageProjects, projects.length);
   const addButton = (label: string) => !adding && (
-    <button className="button" type="button" disabled={!entityId} onClick={() => { assetKey.current = null; setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
+    <button className="button" type="button" disabled={!entityId} onClick={() => { assetKey.current = null; setAssetCategory(''); setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
   );
 
   return (
@@ -294,7 +299,7 @@ export default function PhaseFourPage() {
                 <form className="form" onSubmit={(e) => void submitAsset(e)}>
                   <div className="field">
                     <label htmlFor="categoryId">{t('p4.category')}</label>
-                    <select id="categoryId" name="categoryId" required defaultValue="">
+                    <select id="categoryId" name="categoryId" required value={assetCategory} onChange={(e) => setAssetCategory(e.target.value)}>
                       <option value="" disabled>{t('p4.chooseCategory')}</option>
                       {(categories ?? []).filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
                     </select>
@@ -308,6 +313,11 @@ export default function PhaseFourPage() {
                   <div className="field"><label htmlFor="acquisitionDate">{t('p4.acquisitionDate')}</label><input id="acquisitionDate" name="acquisitionDate" type="date" required /></div>
                   <div className="field"><label htmlFor="inServiceDate">{t('p4.inServiceDate')}</label><input id="inServiceDate" name="inServiceDate" type="date" required /></div>
                   <div className="field"><label htmlFor="residualValue">{t('p4.residualValue')}</label><input id="residualValue" name="residualValue" type="number" min="0" step="0.0001" defaultValue="0" /></div>
+                  {byUnits(categories) && (
+                    <div className="field"><label htmlFor="totalUnits">{t('p4.totalUnits')}</label>
+                      <input id="totalUnits" name="totalUnits" type="number" min="0.0001" step="0.0001" required aria-describedby="totalUnits-hint" />
+                      <span className="muted" id="totalUnits-hint">{t('p4.totalUnitsHelp')}</span></div>
+                  )}
                   <div className="field">
                     <label htmlFor="creditAccountId">{t('p4.creditAccount')}</label>
                     <select id="creditAccountId" name="creditAccountId" defaultValue="">
@@ -370,6 +380,7 @@ export default function PhaseFourPage() {
                   </dl>
                   <AssetPlacementPanel key={viewedAsset.id} token={token} entityId={entityId} assetId={viewedAsset.id} disposed={status === 'DISPOSED'}
                     canMove={can(access, 'moveAsset')} canReadEmployees={mayReadPayroll} onMoved={() => void loadData()} />
+                  <AssetUsagePanel key={`usage-${viewedAsset.id}`} token={token} entityId={entityId} assetId={viewedAsset.id} disposed={status === 'DISPOSED'} canRecord={can(access, 'recordAssetUsage')} />
                   <ImpairmentsList token={token} entityId={entityId} assetId={viewedAsset.id} version={text(viewedAsset['accumulated_impairment'])} />
                   <AttachmentsPanel token={token} entityId={entityId} ownerType="fixed_asset" ownerId={viewedAsset.id} status={status}
                     canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
@@ -491,7 +502,7 @@ export default function PhaseFourPage() {
             )}
             {entityId && <DepreciationRunsPanel token={token} entityId={entityId} canRun={can(access, 'runDepreciation')} notify={notify}
               onRun={async () => { setAssetsChanged((n) => n + 1); await Promise.all([loadData(), loadAssetRec()]); }} />}
-            {entityId && <AssetSchedulePanel token={token} entityId={entityId} />}
+            {entityId && <AssetSchedulePanel token={token} entityId={entityId} refresh={`${assets.length} ${cost} ${bookValue}`} />}
             {entityId && <AssetCountsPanel token={token} entityId={entityId} canManage={can(access, 'manageAssetCounts')} canComplete={can(access, 'completeAssetCounts')} notify={notify}
               refresh={assetsChanged}
               onWriteOff={mayDispose ? (id, date) => { setDisposing(id); setDisposeDate(date); setImpairing(null); setAdding(false); setMessage(null); } : undefined}

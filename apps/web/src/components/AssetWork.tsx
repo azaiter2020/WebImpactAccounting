@@ -480,7 +480,11 @@ export function AssetLedgerPanel({ r, controls }: { r: AssetReconciliation | nul
  * The movement schedule for a window: cost and accumulated depreciation from
  * the start to the end, by category, as the notes to the accounts show it.
  */
-export function AssetSchedulePanel({ token, entityId }: { token: string | null; entityId: string }) {
+export function AssetSchedulePanel({ token, entityId, refresh }: {
+  token: string | null; entityId: string;
+  /** Read again when it changes: the register's count and totals. */
+  refresh?: string;
+}) {
   const { t } = useLocale();
   const [fromDate, setFromDate] = useState(() => `${today().slice(0, 4)}-01-01`);
   const [toDate, setToDate] = useState(() => today());
@@ -496,7 +500,7 @@ export function AssetSchedulePanel({ token, entityId }: { token: string | null; 
       (e: unknown) => { if (current) { setSchedule(null); setError(errorText(e, t, t('fail.loadTheAssetSchedule'))); } },
     );
     return () => { current = false; };
-  }, [token, entityId, fromDate, toDate, t]);
+  }, [token, entityId, fromDate, toDate, refresh, t]);
 
   function exportCsv() {
     if (!schedule) return;

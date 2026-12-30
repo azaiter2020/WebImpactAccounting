@@ -404,6 +404,44 @@ export async function moveAsset(
   return (await response.json()).placements;
 }
 
+// ---------- Units used (GET /entities/:entityId/assets/:assetId/usage, PUT …/usage/:periodId) ----------
+
+export type AssetUsage = {
+  /** Null for an asset not depreciated by units of production. */
+  totalUnits: string | null; unitsRecorded: string;
+  usage: Array<{ periodId: string; periodName: string | null; startDate: string; endDate: string; units: string; note: string | null }>;
+};
+
+/** The periods usage can still be recorded in: begun, not closed, and not depreciated yet; oldest first. */
+export function usagePeriods<P extends { id: string; state: string; startDate: string }>(periods: P[], runs: Array<{ periodId: string | null }>, day: string): P[] {
+  const done = new Set(runs.map((r) => r.periodId));
+  return periods
+    .filter((p) => (p.state === 'OPEN' || p.state === 'SOFT_CLOSE') && p.startDate <= day && !done.has(p.id))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
+/** The field that stops the usage from being saved, or null. */
+export function usageProblem(form: { periodId: string; units: string }): 'period' | 'units' | null {
+  if (!form.periodId) return 'period';
+  return form.units.trim() === '' || typedScaled(form.units) === null ? 'units' : null;
+}
+
+export async function listUsage(token: string | null, entityId: string, assetId: string, fetcher: Fetch = fetch): Promise<AssetUsage> {
+  const response = await fetcher(`${base(entityId)}/assets/${encodeURIComponent(assetId)}/usage`, { headers: headers(token), cache: 'no-store' });
+  if (!response.ok) throw await failure(response, 'Unable to load the units used');
+  return response.json() as Promise<AssetUsage>;
+}
+
+/** Records the units used in a period, replacing what was recorded in it before. */
+export async function recordUsage(
+  token: string | null, entityId: string, assetId: string, form: { periodId: string; units: string; note: string }, fetcher: Fetch = fetch
+): Promise<void> {
+  const response = await fetcher(`${base(entityId)}/assets/${encodeURIComponent(assetId)}/usage/${encodeURIComponent(form.periodId)}`, {
+    method: 'PUT', headers: headers(token, true), body: JSON.stringify({ units: Number(form.units), ...(form.note.trim() ? { note: form.note.trim() } : {}) }),
+  });
+  if (!response.ok) throw await failure(response, 'Unable to record the units used');
+}
+
 // ---------- Register filters and CSV (from the GET /entities/:entityId/assets list) ----------
 
 /** One row of the asset list, as the API returns it. */
