@@ -120,7 +120,8 @@ Run the API image with `docker/seccomp-chromium.json` (see `docker/Dockerfile.ap
 and with a volume on `/app/storage/attachments`, or attached files are lost with the container.
 
 The people who use it every day have their own guide: [docs/USER_GUIDE.md](docs/USER_GUIDE.md), also in Arabic:
-[docs/USER_GUIDE.ar.md](docs/USER_GUIDE.ar.md).
+[docs/USER_GUIDE.ar.md](docs/USER_GUIDE.ar.md), with a Word copy to print or send:
+[docs/USER_GUIDE.ar.docx](docs/USER_GUIDE.ar.docx).
 
 People open the front proxy (Caddy, `docker/Caddyfile`), at http://localhost unless `SITE_ADDRESS` is set.
 For real use set `SITE_ADDRESS=https://<your domain>` and `NODE_ENV=production` in `docker/.env`. The domain
