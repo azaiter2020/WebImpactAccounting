@@ -1,12 +1,14 @@
 'use client';
 
-import { ArrowLeftRight, BookOpen, Check, Languages, ShieldCheck } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Check, Languages, Moon, ShieldCheck, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useLocale } from './LocaleProvider';
+import { useTheme } from './ThemeProvider';
 
 /** The signed-out pages' frame: the product panel beside a card (sign-in, forgot and reset password). */
 export function AuthFrame({ children }: { children: ReactNode }) {
   const { locale, setLocale, t } = useLocale();
+  const { theme, switchTheme } = useTheme();
   return (
     <main className="auth">
       <aside className="auth-aside" aria-hidden="true">
@@ -42,10 +44,15 @@ export function AuthFrame({ children }: { children: ReactNode }) {
       </aside>
 
       <section className="auth-main">
-        <button type="button" className="auth-language" lang={locale === 'en' ? 'ar' : 'en'} title={t('language.switch')}
-          onClick={() => setLocale(locale === 'en' ? 'ar' : 'en')}>
-          <Languages size={16} aria-hidden="true" /> {t('language.other')}
-        </button>
+        <div className="auth-choices">
+          <button type="button" className="auth-language" lang={locale === 'en' ? 'ar' : 'en'} title={t('language.switch')}
+            onClick={() => setLocale(locale === 'en' ? 'ar' : 'en')}>
+            <Languages size={16} aria-hidden="true" /> {t('language.other')}
+          </button>
+          <button type="button" className="auth-language" onClick={switchTheme}>
+            {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />} {t(theme === 'dark' ? 'theme.light' : 'theme.dark')}
+          </button>
+        </div>
         <div className="auth-mobile-brand" aria-hidden="true">
           <span className="brand-mark">I</span>
           <strong>Impact ERP</strong>

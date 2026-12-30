@@ -123,7 +123,7 @@ export default function OverviewPage() {
             <h1>{ready && user ? t(`overview.${partOfDay(hour)}`, { name: user.firstName || t('overview.there') }) : t('overview.title')}</h1>
             <p className="subtitle">
               {session?.entityName ?? t('overview.yourEntity')}
-              {period && <> · {periodLabel(period)} · {currency}</>}
+              {period && <> · {periodLabel(period, locale)} · {currency}</>}
             </p>
           </div>
           <div className="topbar-actions">
@@ -199,7 +199,7 @@ export default function OverviewPage() {
                     <h2 id="ov-period">{t('overview.currentPeriod')}</h2>
                     <span className={`state state-${period.state.toLowerCase()}`}>{t(`state.${period.state}`)}</span>
                   </div>
-                  <p className="period-name">{period.name ?? `Period ${period.periodNumber}`} <span className="muted">FY{period.fiscalYear}</span></p>
+                  <p className="period-name">{periodLabel(period, locale)} <span className="muted">FY{period.fiscalYear}</span></p>
                   <p className="muted">{period.startDate} – {period.endDate}</p>
                   {(() => {
                     const total = daysLeft(period.endDate, period.startDate);

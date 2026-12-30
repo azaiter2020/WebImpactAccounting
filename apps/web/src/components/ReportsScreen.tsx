@@ -11,7 +11,7 @@ import { listPeriods, localToday } from '../lib/periods';
 import { itemLabel, loadTagLists, sortItems, type TagLists } from '../lib/structure';
 import {
   EQUITY_MOVEMENTS, NO_PERIOD_CODES, REPORTS, REPORT_KINDS, ReportError, compareChoices, csvFileName, defaultOptions, fetchAccountLines,
-  compareLabel, fetchReport, isFlow, isLedger, money, narrowed, takesDimensions, movementLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
+  compareLabel, fetchReport, isFlow, isLedger, money, narrowed, takesDimensions, movementLabel, componentLabel, sourceLabel, optionsProblem, percent, periodLabel, reportCsv, statementRows,
   type AccountLines, type ChangesInEquity, type GeneralLedger, type CompareTo, type PeriodChoice, type ReportData, type ReportKind, type ReportOptions,
   type StatementRow, type TrialBalance, type WindowMode, type KpiReport, formatKpi, kpiWorking,
 } from '../lib/reports';
@@ -275,7 +275,7 @@ function EquityTable({ data }: { data: ChangesInEquity }) {
         <thead>
           <tr>
             <th />
-            {data.components.map((c) => <th key={c.accountId ?? c.name} className="number">{c.accountCode && <span className="account-code">{c.accountCode}</span>}{c.name}</th>)}
+            {data.components.map((c) => <th key={c.accountId ?? c.name} className="number">{c.accountCode && <span className="account-code">{c.accountCode}</span>}{componentLabel(c, locale)}</th>)}
             <th className="number">{t('rep.totalEquity')}</th>
           </tr>
         </thead>

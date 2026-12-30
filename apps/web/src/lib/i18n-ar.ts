@@ -36,6 +36,8 @@ export const ar: Record<MessageKey, string> = {
   'user.signInEnv': 'تسجيل الدخول (برمز البيئة)',
   'language.other': 'English',
   'language.switch': 'التبديل إلى الإنجليزية',
+  'theme.dark': 'المظهر الداكن',
+  'theme.light': 'المظهر الفاتح',
 
   'signIn.eyebrow': 'منصة مالية للمؤسسات',
   'signIn.pitchTitle': 'دفاترك، مُقفلة بثقة.',
@@ -501,6 +503,7 @@ export const ar: Record<MessageKey, string> = {
   'eq.distributions': 'التوزيعات على المالكين',
   'eq.transfers': 'تحويلات بين البنود',
   'eq.closing': 'الرصيد الختامي',
+  'eq.unclosed': 'أرباح غير مقفلة',
   'cmp.PREVIOUS_PERIOD': 'الفترة السابقة',
   'cmp.PREVIOUS_YEAR': 'الفترة نفسها من العام السابق',
   'cmp.PREVIOUS_YEAR_END': 'نهاية السنة السابقة',

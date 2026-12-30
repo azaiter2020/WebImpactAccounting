@@ -406,6 +406,9 @@ export function statementRows(kind: 'balance-sheet' | 'profit-and-loss' | 'cash-
 
 /** A comparison's name in the language. */
 export const compareLabel = (compareTo: Exclude<CompareTo, ''>, locale: Locale = 'en') => translate(locale, `cmp.${compareTo}`);
+/** A column of the equity statement: an account's name as written, the unclosed earnings in the reader's language. */
+export const componentLabel = (c: { accountCode: string | null; name: string }, locale: Locale = 'en') =>
+  c.accountCode === null && c.name === 'Unclosed earnings' ? translate(locale, 'eq.unclosed') : c.name;
 /** An equity movement's name in the language. */
 export const movementLabel = (movement: EquityMovement, locale: Locale = 'en') => translate(locale, `eq.${movement}`);
 
@@ -488,7 +491,7 @@ function reportCsvRows(kind: ReportKind, data: ReportData[ReportKind], locale: L
   if (kind === 'changes-in-equity') {
     const ce = data as ChangesInEquity;
     return toCsv([
-      ['', ...ce.components.map((c) => c.name), L('rep.total')],
+      ['', ...ce.components.map((c) => componentLabel(c, locale)), L('rep.total')],
       ...EQUITY_MOVEMENTS.map(([key]) => [movementLabel(key, locale), ...ce.components.map((c) => c[key]), ce.total[key]]),
     ]);
   }

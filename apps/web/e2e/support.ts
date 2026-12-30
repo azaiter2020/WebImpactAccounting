@@ -79,7 +79,7 @@ function answer(method: string, path: string, query: { get(name: string): string
  * answers: this test's own answers, 'lost' for a call whose reply never arrives; null leaves it to the fixtures;
  * renews: the access token is close to its end, and is renewed a few seconds after the page opens.
  */
-export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; collapsed?: boolean; permissions?: string[]; without?: string[];
+export async function openApp(page: Page, path: string, options: { locale?: 'en' | 'ar'; theme?: 'light' | 'dark'; collapsed?: boolean; permissions?: string[]; without?: string[];
   answers?: (call: Call) => Answer | 'lost' | null | Promise<Answer | 'lost' | null>; renews?: boolean } = {}) {
   const permissions = [...new Set([...me.permissions, ...(options.permissions ?? [])])].filter((p) => !(options.without ?? []).includes(p));
   const meBody = { ...me, permissions };
@@ -96,7 +96,10 @@ export async function openApp(page: Page, path: string, options: { locale?: 'en'
     if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) blocked.push(message.text());
   });
   await page.clock.setFixedTime(NOW);
-  await page.context().addCookies([{ name: 'impact.locale', value: options.locale ?? 'en', url: BASE_URL }]);
+  await page.context().addCookies([
+    { name: 'impact.locale', value: options.locale ?? 'en', url: BASE_URL },
+    ...(options.theme ? [{ name: 'impact.theme', value: options.theme, url: BASE_URL }] : []),
+  ]);
   await page.addInitScript(({ session, collapsed }) => {
     // Once per tab: a later page of it keeps what the app made of the session (signed out, say).
     if (!globalThis.sessionStorage.getItem('e2e.signedIn')) {

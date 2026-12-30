@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  balanceSheetRows, cashFlowRows, compareChoices, csvFileName, defaultOptions, defaultPeriodId, fetchAccountLines, fetchReport, money,
+  balanceSheetRows, cashFlowRows, componentLabel, compareChoices, csvFileName, defaultOptions, defaultPeriodId, fetchAccountLines, fetchReport, money,
   narrowed, optionsProblem, percent, periodLabel, profitAndLossRows, reportCsv, reportQuery, sourceLabel, toCsv, ReportError, formatKpi, kpiWorking,
   type KpiReport,
   type BalanceSheet, type CashFlow, type GeneralLedger, type ChangesInEquity, type PeriodChoice, type ProfitAndLoss, type ReportOptions, type TrialBalance,
@@ -212,6 +212,9 @@ describe('formatting and export', () => {
       components: [{ ...zero, accountId: 'c', accountCode: '3100', name: 'Capital', opening: '100', closing: '100' }], total: { ...zero, opening: '100', closing: '100' },
     };
     expect(reportCsv('changes-in-equity', ce).split('\r\n').slice(0, 2)).toEqual([',Capital,Total', 'Opening balance,100,100']);
+    expect(componentLabel({ accountCode: null, name: 'Unclosed earnings' })).toBe('Unclosed earnings');
+    expect(componentLabel({ accountCode: null, name: 'Unclosed earnings' }, 'ar')).toBe('أرباح غير مقفلة');
+    expect(componentLabel({ accountCode: '3100', name: 'Unclosed earnings' }, 'ar')).toBe('Unclosed earnings');
     // A narrowed report says so above its rows.
     expect(reportCsv('trial-balance', tb, 'en', 'Branch: Beirut').split('\r\n').slice(0, 3))
       .toEqual(['Branch: Beirut', '', 'Code,Account,Type,Opening debit,Opening credit,Period debit,Period credit,Closing debit,Closing credit']);

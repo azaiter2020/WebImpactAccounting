@@ -82,8 +82,8 @@ export function PayslipSheet({ slip }: { slip: Payslip }) {
       ) : (
         <table className="invoice-lines">
           <tbody>
-            <tr><td>{t('pay.run.gross')}</td><td className="number">{money(slip.line.grossPay)}</td></tr>
-            <tr><td>{t('pay.run.deductions')}</td><td className="number">{money(slip.line.employeeDeductions)}</td></tr>
+            <tr><th scope="row">{t('pay.run.gross')}</th><td className="number">{money(slip.line.grossPay)}</td></tr>
+            <tr><th scope="row">{t('pay.run.deductions')}</th><td className="number">{money(slip.line.employeeDeductions)}</td></tr>
           </tbody>
         </table>
       )}
