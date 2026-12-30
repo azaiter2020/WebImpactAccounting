@@ -18,7 +18,7 @@ import { can } from '../lib/access';
 import { errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  KIND_TEXT, MissingRealizedAccountsError, PAYMENT_METHODS, autoAllocate, paymentMethodLabel, createSettlement, listCashAccounts,
+  KIND_TEXT, MissingRealizedAccountsError, OPENING_METHOD, PAYMENT_METHODS, autoAllocate, paymentMethodLabel, createSettlement, listCashAccounts,
   listOpenInvoices, listParties, listSettlements, invoicesNamedIn, newSettlementForm, noRate, partyNamedIn, settlementFromAddress, settlementFormProblem, settlementPreview, settlementRequest,
   type CashAccount, type Invoice, type Kind, type Party, type Settlement, type SettlementForm,
 } from '../lib/ar-ap';
@@ -381,7 +381,9 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                 ? <span className="state tone-danger">{tr(RETURN_WORDS[kind].state)}</span>
                 : <span className="state tone-success">{tr('set.posted')}</span>}</h2>
               <div className="actions">
-                <Link className="button secondary" href={receiptPrintHref(selected.id, kind)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
+                {selected.paymentMethod !== OPENING_METHOD && (
+                  <Link className="button secondary" href={receiptPrintHref(selected.id, kind)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
+                )}
                 <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
               </div>
             </div>

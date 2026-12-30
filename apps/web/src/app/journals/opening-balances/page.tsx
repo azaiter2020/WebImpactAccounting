@@ -287,6 +287,7 @@ function RowHead({ kind }: { kind: OpeningKind }) {
 }
 
 function RowCells({ kind, r }: { kind: OpeningKind; r: OpeningRow }) {
+  const { t } = useLocale();
   const reference = <td><span className="account-code">{r.reference}</span></td>;
   if (kind === 'STOCK') return <>{reference}<td>{r.name}</td><td className="number">{quantityText(r.quantity ?? '0')}</td><td className="number">{formatAmount(r.total)}</td></>;
   if (kind === 'ASSETS') {
@@ -299,7 +300,7 @@ function RowCells({ kind, r }: { kind: OpeningKind; r: OpeningRow }) {
   }
   return (
     <>
-      {reference}<td>{r.name}</td><td className="nowrap">{r.date}</td><td className="nowrap">{r.dueDate}</td>
+      {reference}<td>{r.name}</td><td className="nowrap">{r.date}</td><td className="nowrap">{r.dueDate ?? <span className="muted">{t('opn.credit')}</span>}</td>
       <td className="number">{formatAmount(r.amount)} {r.currency}</td><td className="number">{formatAmount(r.total)}</td>
     </>
   );
