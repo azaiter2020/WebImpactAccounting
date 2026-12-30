@@ -61,6 +61,7 @@ alias dc='docker compose -f docker/docker-compose.yml'
 
    Sign in at the site with that email. Under **Tenants**, add the company and invite its first administrator.
    They get an email to choose a password, sign in, and add the first legal entity.
+   [PILOT_SETUP.md](pilot/PILOT_SETUP.md) has a workbook for the company's data and the order to load it in.
 
    The operator sees no company's books, so use a separate email for anyone who will also work in one. If an
    operator forgets their password, run the same command with their email to set a new one.
