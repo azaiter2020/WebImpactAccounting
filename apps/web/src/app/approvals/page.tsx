@@ -57,6 +57,10 @@ export default function ApprovalsPage() {
   const [other, setOther] = useState<WaitingItem[] | null>(null);
   const [otherError, setOtherError] = useState('');
   const approvesOther = approvesOtherWork(access);
+  const mayApprove = can(access, 'approveJournal');
+  const mayPost = can(access, 'postJournal');
+  /** Someone may be here only for the other work, and then may not read journals. */
+  const journals = mayApprove || mayPost;
 
   const load = useCallback(async () => {
     if (!token || !entityId) return;
@@ -66,6 +70,7 @@ export default function ApprovalsPage() {
         (e: unknown) => { setOther(null); setOtherError(errorText(e, t, t('approvals.otherFailed'))); },
       );
     }
+    if (!journals) return;
     try {
       const [s, a] = await Promise.all([allWithStatus(token, entityId, 'SUBMITTED'), allWithStatus(token, entityId, 'APPROVED')]);
       setSubmitted(s);
@@ -75,19 +80,17 @@ export default function ApprovalsPage() {
     } catch (e) {
       setError(errorText(e, t, t('fail.loadTheJournals')));
     }
-  }, [token, entityId, t, approvesOther]);
+  }, [token, entityId, t, approvesOther, journals]);
 
   useEffect(() => { void load(); }, [load]);
 
   const queue = useMemo(() => reviewQueue(submitted ?? [], approved ?? [], access, userId), [submitted, approved, access, userId]);
-  const mayApprove = can(access, 'approveJournal');
-  const mayPost = can(access, 'postJournal');
   const list = tab === 'approve' ? queue.toApprove : tab === 'post' ? queue.toPost : queue.mine;
   const chosen = list.filter((j) => selected.has(j.id));
   const allChosen = list.length > 0 && chosen.length === list.length;
   /** Chosen manual journals with no supporting file, for someone who may see files. */
   const chosenUnbacked = can(access, 'readAttachments') ? chosen.filter((j) => j.source === 'MANUAL' && j.fileCount === 0).length : 0;
-  const loading = !submitted || !approved;
+  const loading = journals && (!submitted || !approved);
 
   function switchTab(next: Tab) {
     setTab(next);
@@ -141,10 +144,10 @@ export default function ApprovalsPage() {
             <button type="button" className="button secondary" disabled={busy || loading} onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /> {t('approvals.refresh')}</button>
           </>} />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
+        {journals && error && <p className="error" role="alert">{error}</p>}
         {outcome && <p className={outcome.ok ? 'success' : 'warning-text'} role="status">{outcome.text}</p>}
 
-        <section className="kpi-row kpi-3" aria-label={t('approvals.waitingLabel')}>
+        {journals && <><section className="kpi-row kpi-3" aria-label={t('approvals.waitingLabel')}>
           <StatTile label={t('approvals.toApprove')} icon={<Inbox size={16} />} loading={loading} value={String(queue.toApprove.length)}
             foot={<span className="muted">{queue.toApprove.length > 0 ? t('approvals.oldest', { time: waitingFor(queue.toApprove[0]!.submittedAt, now, locale) }) : t('approvals.nothingWaiting')}</span>} />
           <StatTile label={t('approvals.toPost')} icon={<Send size={16} />} loading={loading} value={String(queue.toPost.length)}
@@ -235,7 +238,7 @@ export default function ApprovalsPage() {
               </table>
             </div>
           )}
-        </section>
+        </section></>}
 
         {approvesOther && (
           <section className="panel" aria-labelledby="other-approvals">
