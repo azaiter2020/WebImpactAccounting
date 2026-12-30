@@ -264,7 +264,7 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
     const banked = await invoice('S4', '2026-12-11', 30);
     const plain = await invoice('S1', '2026-12-11', 15);
     const run = (await createRun([{ invoiceId: banked, amount: 30 }, { invoiceId: plain, amount: 15 }])).body;
-    const payee = (body: { payees: Array<{ supplier: { code: string } }> }, code: string) => body.payees.find((p) => p.supplier.code === code) as any;
+    const payee = (body: { payees: Array<{ supplier: { code: string }; payment: { number: string } | null; bank: object | null }> }, code: string) => body.payees.find((p) => p.supplier.code === code)!;
     expect(run.payees.map((p: { supplier: { code: string } }) => p.supplier.code)).toEqual(['S1', 'S4']);
     expect(payee(run, 'S1')).toMatchObject({ amount: '15.0000', invoiceCount: 1, bank: null, bankChangedRecently: false, bankChangedBy: null, payment: null });
     expect(payee(run, 'S4')).toMatchObject({

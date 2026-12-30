@@ -227,18 +227,18 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
        FROM depreciation_run r JOIN journal_header j ON j.id = r.journal_id
        WHERE r.legal_entity_id = $1 ORDER BY r.run_date`, [T.entityId]
     )).rows;
-    expect(runs.map((r: any) => [r.run_date, Number(r.total_depreciation)])).toEqual([['2026-10-31', 765.56], ['2026-11-30', 834.14]]);
+    expect(runs.map((r: { run_date: string; total_depreciation: string }) => [r.run_date, Number(r.total_depreciation)])).toEqual([['2026-10-31', 765.56], ['2026-11-30', 834.14]]);
     expect(runs[0]).toMatchObject({ status: 'POSTED', source: 'DEPRECIATION', created_by: SYSTEM_ACTOR_ID, journal_by: SYSTEM_ACTOR_ID });
     const lines = (await data.owner.query(
       'SELECT account_id, debit_func, credit_func FROM journal_line WHERE journal_id = $1 ORDER BY line_number', [runs[0].journal_id]
     )).rows;
-    expect(lines.map((l: any) => [l.account_id, Number(l.debit_func), Number(l.credit_func)])).toEqual([
+    expect(lines.map((l: { account_id: string; debit_func: string; credit_func: string }) => [l.account_id, Number(l.debit_func), Number(l.credit_func)])).toEqual([
       [accounts['6100'], 765.56, 0], [accounts['1590'], 0, 765.56],
     ]);
     // Each journal is announced once in the outbox (trigger), under the tenant.
     const events = (await data.owner.query(
       `SELECT tenant_id, payload FROM outbox_event WHERE event_type = 'journal_posted' AND aggregate_id = ANY($1::uuid[])`,
-      [runs.map((r: any) => r.journal_id)]
+      [runs.map((r: { journal_id: string }) => r.journal_id)]
     )).rows;
     expect(events).toHaveLength(2);
     expect(events[0]).toMatchObject({ tenant_id: T.tenantId, payload: { source: 'DEPRECIATION', legalEntityId: T.entityId, postedBy: SYSTEM_ACTOR_ID } });
@@ -273,12 +273,12 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
 
     const listed = await call(app, 'GET', `/entities/${T.entityId}/assets/${assets['W']}/usage`, { token });
     expect(listed.body).toMatchObject({ totalUnits: '1000.0000', unitsRecorded: '250.0000' });
-    expect(listed.body.usage.map((u: any) => [u.periodName, u.units])).toEqual([['oct', '100.0000'], ['nov', '150.0000']]);
+    expect(listed.body.usage.map((u: { periodName: string; units: string }) => [u.periodName, u.units])).toEqual([['oct', '100.0000'], ['nov', '150.0000']]);
   });
 
   it('needs total units on a units-of-production asset, and only there', async () => {
     const categories = (await data.owner.query('SELECT id, code FROM asset_category WHERE legal_entity_id = $1', [T.entityId])).rows;
-    const id = (code: string) => categories.find((c: any) => c.code === code).id;
+    const id = (code: string) => categories.find((c: { code: string }) => c.code === code).id;
     const make = (categoryId: string, extra: object) => call(app, 'POST', `/entities/${T.entityId}/assets`, {
       token, body: { categoryId, assetNumber: randomUUID().slice(0, 8), name: 'n', acquisitionDate: '2026-12-01', inServiceDate: '2026-12-01',
         acquisitionCost: 10, idempotencyKey: randomUUID(), ...extra },
@@ -318,10 +318,10 @@ describe.skipIf(!integrationEnabled)('depreciation runs', () => {
     // The scheduler leaves December alone now.
     expect(await runScheduledDepreciation(app, { today: '2027-01-01', tenantId: T.tenantId })).toEqual([]);
     const list = await call(app, 'GET', `/entities/${T.entityId}/depreciation-runs`, { token });
-    expect(list.body.runs.map((r: any) => r.runDate)).toEqual(['2026-12-31', '2026-11-30', '2026-10-31']);
+    expect(list.body.runs.map((r: { runDate: string }) => r.runDate)).toEqual(['2026-12-31', '2026-11-30', '2026-10-31']);
     // Each with its period, journal and how many assets it charged.
     expect(list.body.runs[0]).toMatchObject({ periodStart: '2026-12-01', periodEnd: '2026-12-31', journalNumber: expect.any(String), assetCount: expect.any(Number) });
-    expect(list.body.runs.every((r: any) => r.assetCount >= 0)).toBe(true);
+    expect(list.body.runs.every((r: { assetCount: number }) => r.assetCount >= 0)).toBe(true);
     expect(await asset('X')).toMatchObject({ accumulated_depreciation: '400.0000', current_book_value: '3300.0000' });
   });
 

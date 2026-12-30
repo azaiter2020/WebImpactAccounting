@@ -93,7 +93,15 @@ const stamp = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 type Pg = FastifyInstance['pg'];
 type RouteBody = z.infer<typeof RefusalSchema>;
 
-function toRecurring(row: any) {
+/** A row of SELECT (the party is the customer or the supplier). */
+type TemplateRow = RecurringInvoiceRow & { party_code: string; party_name: string; owner_name: string; updated_at: string };
+/** One of a template's dates: the invoice made, or why none was. */
+type OccurrenceRow = {
+  id: string; occurrence_date: string; outcome: z.infer<typeof OccurrenceSchema>['outcome']; error: z.infer<typeof OccurrenceSchema>['error'];
+  created_at: string; made_by: string; made_by_name: string; invoice_id: string | null; invoice_number: string; invoice_status: string | null;
+};
+
+function toRecurring(row: TemplateRow) {
   const r = normalise(row);
   const { total } = invoiceTotals(r.template.lines ?? []);
   return {
@@ -133,7 +141,7 @@ export async function recurringInvoiceRoutes(app: FastifyInstance) {
     const readOne = async (pg: Pg, entityId: string, id: string) =>
       (await pg.query(`${SELECT} WHERE r.id = $1 AND r.legal_entity_id = $2 AND r.kind = '${KIND}'`, [id, entityId])).rows[0] ?? null;
 
-    const detail = async (pg: Pg, row: any) => {
+    const detail = async (pg: Pg, row: TemplateRow) => {
       const occurrences = await pg.query(
         `SELECT o.id, o.occurrence_date::text AS occurrence_date, o.outcome, o.error, o.created_at, o.made_by, o.invoice_id, o.invoice_number,
                 COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email) AS made_by_name,
@@ -148,7 +156,7 @@ export async function recurringInvoiceRoutes(app: FastifyInstance) {
       );
       return {
         ...toRecurring(row),
-        occurrences: occurrences.rows.map((o: any) => ({
+        occurrences: occurrences.rows.map((o: OccurrenceRow) => ({
           id: o.id, date: o.occurrence_date, outcome: o.outcome, error: o.error,
           // A draft deleted since keeps its number; its status is then unknown.
           invoice: o.invoice_id ? { id: o.invoice_id, number: o.invoice_number, status: o.invoice_status ?? null } : null,

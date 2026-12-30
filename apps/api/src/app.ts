@@ -115,7 +115,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // Request validation with Zod
   // Health checks
   fastify.get('/health', async () => ({ status: 'healthy', timestamp: new Date().toISOString() }));
-  fastify.get('/health/ready', async (request: any, reply: any) => {
+  fastify.get('/health/ready', async (request, reply) => {
     try {
       await request.server.pg.query('SELECT 1');
       await request.server.redis.ping();

@@ -72,7 +72,7 @@ describe.skipIf(!integrationEnabled)('period lifecycle', () => {
   it('lists periods by date with their fiscal year and unposted journals', async () => {
     const { status, body } = await call(app, 'GET', `/entities/${T.entityId}/periods`, { token: admin });
     expect(status).toBe(200);
-    expect(body.periods.map((p: any) => [p.name ?? p.periodNumber, p.fiscalYear, p.state])).toEqual([
+    expect(body.periods.map((p: { name: string | null; periodNumber: number; fiscalYear: number; state: string }) => [p.name ?? p.periodNumber, p.fiscalYear, p.state])).toEqual([
       ['October', 2026, 'LOCKED'], ['November', 2026, 'OPEN'], [12, 2026, 'OPEN'], ['January', 2027, 'FUTURE'],
     ]);
     expect(body.periods[1]).toMatchObject({

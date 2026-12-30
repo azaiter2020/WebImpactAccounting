@@ -9,6 +9,7 @@ import { refusal } from '../../utils/refusal.js';
 import { ELEMENT_CALCULATIONS, ELEMENT_KINDS, elementProblem, type EmployeeElement, type PayElement } from './payroll-calc.js';
 import { AssignmentOut, ElementListOut, ElementOut, EmployeeDetailOut, EmployeeOut } from './payroll-schemas.js';
 import { isoDate } from '../../utils/request-validation.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * The payroll set-up: pay items (earnings, deductions, employer contributions),
@@ -64,7 +65,6 @@ const Assignment = z.object({
   excluded: z.boolean().default(false),
 });
 
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 type Req<P> = FastifyRequest<{ Params: P }>;
 
 const ELEMENT_COLUMNS = `id, code, name, name_ar, kind, calculation, amount::text AS amount, rate::text AS rate, ceiling::text AS ceiling,

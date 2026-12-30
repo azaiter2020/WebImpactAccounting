@@ -227,7 +227,7 @@ describe.skipIf(!integrationEnabled)('FX revaluation', () => {
     const [res, key] = [all[won]!, `december-${won + 1}`];
     const { run: december } = res.body;
     expect(december).toMatchObject({ revaluationDate: '2026-12-31', journalStatus: 'DRAFT', totalGain: '30.5700', totalLoss: '0.0000' });
-    expect(december.lines.map((l: any) => [l.currency, l.carryingFunc, l.revaluedFunc, l.difference])).toEqual([
+    expect(december.lines.map((l: { currency: string; carryingFunc: string; revaluedFunc: string; difference: string }) => [l.currency, l.carryingFunc, l.revaluedFunc, l.difference])).toEqual([
       ['EUR', '1120.0000', '1150.0000', '30.0000'], // November's 20 is already in the carrying amount
       ['LBP', '-100.0000', '-99.4300', '0.5700'],
     ]);

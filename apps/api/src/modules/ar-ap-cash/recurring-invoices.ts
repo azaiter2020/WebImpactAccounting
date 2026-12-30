@@ -220,7 +220,7 @@ export async function runDueRecurringInvoices(fastify: FastifyInstance, options:
 }
 
 /** Dates from the database as YYYY-MM-DD text. */
-export function normalise(row: any): RecurringInvoiceRow {
+export function normalise(row: RecurringInvoiceRow): RecurringInvoiceRow {
   const day = (v: unknown) => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
   return { ...row, start_date: day(row.start_date)!, end_date: day(row.end_date), next_date: day(row.next_date) };
 }

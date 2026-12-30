@@ -5,6 +5,7 @@ import { setDbTenantContext } from '../plugins/database.js';
 import { grantColumns, type Grants } from '../services/grants.js';
 import { setCurrentGrants } from './auth.js';
 import { refusal, type Refusal as RefusalBody } from '../utils/refusal.js';
+import type { Queryable } from '../plugins/queryable.js';
 
 export interface TenantContext {
   tenantId: UUID;
@@ -31,7 +32,7 @@ export async function requireTenantContext(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
-  const user = (request as any).user;
+  const user = request.user;
 
   if (!user) {
     reply.code(401).send(refusal('auth_missing', 'Authentication required'));
@@ -63,7 +64,7 @@ export async function requireTenantContext(
  * Must run after authenticateToken.
  */
 export async function requireCurrentAccess(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const user = (request as any).user;
+  const user = request.user;
   if (!user?.tenantId) {
     reply.code(401).send(refusal('auth_missing', 'Authentication required'));
     throw new RequestAnswered('Unauthorized');
@@ -83,8 +84,6 @@ async function checkAccess(
   setCurrentGrants(request, access);
   accessChecked.add(request);
 }
-
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /** Requests whose access was already checked (requireTenantContext can run twice per request). */
 const accessChecked = new WeakSet<FastifyRequest>();

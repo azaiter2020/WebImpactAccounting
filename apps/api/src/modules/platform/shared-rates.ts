@@ -1,4 +1,5 @@
 import { rateText } from '../../utils/decimal.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * Loading shared exchange rates (exchange_rate.tenant_id NULL), used by a
@@ -6,8 +7,6 @@ import { rateText } from '../../utils/decimal.js';
  * (rate-feed.ts). Runs on the owner connection: the app role cannot write a
  * row without a tenant.
  */
-
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 export type SharedRateRow = {
   fromCurrency: string; toCurrency: string; rateType: string; rate: number | string; effectiveAt: string;
@@ -18,6 +17,12 @@ export type SharedRateMeta = { source: string; sourceReference: string | null; i
 export type Problem = { index: number; error: string };
 
 export const SHARED_RATE_COLUMNS = 'id, from_currency, to_currency, rate_type, rate, effective_at, source, source_reference, is_official, created_at';
+
+/** A row of SHARED_RATE_COLUMNS. */
+export type StoredSharedRate = {
+  id: string; from_currency: string; to_currency: string; rate_type: string; rate: string; effective_at: string;
+  source: string; source_reference: string | null; is_official: boolean; created_at: string;
+};
 
 /** The stored value of a rate, for comparing a reloaded row with the one on file. */
 export const storedRate = (rate: number | string) => rateText(rate);
@@ -36,7 +41,7 @@ export async function sharedRateProblems(pg: Queryable, rates: SharedRateRow[]):
   const codes = [...new Set(rates.flatMap((r) => [r.fromCurrency, r.toCurrency]))];
   const active = new Set((await pg.query(
     'SELECT code FROM currency WHERE code = ANY($1::text[]) AND is_active', [codes]
-  )).rows.map((c: any) => String(c.code).trim()));
+  )).rows.map((c: { code: string }) => String(c.code).trim()));
   rates.forEach((r, index) => {
     const missing = [r.fromCurrency, r.toCurrency].filter((c) => !active.has(c));
     if (missing.length > 0) problems.push({ index, error: `Not an active currency: ${[...new Set(missing)].join(', ')}` });
@@ -51,7 +56,7 @@ export async function sharedRateProblems(pg: Queryable, rates: SharedRateRow[]):
  * is corrected by deleting it (if unused) and loading again, not overwritten.
  */
 export async function insertSharedRates(client: Queryable, rates: SharedRateRow[], meta: SharedRateMeta) {
-  const created: any[] = [];
+  const created: StoredSharedRate[] = [];
   let unchanged = 0;
   const conflicts: Problem[] = [];
   for (const [index, r] of rates.entries()) {

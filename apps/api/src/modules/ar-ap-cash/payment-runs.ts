@@ -360,7 +360,7 @@ export async function paymentRunRoutes(app: FastifyInstance) {
   };
 
   /** Answers a Refusal thrown inside the work; a run or payment number already used is 409. */
-  async function refusing(reply: FastifyReply, work: () => Promise<unknown>): Promise<any> {
+  async function refusing<T>(reply: FastifyReply, work: () => Promise<T>): Promise<T | FastifyReply> {
     try {
       return await work();
     } catch (error) {

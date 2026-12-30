@@ -24,6 +24,7 @@ import { personNameSql } from '../../utils/person-name.js';
  * so two drafts can never book the same difference.
  */
 import { Money, type MoneyInput } from '@impact-erp/domain';
+import type { Queryable } from '../../plugins/queryable.js';
 
 export const FX_REVALUATION_SOURCE = 'FX_REVALUATION';
 /** Journals still on their way to the ledger: another run would double-count. */
@@ -154,13 +155,19 @@ export type RunOutcome =
 const iso = (v: unknown) => new Date(v as string).toISOString();
 const day = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
-export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | null> {
+/** fx_revaluation_line, as loadRun reads it. */
+type LineRow = {
+  account_id: string; currency: string; balance_txn: string; carrying_func: string; exchange_rate_id: string; rate: string;
+  revalued_func: string; difference: string;
+};
+
+export async function loadRun(pg: Queryable, id: string): Promise<FxRevaluationRun | null> {
   const run = (await pg.query(
     `SELECT r.*, j.status AS journal_status, j.journal_number, ${personNameSql('r.created_by')} AS created_by_name FROM fx_revaluation_run r LEFT JOIN journal_header j ON j.id = r.journal_id WHERE r.id = $1`,
     [id]
   )).rows[0];
   if (!run) return null;
-  const lines = await pg.query(
+  const lines = await pg.query<LineRow>(
     `SELECT account_id, currency, balance_txn, carrying_func, exchange_rate_id, rate, revalued_func, difference
      FROM fx_revaluation_line WHERE run_id = $1 ORDER BY currency, account_id`,
     [id]
@@ -173,7 +180,7 @@ export async function loadRun(pg: any, id: string): Promise<FxRevaluationRun | n
     totalGain: Money.toString(run.total_gain), totalLoss: Money.toString(run.total_loss),
     createdBy: run.created_by, createdByName: run.created_by_name ?? null, createdAt: iso(run.created_at),
     journalNumber: run.journal_number ?? null,
-    lines: lines.rows.map((l: any) => ({
+    lines: lines.rows.map((l) => ({
       accountId: l.account_id, currency: l.currency,
       balanceTxn: Money.toString(l.balance_txn, 6), carryingFunc: Money.toString(l.carrying_func),
       exchangeRateId: l.exchange_rate_id, rate: rateText(l.rate),
@@ -242,7 +249,7 @@ async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise
     };
   }
 
-  const balances = await pg.query(
+  const balances = await pg.query<{ account_id: string; currency: string; balance_txn: string; carrying_func: string }>(
     `SELECT jl.account_id, jl.currency,
        SUM(COALESCE(jl.debit_txn, 0) - COALESCE(jl.credit_txn, 0)) AS balance_txn,
        SUM(jl.debit_func - jl.credit_func) AS carrying_func
@@ -255,11 +262,11 @@ async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise
      ORDER BY jl.currency, jl.account_id`,
     [input.entityId, asOf, entity.base_currency]
   );
-  const foreign: ForeignBalance[] = balances.rows.map((b: any) => ({
+  const foreign: ForeignBalance[] = balances.rows.map((b) => ({
     accountId: b.account_id, currency: b.currency, balanceTxn: b.balance_txn, carryingFunc: b.carrying_func,
   }));
   const currencies = [...new Set(foreign.map((b) => b.currency))];
-  const rates = currencies.length === 0 ? { rows: [] } : await pg.query(
+  const rates = currencies.length === 0 ? { rows: [] } : await pg.query<{ id: string; currency: string; rate: string; inverse: boolean }>(
     // Recorded either way round: the latest one counts.
     `SELECT DISTINCT ON (r.currency) id, r.currency, rate, r.inverse
      FROM exchange_rate, LATERAL (SELECT from_currency = $2 AS inverse, CASE WHEN from_currency = $2 THEN to_currency ELSE from_currency END AS currency) r
@@ -271,7 +278,7 @@ async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise
     [currencies, entity.base_currency, policy.rate_type, policy.rate_source, policy.official_rates_only, asOf, input.tenantId]
   );
   const { lines, missingRates } = revalue(
-    foreign, rates.rows.map((r: any) => ({ id: r.id, currency: r.currency, rate: r.rate, inverse: r.inverse })), Number(entity.minor_units ?? 2)
+    foreign, rates.rows.map((r) => ({ id: r.id, currency: r.currency, rate: r.rate, inverse: r.inverse })), Number(entity.minor_units ?? 2)
   );
   if (missingRates.length > 0) {
     const which = `${policy.rate_type}${policy.rate_source ? ` (source ${policy.rate_source})` : ''}${policy.official_rates_only ? ', official' : ''}`;
@@ -285,7 +292,7 @@ async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise
   if (journal.lines.length === 0) return { kind: 'nothing-due', balances: lines.length };
 
   try {
-    const runId = await pg.transaction(async (client: any) => {
+    const runId = await pg.transaction(async (client) => {
       const run = (await client.query(
         `INSERT INTO fx_revaluation_run (tenant_id, legal_entity_id, period_id, revaluation_date, rate_type, rate_source,
            official_rates_only, approval_reference, total_gain, total_loss, idempotency_key, created_by)
@@ -323,8 +330,9 @@ async function revalueEntity(fastify: FastifyInstance, input: RunInput): Promise
       return run.id as string;
     });
     return { kind: 'created', run: (await loadRun(pg, runId))! };
-  } catch (error: any) {
-    if (error?.code === '23505' && /fx_revaluation_run/.test(String(error.constraint ?? error.table ?? ''))) {
+  } catch (error) {
+    const pgError = error as { code?: string; constraint?: string; table?: string } | null;
+    if (pgError?.code === '23505' && /fx_revaluation_run/.test(String(pgError.constraint ?? pgError.table ?? ''))) {
       const raced = await pg.query(
         'SELECT id FROM fx_revaluation_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [input.entityId, input.idempotencyKey]
       );

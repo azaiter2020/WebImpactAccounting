@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requirePermission } from '../../middleware/auth.js';
+import type { Queryable } from '../../plugins/queryable.js';
 import { refusal, refusalOf } from '../../utils/refusal.js';
 import { personNameSql } from '../../utils/person-name.js';
 import { bankAccountsReconciled, type BankAccountReconciliation } from '../ar-ap-cash/bank-reconciliation.js';
@@ -229,7 +230,7 @@ export function buildChecklist(
 }
 
 /** Loads a period's checklist, or null when the period is not visible. `db` is fastify.pg or a transaction client. */
-export async function loadChecklist(db: any, periodId: string): Promise<Checklist | null> {
+export async function loadChecklist(db: Queryable, periodId: string): Promise<Checklist | null> {
   const period = await db.query(
     `SELECT p.id, p.state, p.start_date, p.end_date, fc.legal_entity_id
      FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id WHERE p.id = $1`,
@@ -277,27 +278,27 @@ const SignOffSchema = z.object({
 
 /** Registered by organizationRoutes (its hook authenticates and sets the tenant). */
 export async function closeChecklistRoutes(fastify: FastifyInstance) {
-  fastify.get('/periods/:id/checklist', {
+  fastify.get<{ Params: z.infer<typeof PeriodParamsSchema> }>('/periods/:id/checklist', {
     schema: { params: PeriodParamsSchema, response: { 200: ChecklistSchema }, tags: ['Periods'], security: [{ bearerAuth: [] }] },
     preHandler: [requirePermission('organization.period.read')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const checklist = await loadChecklist(fastify.pg, request.params.id);
     if (!checklist) return reply.code(404).send(refusal('period_not_found', 'Period not found'));
     return checklist;
   });
 
   // Signs a step off (DONE / NOT_APPLICABLE with a note) or takes the sign-off back (PENDING).
-  fastify.put('/periods/:id/checklist/:step', {
+  fastify.put<{ Params: z.infer<typeof StepParamsSchema>; Body: z.infer<typeof SignOffSchema> }>('/periods/:id/checklist/:step', {
     schema: {
       params: StepParamsSchema, body: SignOffSchema, response: { 200: ChecklistSchema },
       tags: ['Periods'], security: [{ bearerAuth: [] }],
     },
     preHandler: [requirePermission('organization.period.checklist')],
-  }, async (request: any, reply: any) => {
+  }, async (request, reply) => {
     const { id, step } = request.params;
     const { status, note } = request.body;
-    const { tenantId, userId } = request.tenantContext;
-    const outcome = await fastify.pg.transaction(async (client: any) => {
+    const { tenantId, userId } = request.tenantContext!;
+    const outcome = await fastify.pg.transaction(async (client) => {
       // Lock the period so it cannot close (or reopen) while the step changes.
       const period = await client.query(
         `SELECT p.state, p.start_date, p.end_date, fc.legal_entity_id FROM period p JOIN fiscal_calendar fc ON fc.id = p.fiscal_calendar_id

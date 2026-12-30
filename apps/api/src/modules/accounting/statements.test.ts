@@ -224,7 +224,7 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
 
   const report = (name: string, query: string) => call(app, 'GET', `/entities/${T.entityId}/reports/${name}?${query}`, { token });
   /** [code, amount, comparative amount] per line */
-  const cols = (section: any) => section.accounts.map((a: any) => [a.accountCode, a.amount, a.comparativeAmount]);
+  const cols = (section: { accounts: Array<{ accountCode: string; amount: number; comparativeAmount: number | null }> }) => section.accounts.map((a) => [a.accountCode, a.amount, a.comparativeAmount]);
 
   it('adds nothing without compareTo', async () => {
     const res = await report('profit-and-loss', `periodId=${T.periodId}`);
@@ -252,7 +252,7 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
 
   it('adds the variance of every line and every total', async () => {
     const b = (await report('profit-and-loss', `periodId=${T.periodId}&compareTo=PREVIOUS_YEAR`)).body;
-    const variance = (section: any) => section.accounts.map((a: any) => [a.accountCode, a.variance, a.variancePercent]);
+    const variance = (section: { accounts: Array<{ accountCode: string; variance: number; variancePercent: number | null }> }) => section.accounts.map((a) => [a.accountCode, a.variance, a.variancePercent]);
     expect(variance(b.revenue)).toEqual([['4000', 200, 66.67]]);
     expect(variance(b.costOfSales)).toEqual([['5000', 50, null]]);
     expect(variance(b.otherIncome)).toEqual([['4600', -40, -100]]);
@@ -265,7 +265,7 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
     });
     expect(b.variance).not.toHaveProperty('fromDate');
     // Favourable: by the effect on profit.
-    const marks = (section: any) => section.accounts.map((a: any) => a.varianceFavourable);
+    const marks = (section: { accounts: Array<{ varianceFavourable: boolean | null }> }) => section.accounts.map((a) => a.varianceFavourable);
     expect([marks(b.revenue), marks(b.costOfSales), marks(b.otherIncome), marks(b.administrativeExpenses)])
       .toEqual([[true], [false], [false], [false]]);
     expect(b.variance).toMatchObject({
@@ -280,13 +280,13 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
     const soce = (await report('changes-in-equity', `periodId=${T.periodId}&compareTo=PREVIOUS_YEAR`)).body;
     expect(soce.variance).toMatchObject({ 'total.closing': { amount: 530, percent: 42.74 }, 'total.profit': { amount: 90, percent: 37.5 } });
     // Each component: capital was contributed in December 2025, and earnings since stay unclosed.
-    const capital = soce.components.find((c: any) => c.accountCode === '3000');
+    const capital = soce.components.find((c: { accountCode: string }) => c.accountCode === '3000');
     expect(capital).toMatchObject({
       opening: 1000, contributions: 0, closing: 1000,
       comparative: { opening: 0, contributions: 1000, closing: 1000 },
       variance: { contributions: { amount: -1000, percent: -100 }, closing: { amount: 0, percent: 0 } },
     });
-    const earnings = soce.components.find((c: any) => c.accountId === null);
+    const earnings = soce.components.find((c: { accountId: string | null }) => c.accountId === null);
     expect(earnings).toMatchObject({ comparative: { profit: 240 }, variance: { profit: { amount: 90, percent: 37.5 } } });
     expect(bs.variance['equity.total']).not.toHaveProperty('favourable');
 
@@ -386,7 +386,7 @@ describe.skipIf(!integrationEnabled)('statements with a comparison column', () =
     expect(soce.body.run.parameters.window).toEqual({ fromDate: '2026-01-01', toDate: '2026-12-31' });
 
     const list = await call(app, 'GET', `/entities/${T.entityId}/statement-runs?standard=true`, { token });
-    expect(list.body.runs.map((r: any) => r.statement).sort()).toEqual(['BALANCE_SHEET', 'CASH_FLOW', 'CHANGES_IN_EQUITY', 'PROFIT_AND_LOSS']);
+    expect(list.body.runs.map((r: { statement: string }) => r.statement).sort()).toEqual(['BALANCE_SHEET', 'CASH_FLOW', 'CHANGES_IN_EQUITY', 'PROFIT_AND_LOSS']);
     expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs?statement=BALANCE_SHEET`, { token })).body.runs).toHaveLength(1);
     expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs?standard=false`, { token })).body.runs).toEqual([]);
     expect((await call(app, 'GET', `/entities/${T.entityId}/statement-runs/${bs.body.run.id}`, { token })).body).toEqual(bs.body);

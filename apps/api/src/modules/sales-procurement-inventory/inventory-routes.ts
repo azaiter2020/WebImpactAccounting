@@ -176,14 +176,14 @@ const MovementListQuery = z.object({
 });
 
 /** A warehouse's stock of an item, locked to the end of the transaction (none yet: zero). */
-export async function lockStock(pg: { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> }, warehouseId: string, itemId: string) {
+export async function lockStock(pg: Queryable, warehouseId: string, itemId: string) {
     const row = (await pg.query(
       `SELECT id, on_hand_quantity::text AS quantity, stock_value::text AS value, written_down::text AS written_down FROM inventory_stock
        WHERE warehouse_id = $1 AND item_id = $2 AND location_id IS NULL FOR UPDATE`,
       [warehouseId, itemId]
-    )).rows[0];
+    )).rows[0] as { id: string; quantity: string; value: string; written_down: string } | undefined;
     return row
-      ? { id: row.id as string, quantity: row.quantity as string, value: row.value as string, writtenDown: row.written_down as string }
+      ? { id: row.id, quantity: row.quantity, value: row.value, writtenDown: row.written_down }
       : { id: null as string | null, quantity: '0', value: '0', writtenDown: '0' };
 }
 

@@ -8,6 +8,7 @@ import { parseRequest, isoDate } from '../../utils/request-validation.js';
 import { PartyRefused, StatementOut } from './party-schemas.js';
 import { appliedBySql } from './applications.js';
 import { businessToday } from '../../utils/business-day.js';
+import type { Queryable as Query } from '../../plugins/queryable.js';
 
 /**
  * A customer's or supplier's statement for a date range, in one currency:
@@ -125,7 +126,6 @@ export async function partyStatementRoutes(fastify: FastifyInstance) {
 }
 
 export type StatementBounds = z.infer<typeof Bounds>;
-type Query = { query: (sql: string, params: unknown[]) => Promise<{ rows: any[] }> };
 const refused = (status: number, body: ReturnType<typeof refusal>) => ({ refused: { status, body } });
 
 /** A customer's or supplier's statement for the bounds (default: this month to today, in the party's currency), or why not. */

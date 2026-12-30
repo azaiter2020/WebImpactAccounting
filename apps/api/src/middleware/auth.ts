@@ -57,7 +57,7 @@ const currentGrants = new WeakMap<FastifyRequest, CurrentGrants>();
 
 export function setCurrentGrants(request: FastifyRequest, grants: CurrentGrants): void {
   currentGrants.set(request, grants);
-  const user = (request as any).user as UserContext | undefined;
+  const user = request.user;
   if (user) {
     user.roles = grants.roles;
     user.permissions = grants.permissions;
@@ -121,7 +121,7 @@ export async function authenticateToken(
     }
 
     // Attach to request for downstream use
-    (request as any).user = userContext;
+    request.user = userContext;
     // Attribute this request's database writes to the user (audit trail).
     setDbActor(userContext.userId);
 

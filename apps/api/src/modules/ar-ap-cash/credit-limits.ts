@@ -13,10 +13,9 @@ import { requireAnyPermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema, refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { partyBalance } from './ar-ap-reconciliation.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 export const OVERRIDE_PERMISSION = 'ar.credit.override';
-
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 export type CreditPosition = {
   currency: string;

@@ -13,6 +13,7 @@ import { htmlToPdf } from '../../services/pdf.js';
 import { amount } from '../ar-ap-cash/reminder-email.js';
 import { bdi, filled, labelled, pdfFileName, pdfPage, sellerBlock, taxIdLabel, type PdfLanguage, type PdfSeller } from '../ar-ap-cash/document-pdf.js';
 import { BUSINESS_TODAY_SQL } from '../../utils/business-day.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /** purchase: a purchase order to a supplier; sales: an order confirmation to a customer; quotation: an offer to a customer. */
 export type TradeKind = 'purchase' | 'sales' | 'quotation';
@@ -89,8 +90,6 @@ export type TradePdfData = {
   party: { name: string; nameAr: string | null; taxId: string | null; email: string | null; phone: string | null };
   lines: Array<{ number: number; description: string; place: string | null; quantity: string; unitPrice: string; discount: string; tax: string; total: string }>;
 };
-
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /** The order (quotation) $2 of company $1, or null when it is not the company's. */
 export async function loadTradePdfData(pg: Queryable, kind: TradeKind, entityId: string, id: string): Promise<TradePdfData | null> {

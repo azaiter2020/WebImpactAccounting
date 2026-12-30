@@ -242,18 +242,26 @@ async function storedRun(fastify: FastifyInstance, id: string): Promise<Deprecia
   const run = (await fastify.pg.query(
     'SELECT id, status, period_id, run_date, total_depreciation, journal_id FROM depreciation_run WHERE id = $1', [id]
   )).rows[0];
-  const lines = await fastify.pg.query(
+  const lines = await fastify.pg.query<{ asset_id: string; amount: string; opening_book_value: string; closing_book_value: string }>(
     `SELECT asset_id, amount, opening_book_value, closing_book_value FROM depreciation_line
      WHERE run_id = $1 ORDER BY asset_id`, [id]
   );
   return {
     id: run.id, status: run.status, periodId: run.period_id, runDate: run.run_date,
     totalDepreciation: run.total_depreciation, journalId: run.journal_id, skipped: [],
-    lines: lines.rows.map((l: any) => ({
+    lines: lines.rows.map((l) => ({
       assetId: l.asset_id, amount: l.amount, openingBookValue: l.opening_book_value, closingBookValue: l.closing_book_value,
     })),
   };
 }
+
+/** An active asset to depreciate, with its category's method and accounts. */
+type AssetRow = {
+  id: string; asset_number: string; acquisition_cost: string; residual_value: string; accumulated_depreciation: string;
+  accumulated_impairment: string; rebase_accumulated: string | null; rebase_months: number | null; rebase_units: string | null;
+  in_service_date: string; total_units: string | null; depreciation_method: string; useful_life_months: number; declining_balance_factor: string | null;
+  units_to_date: string; depreciation_expense_account_id: string; accumulated_depreciation_account_id: string;
+};
 
 /**
  * Depreciates an entity's active assets for the period that holds the run
@@ -297,8 +305,8 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
 
   const minorUnits = Number(entity.minor_units ?? 2);
   try {
-    return await fastify.pg.transaction(async (client: any) => {
-      const assets = await client.query(
+    return await fastify.pg.transaction(async (client) => {
+      const assets = await client.query<AssetRow>(
         `SELECT f.id, f.asset_number, f.acquisition_cost, f.residual_value, f.accumulated_depreciation,
                 f.accumulated_impairment, f.rebase_accumulated, f.rebase_months, f.rebase_units,
                 f.in_service_date, f.total_units, c.depreciation_method, c.useful_life_months, c.declining_balance_factor,
@@ -314,7 +322,7 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
         [input.entityId, input.runDate, period.end_date]
       );
       const skipped: SkippedAsset[] = [];
-      const charges: Array<ChargeLine & { asset: any }> = [];
+      const charges: Array<ChargeLine & { asset: AssetRow }> = [];
       for (const asset of assets.rows) {
         const skip = (reason: string) => skipped.push({ assetId: asset.id, assetNumber: asset.asset_number, reason });
         const charge = depreciationCharge({
@@ -412,9 +420,10 @@ export async function runDepreciation(fastify: FastifyInstance, input: Depreciat
         },
       } as const;
     });
-  } catch (error: any) {
+  } catch (error) {
+    const pgError = error as { code?: string; constraint?: string; table?: string } | null;
     // Another run of the same period, or the same key, got there first.
-    if (error?.code === '23505' && /depreciation_run/.test(String(error.constraint ?? error.table ?? ''))) {
+    if (pgError?.code === '23505' && /depreciation_run/.test(String(pgError.constraint ?? pgError.table ?? ''))) {
       const raced = await fastify.pg.query(
         'SELECT id FROM depreciation_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [input.entityId, input.idempotencyKey]
       );

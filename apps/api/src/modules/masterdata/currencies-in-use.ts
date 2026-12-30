@@ -4,7 +4,7 @@
  * active (migration 20261208220000).
  */
 
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
+import type { Queryable } from '../../plugins/queryable.js';
 
 /** SQL true when currency `c` is in use by tenant `$tenant` (pass the placeholder, e.g. '$1'). */
 export const IN_USE_SQL = (tenant: string) => `c.is_active AND (

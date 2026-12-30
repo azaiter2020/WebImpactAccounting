@@ -32,10 +32,10 @@ export const feedSetting = () => process.env['EXCHANGE_RATE_FEED_PROVIDER'];
 
 /** /api/v1/platform/exchange-rate-feed: the feed's setup and runs, and running it now. Platform operators only. */
 export async function platformRateFeedRoutes(fastify: FastifyInstance) {
-  fastify.addHook('preHandler', async (request: any, reply: any) => {
+  fastify.addHook('preHandler', async (request, reply) => {
     await fastify.authenticateToken(request, reply);
     await requireCurrentAccess(request, reply);
-    if (!request.user.roles.includes('platform_operator')) {
+    if (!request.user!.roles.includes('platform_operator')) {
       reply.code(403).send(refusal('platform_operator_required', 'Platform operator access required'));
       throw new RequestAnswered('Forbidden');
     }
@@ -65,7 +65,7 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
   });
 
   // Runs the feed now (by default for today, UTC). Recorded as the operator's run.
-  fastify.post('/runs', { schema: { body: orEmptyBody(RunSchema), response: { 201: FeedRunOut, 409: RefusalSchema } }, preHandler: [requirePermission('platform.exchangerate.manage')] }, async (request: any, reply: any) => {
+  fastify.post('/runs', { schema: { body: orEmptyBody(RunSchema), response: { 201: FeedRunOut, 409: RefusalSchema } }, preHandler: [requirePermission('platform.exchangerate.manage')] }, async (request, reply) => {
     const body = (request.body as z.output<typeof RunSchema>);
     const { provider: configured, problem } = provider();
     if (!configured) {
@@ -74,7 +74,7 @@ export async function platformRateFeedRoutes(fastify: FastifyInstance) {
         : refusal('rate_feed_not_set_up', 'No exchange-rate source is set up: the feed has nothing to ask (EXCHANGE_RATE_FEED_PROVIDER)'));
     }
     const run = await runRateFeed(fastify.pg.system, configured, {
-      rateDate: body.rateDate ?? businessToday(), requestedBy: request.user.userId,
+      rateDate: body.rateDate ?? businessToday(), requestedBy: request.user!.userId,
     });
     reply.code(201).send(run);
   });

@@ -151,7 +151,7 @@ describe.skipIf(!integrationEnabled)('period close reminders', () => {
 
     expect((await call(app, 'POST', `/notifications/${id}/read`, { token: admin })).status).toBe(204);
     expect((await inbox(admin, '?unread=true')).body).toEqual({ notifications: [], unreadCount: 0 });
-    expect((await inbox(admin, '?unread=false')).body.notifications.map((n: any) => n.id)).toEqual([id]);
+    expect((await inbox(admin, '?unread=false')).body.notifications.map((n: { id: string }) => n.id)).toEqual([id]);
     expect((await inbox(director)).body.unreadCount).toBe(1); // reading is per user
 
     await remind('2026-12-10');

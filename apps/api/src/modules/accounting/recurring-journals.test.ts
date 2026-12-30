@@ -109,7 +109,7 @@ describe.skipIf(!integrationEnabled)('recurring journals', () => {
     expect(again.body.code).toBe('recurring_code_taken');
 
     // The chief accountant approves journals: may read templates, not make them.
-    expect((await call(app, 'GET', path(), { token: reviewer.token })).body.recurringJournals.map((r: any) => r.code)).toEqual(['RENT']);
+    expect((await call(app, 'GET', path(), { token: reviewer.token })).body.recurringJournals.map((r: { code: string }) => r.code)).toEqual(['RENT']);
     expect((await call(app, 'POST', path(), {
       token: reviewer.token,
       body: { code: 'X', name: 'X', frequency: 'MONTHLY', dayOfMonth: 1, startDate: '2026-12-01', template: template() },
@@ -156,7 +156,7 @@ describe.skipIf(!integrationEnabled)('recurring journals', () => {
     const told = await data.owner.query(
       `SELECT user_id, data FROM notification WHERE dedupe_key = $1`, [`recurring-journal-paused:${rentId}`]
     );
-    expect(told.rows.map((r: any) => r.user_id)).toEqual([preparer.id]);
+    expect(told.rows.map((r: { user_id: string }) => r.user_id)).toEqual([preparer.id]);
     // The template's own code stays beside the refusal's, for the reader's screen to word it.
     expect(told.rows[0].data).toMatchObject({ code: expect.not.stringMatching(/^period_missing$/), date: '2027-01-31', errorCode: 'period_missing', error: expect.any(String) });
     expect(await due('2027-01-31')).toEqual([]);

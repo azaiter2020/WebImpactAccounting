@@ -11,6 +11,7 @@ import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
 import { InventoryRefused, StockCountListOut, StockCountOut } from './inventory-schemas.js';
 import { recordMovementIn, type EntityRequest } from './inventory-routes.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * Stock counts (migration 20261222230000): a sheet for one warehouse on a day,
@@ -22,8 +23,6 @@ import { recordMovementIn, type EntityRequest } from './inventory-routes.js';
  * where there is none to average) and posts to the stock adjustment account;
  * a line found right moves nothing but shows the item was counted.
  */
-
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 const dateSchema = isoDate;
 const CountSchema = z.object({
@@ -50,6 +49,13 @@ const userName = (alias: string) =>
 
 const qty = (value: unknown) => Money.toString(value as string, QUANTITY_SCALE);
 
+/** A stock count's header columns, as read alone and in the list. */
+type CountRow = {
+  id: string; count_number: string; count_date: string; status: string; note: string | null;
+  warehouse_id: string; warehouse_code: string; warehouse_name: string; warehouse_name_ar: string | null;
+  created_by_name: string; created_at: string; counted_by_name: string | null; counted_at: string | null; posted_by_name: string | null; posted_at: string | null;
+};
+
 export async function stockCountRoutes(fastify: FastifyInstance) {
   const pg = fastify.pg as unknown as Queryable & { transaction: <T>(fn: (client: Queryable) => Promise<T>) => Promise<T> };
 
@@ -63,7 +69,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
     [countId, entityId]
   )).rows[0];
 
-  const headerOut = (h: any) => ({
+  const headerOut = (h: CountRow) => ({
     id: h.id as string, countNumber: h.count_number as string, countDate: h.count_date as string, status: h.status as string, note: (h.note as string | null) ?? null,
     warehouse: { id: h.warehouse_id as string, code: h.warehouse_code as string, name: h.warehouse_name as string, nameAr: (h.warehouse_name_ar as string | null) ?? null },
     createdBy: h.created_by_name as string, createdAt: h.created_at as string,

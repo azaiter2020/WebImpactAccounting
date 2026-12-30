@@ -17,6 +17,7 @@ import {
 } from './production-schemas.js';
 import { finishedCost, requiredQuantity, returnedValue } from './production.js';
 import { businessToday } from '../../utils/business-day.js';
+import type { Queryable } from '../../plugins/queryable.js';
 
 /**
  * Manufacturing (migration 20261220170000): bills of materials, production
@@ -71,7 +72,6 @@ const CompleteBody = z.object({
 });
 const AccountsBody = z.object({ wipAccountId: z.string().uuid(), conversionAccountId: z.string().uuid().nullable().optional() });
 
-type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 type EntityRequest = FastifyRequest<{ Params: { entityId: string } }>;
 type IdRequest = FastifyRequest<{ Params: { entityId: string; id: string } }>;
 

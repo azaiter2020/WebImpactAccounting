@@ -174,14 +174,14 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/changes-in
   const soce = (query: string, tok = token) =>
     call(app, 'GET', `/entities/${T.entityId}/reports/changes-in-equity?${query}`, { token: tok });
   /** name -> [opening, profit, OCI, contributions, distributions, transfers, closing] */
-  const table = (b: any) => Object.fromEntries(b.components.map((c: any) => [c.name, COLUMNS.map((k) => c[k])]));
-  const totals = (b: any) => COLUMNS.map((k) => b.total[k]);
+  const table = (b: { components: Array<{ name: string } & Record<(typeof COLUMNS)[number], number>> }) => Object.fromEntries(b.components.map((c) => [c.name, COLUMNS.map((k) => c[k])]));
+  const totals = (b: { total: Record<(typeof COLUMNS)[number], number> }) => COLUMNS.map((k) => b.total[k]);
 
   it("reconciles a period's equity, component by component", async () => {
     const res = await soce(`periodId=${T.periodId}`);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ fromDate: '2026-12-01', toDate: '2026-12-31', currency: 'USD' });
-    expect(res.body.components.map((c: any) => c.accountCode)).toEqual(['3000', '3100', '3200', '3400', '3500', '3900', null]);
+    expect(res.body.components.map((c: { accountCode: string | null }) => c.accountCode)).toEqual(['3000', '3100', '3200', '3400', '3500', '3900', null]);
     expect(res.body.components[0]).toMatchObject({ accountId: accounts['3000'], name: '3000' });
     expect(table(res.body)).toEqual({
       // Shares issued 500; the reversed issue of 25 shows in and out; the draft is not there.
@@ -197,7 +197,7 @@ describe.skipIf(!integrationEnabled)('GET /entities/:entityId/reports/changes-in
     });
     expect(totals(res.body)).toEqual([1350, 120, 260, 525, -115, 0, 2140]);
     expect(res.body.total.comprehensiveIncome).toBe(380);
-    expect(res.body.components.find((c: any) => c.accountCode === '3400').comprehensiveIncome).toBe(300);
+    expect(res.body.components.find((c: { accountCode: string | null }) => c.accountCode === '3400').comprehensiveIncome).toBe(300);
   });
 
   it('reports another period on its own, leaving out idle components', async () => {
