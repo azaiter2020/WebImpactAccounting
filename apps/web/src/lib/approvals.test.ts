@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { approvesOtherWork, batchSummary, isOwnWork, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref, waitingReference } from './approvals';
+import { canOpen } from './access';
+import { OTHER_APPROVALS, approvesOtherWork, batchSummary, isOwnWork, loadWaitingApprovals, reviewQueue, runBatch, waitingFor, waitingHref, waitingReference } from './approvals';
 import type { JournalSummary } from './journals';
 import { translate, type Translate } from './i18n';
 
@@ -87,6 +88,9 @@ describe('other work waiting', () => {
     expect(approvesOtherWork({ roles: [], permissions: ['accounting.journal.post'] })).toBe(false);
     expect(approvesOtherWork({ roles: [], permissions: ['organization.period.reopen_approve_cfo'] })).toBe(true);
     expect(approvesOtherWork(null)).toBe(false);
+    // Whoever approves any of it finds the inbox in the menu.
+    for (const permission of Object.values(OTHER_APPROVALS).flat()) expect(canOpen('/approvals', { roles: [], permissions: [permission] }), permission).toBe(true);
+    expect(canOpen('/approvals', { roles: [], permissions: ['ar.invoice.create'] })).toBe(false);
     expect(waitingHref({ kind: 'budget', id: 'b 1' })).toBe('/phase4?section=budgets&budget=b%201');
     expect(waitingHref({ kind: 'payroll_run', id: 'r1' })).toBe('/phase4?section=payroll&run=r1');
     expect(waitingHref({ kind: 'payment_run', id: 'p1' })).toBe('/ap/payment-runs?id=p1');

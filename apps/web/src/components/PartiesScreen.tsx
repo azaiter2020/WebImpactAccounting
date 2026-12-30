@@ -1,6 +1,6 @@
 'use client';
 
-import { Contact, Download, FileText, Pencil, Plus, Printer, Search, Truck, Upload, Users } from 'lucide-react';
+import { Contact, CirclePause, Download, FileText, Pencil, Plus, Printer, Search, Truck, Upload, Users } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
@@ -54,12 +54,15 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const [importing, setImporting] = useState(false);
   /** The party whose contacts are open. */
   const [contactsOf, setContactsOf] = useState<PartyRecord | null>(null);
+  /** The party whose hold is open, for someone who may change the hold but not the party. */
+  const [holdOfId, setHoldOfId] = useState<string | null>(null);
   /** The account chosen for the parties that have none. */
   const [backfillAccount, setBackfillAccount] = useState('');
 
   const canCreate = can(access, kind === 'ar' ? 'createCustomer' : 'createSupplier');
   const canEdit = can(access, kind === 'ar' ? 'editCustomer' : 'editSupplier');
   const canHold = can(access, kind === 'ar' ? 'holdCustomer' : 'holdSupplier');
+  const holding = !canEdit && canHold ? records.find((r) => r.id === holdOfId) : undefined;
   // The customer or supplier series: one added without a code takes its next code.
   const [added, setAdded] = useState(0);
   const series = useSeries(token, entityId, kind === 'ar' ? 'CUSTOMER' : 'SUPPLIER', canCreate, added);
@@ -330,6 +333,18 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
           </section>
         )}
 
+        {holding && token && entityId && (
+          <section className="panel no-print">
+            <h2>{holding.code} · {locale === 'ar' && holding.name_ar ? holding.name_ar : holding.name}</h2>
+            <PartyHold key={holding.id} token={token} entityId={entityId} kind={kind} record={holding} canHold={canHold}
+              onChanged={(changed, text) => {
+                setRecords((all) => all.map((r) => (r.id === changed.id ? changed : r)));
+                setMessage({ text, ok: true });
+              }} />
+            <div className="actions"><button className="button secondary" type="button" onClick={() => setHoldOfId(null)}>{t('party.cancel')}</button></div>
+          </section>
+        )}
+
         {contactsOf && entityId && (
           <div className="no-print"><PartyContactsPanel key={contactsOf.id} token={token} entityId={entityId} kind={kind} canEdit={canEdit}
             party={{ id: contactsOf.id, code: contactsOf.code, name: locale === 'ar' && contactsOf.name_ar ? contactsOf.name_ar : contactsOf.name }}
@@ -392,6 +407,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                       <Link className="icon-button" href={statementHref(kind, r.id)} title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>
                     )}{canEdit && (
                       <button className="icon-button" type="button" onClick={() => open(r)} title={t('party.edit', { code: r.code })} aria-label={t('party.edit', { code: r.code })}><Pencil size={16} aria-hidden="true" /></button>
+                    )}{!canEdit && canHold && (
+                      <button className="icon-button" type="button" onClick={() => setHoldOfId(holdOfId === r.id ? null : r.id)} aria-pressed={holdOfId === r.id}
+                        title={`${t(`hold.${kind}.title`)}: ${r.name}`} aria-label={`${t(`hold.${kind}.title`)}: ${r.name}`}><CirclePause size={16} aria-hidden="true" /></button>
                     )}</td>
                   </tr>
                 ))}
