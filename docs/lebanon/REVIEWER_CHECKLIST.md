@@ -1,8 +1,10 @@
 # Lebanese rules: checklist for the reviewers
 
-Prepared 29 December 2026.
+Prepared 29 December 2026, updated 30 December 2026.
 
 We are preparing an accounting and payroll system for companies in Lebanon. The rates and rules below were collected on 26 December 2026 from public sources (PwC, Deloitte, NSSF memos, budget summaries, press). They were **not** read from the law itself, and no professional has checked them.
+
+On 30 December 2026 we compared the payroll answers with a payroll system in use at a Lebanese company. Part B says where it agrees or differs. It shows what one employer does, not what the law says.
 
 **What we ask of you**
 
@@ -89,26 +91,26 @@ Amounts are in Lebanese pounds (LBP) unless stated. Our sources for each line ar
 
 | No. | Question | What we have now | Your answer, reference and date |
 |---|---|---|---|
-| B1 | Is the employee's 3% NSSF contribution deducted before salary tax is calculated? | No. We found no source. | |
-| B2 | Is the transport allowance included in pay for NSSF contributions? | No. This was our own decision; we found no source. | |
-| B3 | What is the transport allowance per working day? | 450,000. A new amount linked to petrol was approved on 1 October 2026; we could not confirm that it was published. | |
-| B4 | What family allowances does the NSSF pay? | Spouse 2,100,000 and each child 1,155,000 a month, for at most 5 children. A rise to 3,000,000 and 1,600,000 was announced; we found no decree. | |
+| B1 | Is the employee's 3% NSSF contribution deducted before salary tax is calculated? | No. We found no source. The payroll system we compared with does not seem to deduct it either: its yearly tax form shows no such deduction, but we did not see its calculation. | |
+| B2 | Is the transport allowance included in pay for NSSF contributions? | No. This was our own decision; we found no legal source. The payroll system we compared with also leaves it out, up to 800,000 a day, and counts only the part above. | |
+| B3 | What is the transport allowance per working day? | From October 2026, the price of 5 litres of petrol for each day attended, at least 500,000 and at most 800,000 (Decree 4021, from press reports). Before that, 450,000. Please confirm the start date and how the price is averaged. The payroll system we compared with pays 800,000. | |
+| B4 | What family allowances does the NSSF pay? | Spouse 2,100,000 and each child 1,155,000 a month, for at most 5 children. A rise to 3,000,000 and 1,600,000 was announced; we found no decree, and the payroll system we compared with had not applied it in December 2026. | |
 | B5 | How much sick leave is due from 4 to 6 years of service? | One and a half months on full pay, then one and a half on half pay. Some sources say one and one. | |
 | B6 | Is end-of-service pay exempt from salary tax in 2026? | Exempt when paid from 15 February 2024 to 31 December 2025. Nothing found for 2026. | |
-| B7 | Is each employee's salary tax rounded? | Up to the next 10,000. One source only. | |
-| B8 | How is the hourly wage worked out for overtime? | Monthly basic pay divided by 208 hours (48 hours x 52 weeks / 12). Our own calculation. | |
-| B9 | What rate is due for work on a Sunday or public holiday? | 150%, as for any overtime. Our early notes say 200%. | |
-| B10 | Is the new pension system (Law 319 of 2023) in force? | No, as of late 2026. | |
+| B7 | Is each employee's salary tax rounded? | Up to the next 10,000. One source only; the payroll system we compared with does the same. | |
+| B8 | How is the hourly wage worked out for overtime? | Monthly basic pay divided by 208 hours (48 hours x 52 weeks / 12). Our own calculation; the payroll system we compared with also uses 208. | |
+| B9 | What rate is due for work on a Sunday or public holiday? | 150%, as for any overtime. Our early notes say 200%; the payroll system we compared with has only 150%. | |
+| B10 | Is the new pension system (Law 319 of 2023) in force? | No, as of late 2026. The payroll system we compared with still used 8.5% end of service in December 2026. | |
 
 ### Salary tax
 
 | No. | Question | What we have now | Your answer, reference and date |
 |---|---|---|---|
-| B11 | Yearly tax bands, after family deductions | See the table below. | |
+| B11 | Yearly tax bands, after family deductions | See the table below. From 1 January 2025; the payroll system we compared with uses the same bands from March 2024. Which date is right? | |
 | B12 | Yearly family deductions | Employee 450,000,000; spouse not working 225,000,000; each child 45,000,000, at most 5; at most 900,000,000 in total. | |
 | B13 | Which rate converts salaries paid in USD, for tax and for NSSF? | 89,500 for both. | |
 | B14 | When is salary tax paid and declared? | Within 15 days after each quarter. Yearly forms R5, R6 and R7 by 28 February. | |
-| B15 | What pay is exempt from salary tax? | Transport allowance; marriage, birth and death grants given to all staff. | |
+| B15 | What pay is exempt from salary tax? | Transport allowance; marriage, birth and death grants given to all staff. The payroll system we compared with taxes those grants. Which is right? | |
 
 Tax bands for B11:
 
@@ -137,7 +139,7 @@ Tax bands for B11:
 | No. | Question | What we have now | Your answer, reference and date |
 |---|---|---|---|
 | B21 | Minimum monthly wage | 28,000,000 from 1 August 2025. | |
-| B22 | Annual leave | 15 days on full pay after 12 months. | |
+| B22 | Annual leave | 15 days on full pay after 12 months. The payroll system we compared with gives 17 days from 5 years, 19 from 10 and 21 from 15. Is that required? | |
 | B23 | Sick leave, full pay then half pay | 3 months to 2 years: half a month each. 2 to 4 years: 1 and 1. 6 to 10 years: 2 and 2. Over 10 years: 2.5 and 2.5. | |
 | B24 | Maternity leave | 10 weeks on full pay, paid by the employer. | |
 | B25 | Notice to end a contract | Under 3 years: 1 month. 3 to under 6: 2. 6 to under 12: 3. 12 or more: 4. | |
