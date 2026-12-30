@@ -13,6 +13,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { QueryResult } from 'pg';
 import { z } from 'zod';
+import { OPENING_METHOD } from './document-posting.js';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
@@ -188,6 +189,9 @@ export async function invoiceEmailRoutes(app: FastifyInstance) {
       if (!rc) return { status: 404 as const, body: refusal('receipt_not_found', 'Receipt not found') };
       if (rc.status !== 'POSTED') {
         return { status: 409 as const, body: refusal('receipt_email_not_posted', `Receipt ${rc.receipt_number} is not posted`, { receipt: rc.receipt_number }) };
+      }
+      if (rc.payment_method === OPENING_METHOD) {
+        return { status: 409 as const, body: refusal('receipt_email_opening', `${rc.receipt_number} is an opening credit balance, not cash received: there is no receipt to send`, { receipt: rc.receipt_number }) };
       }
       if (rc.bounced_on) {
         return { status: 409 as const, body: refusal('receipt_email_bounced', `The cheque on receipt ${rc.receipt_number} bounced on ${rc.bounced_on}`, { receipt: rc.receipt_number, date: rc.bounced_on }) };

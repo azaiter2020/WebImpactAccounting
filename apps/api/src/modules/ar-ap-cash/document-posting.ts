@@ -96,6 +96,9 @@ export async function realizedFxAccounts(fastify: FastifyInstance, entityId: str
   return { gain: found.rows[0].gain_account_id, loss: found.rows[0].loss_account_id };
 }
 
+/** The payment method of a receipt (payment) that is a credit balance brought in with the opening balances: no cash moved. */
+export const OPENING_METHOD = 'OPENING_BALANCE';
+
 export type PostingLine = {
   accountId: string;
   side: 'debit' | 'credit';

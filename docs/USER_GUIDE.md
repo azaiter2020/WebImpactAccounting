@@ -97,11 +97,12 @@ Use **Opening balances** to bring in what the company has on the day it starts. 
 
 When everything is posted, **Left on the clearing account** says **Zero: everything is in**.
 
-Two limits to know before you start:
+A customer who paid in advance or paid too much goes in the same file as the invoices, on a row of its own with a
+negative amount, such as -300. Give it a number and the date of the payment. Do the same for money you paid a supplier
+in advance. After posting you find it under **Receipts** or **Payments**, with the amount on account. You can then use
+it on an invoice or refund it.
 
-- Customers with a credit balance and suppliers with a debit balance cannot be loaded. Leave them out and
-  ask your accountant how to enter them.
-- A posted file cannot be undone in one step. Check it carefully before posting.
+A posted file cannot be undone in one step. Check it carefully before posting.
 
 ## Selling
 

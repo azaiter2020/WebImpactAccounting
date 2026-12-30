@@ -732,8 +732,10 @@ export type SettlementForm = {
   allocations: Record<string, string>;
 };
 
+/** What a credit balance brought in with the opening balances has for a method: no cash moved, so there is no voucher to print. */
+export const OPENING_METHOD = 'OPENING_BALANCE';
 export const PAYMENT_METHODS = ['BANK_TRANSFER', 'CHEQUE', 'CASH', 'CARD'] as const;
-export const PAYMENT_METHOD_TEXT: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', CASH: 'Cash', CARD: 'Card' };
+export const PAYMENT_METHOD_TEXT: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CHEQUE: 'Cheque', CASH: 'Cash', CARD: 'Card', OPENING_BALANCE: 'Opening balance' };
 /** A payment method in words, in the language. */
 export const paymentMethodLabel = (method: string, locale: Locale = 'en') =>
   (Object.hasOwn(PAYMENT_METHOD_TEXT, method) ? translate(locale, `arap.method.${method}` as MessageKey) : method);

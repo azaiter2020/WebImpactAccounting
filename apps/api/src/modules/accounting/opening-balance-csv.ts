@@ -1,6 +1,7 @@
 /**
  * Opening balance files (CSV): unpaid customer invoices, unpaid supplier invoices, stock and fixed
- * assets. A header naming the columns (English or Arabic), then one record per row. Reading a file is
+ * assets. In the invoice files a negative amount (-20 or (20)) is a credit balance: an advance or an
+ * overpayment, its number and date in the invoice columns. A header naming the columns (English or Arabic), then one record per row. Reading a file is
  * here (pure); opening-balance-check.ts looks its codes up in the company.
  */
 import { Money } from '@impact-erp/domain';
@@ -36,7 +37,10 @@ const ALIASES: Record<string, string> = {
 export const MAX_OPENING_ROWS = 2000;
 
 export type OpeningProblem = { line: number; subject: string; code: string; message: string; details?: Record<string, string | number> };
-export type OpeningInvoice = { line: number; party: string; number: string; date: string; dueDate: string | null; currency: string | null; rate: string | null; amount: string };
+export type OpeningInvoice = { line: number; party: string; number: string; date: string; dueDate: string | null; currency: string | null; rate: string | null; amount: string;
+  /** What the customer paid (or was paid to the supplier) beyond its invoices; `amount` is positive all the same. */
+  credit: boolean;
+};
 export type OpeningStock = { line: number; item: string; warehouse: string; quantity: string; value: string };
 export type OpeningAsset = {
   line: number; number: string; name: string; category: string; acquired: string; inService: string; cost: string; accumulated: string; residual: string; remainingUnits: string | null;
@@ -52,8 +56,8 @@ class RowProblem extends Error {
 }
 
 /** A number of zero or more, at most `decimals` places and below what the database holds. */
-function number(get: CsvRow['get'], column: string, decimals = 4): string | null {
-  const text = plainNumber(get(column));
+function number(get: CsvRow['get'], column: string, decimals = 4, read = get(column)): string | null {
+  const text = plainNumber(read);
   if (text === '') return null;
   if (!new RegExp(`^\\d{1,13}(\\.\\d{1,${decimals}})?$`).test(text)) {
     throw new RowProblem('opening_number', `${column} "${get(column)}" is not a number of zero or more with at most ${decimals} decimals`, { column, value: get(column), decimals });
@@ -66,6 +70,11 @@ function date(get: CsvRow['get'], column: string): string | null {
   if (!day) throw new RowProblem('opening_date_format', `${column} "${get(column)}" is not a date (YYYY-MM-DD)`, { column, value: get(column) });
   return day;
 }
+/** A negative amount as a spreadsheet writes it, without its sign: -20, −20 or (20). Null when it is not one. */
+const negated = (text: string): string | null => {
+  const found = /^(?:[-\u2212](.*)|\((.*)\))$/.exec(text.trim());
+  return found ? (found[1] ?? found[2])! : null;
+};
 const positive = (value: string | null, column: string): string => {
   if (value === null || Money.isZero(value)) throw new RowProblem('opening_not_positive', `${column} must be more than zero`, { column });
   return value;
@@ -103,17 +112,18 @@ export function openingFromCsv(kind: OpeningKind, text: string): { rows: Opening
         }
         rows.assets.push({ line, number: subject, name: get('name'), category: get('category_code'), acquired, inService, cost, accumulated, residual, remainingUnits: number(get, 'remaining_units') });
       } else {
-        // A credit balance (an advance, an overpayment) is not an unpaid invoice.
-        if (/^[-(]/.test(get('unpaid_amount').trim())) throw new RowProblem('opening_credit_balance', 'A credit balance (an advance or an overpayment) cannot be loaded yet: leave it out');
+        const credit = negated(get('unpaid_amount'));
         const currency = get('currency').toUpperCase() || null;
         if (currency && !/^[A-Z]{3}$/.test(currency)) throw new RowProblem('opening_currency', `"${get('currency')}" is not a currency code`, { value: get('currency') });
         const invoiced = date(get, 'invoice_date')!;
-        const dueDate = date(get, 'due_date');
+        // A credit is not due: what an export puts there is not read.
+        const dueDate = credit === null ? date(get, 'due_date') : null;
         if (dueDate && dueDate < invoiced) throw new RowProblem('opening_due_before', 'The due date is before the invoice date');
         const rate = number(get, 'rate', RATE_SCALE);
         rows.invoices.push({
           line, party: get(kind === 'CUSTOMER_INVOICES' ? 'customer_code' : 'supplier_code'), number: subject, date: invoiced, dueDate, currency,
-          rate: rate === null ? null : positive(Number(rate) < SMALLEST_RATE ? '0' : rate, 'rate'), amount: positive(number(get, 'unpaid_amount'), 'unpaid_amount'),
+          rate: rate === null ? null : positive(Number(rate) < SMALLEST_RATE ? '0' : rate, 'rate'),
+          amount: positive(number(get, 'unpaid_amount', 4, credit ?? get('unpaid_amount')), 'unpaid_amount'), credit: credit !== null,
         });
       }
     } catch (error) {
@@ -125,10 +135,10 @@ export function openingFromCsv(kind: OpeningKind, text: string): { rows: Opening
 }
 
 const SAMPLES: Record<OpeningKind, string[]> = {
-  CUSTOMER_INVOICES: ['C-001,INV-1042,2026-10-15,2026-11-14,USD,89500,1250.00', 'C-002,INV-1057,2026-11-20,,,,45000000'],
-  SUPPLIER_INVOICES: ['S-001,F-2231,2026-11-02,2026-12-02,USD,89500,800.00', 'S-002,778,2026-12-01,,,,12000000'],
+  CUSTOMER_INVOICES: ['C-001,INV-1042,2026-10-15,2026-11-14,USD,89500,1250.00', 'C-002,INV-1057,2026-11-20,,,,45000000', 'C-003,ADV-12,2026-11-25,,USD,89500,-300.00'],
+  SUPPLIER_INVOICES: ['S-001,F-2231,2026-11-02,2026-12-02,USD,89500,800.00', 'S-002,778,2026-12-01,,,,12000000', 'S-003,ADV-7,2026-11-28,,USD,89500,-150.00'],
   STOCK: ['RM-FLOUR,MAIN,250,312.50', 'FG-BREAD,MAIN,40,60.00'],
   ASSETS: ['FA-001,Delivery van,VEHICLES,2024-01-10,2024-02-01,24000.00,14000.00,0,', 'FA-002,Office desks,FURNITURE,2025-06-01,,3000.00,475.00,0,'],
 };
-/** A sample file: the columns and two rows. */
+/** A sample file: the columns and a few rows. */
 export const openingSample = (kind: OpeningKind): string => [OPENING_COLUMNS[kind].join(','), ...SAMPLES[kind]].join('\r\n') + '\r\n';

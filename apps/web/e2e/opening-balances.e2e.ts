@@ -7,6 +7,7 @@ const CLEARING = '00000000-0000-4000-8000-0000000000b1';
 const BATCH = '00000000-0000-4000-8000-0000000000b2';
 const clearingAccount = { id: CLEARING, code: '3900', nameEn: 'Opening balance clearing', nameAr: 'وسيط الأرصدة الافتتاحية' };
 const row = { line: 2, reference: 'INV-1042', name: 'Cedar Books', date: '2026-10-15', dueDate: '2026-11-14', currency: 'EUR', amount: '200.0000', quantity: null, depreciation: null, total: '220.0000' };
+const credit = { ...row, line: 3, reference: 'ADV-12', date: '2026-11-20', dueDate: null, amount: '-50.0000', total: '-55.0000' };
 const batch = {
   id: BATCH, kind: 'CUSTOMER_INVOICES', openingDate: '2026-11-30', fileName: 'customers.csv', rowCount: 1, total: '220.0000', status: 'DRAFT', clearingAccount,
   createdBy: { id: '00000000-0000-4000-8000-0000000000b3', name: 'Rana Haddad' }, createdAt: '2026-12-01T08:00:00.000Z', postedBy: null, postedAt: null, journals: [],
@@ -27,7 +28,7 @@ test('a file is checked before it is saved, with its problems by line', async ({
       const bad = body.csv.includes('NOBODY');
       if (!body.dryRun) batches = [batch];
       return { status: body.dryRun ? 200 : 201, body: {
-        dryRun: body.dryRun, batchId: body.dryRun ? null : BATCH, currency: 'USD', total: bad ? '0.0000' : '220.0000', rows: bad ? [] : [row], existed: false,
+        dryRun: body.dryRun, batchId: body.dryRun ? null : BATCH, currency: 'USD', total: bad ? '0.0000' : '220.0000', rows: bad ? [] : [row, credit], existed: false,
         problems: bad ? [{ line: 2, subject: 'INV-1042', code: 'opening_no_customer', message: 'No customer', details: { value: 'NOBODY' } }] : [],
       } };
     },
@@ -45,8 +46,11 @@ test('a file is checked before it is saved, with its problems by line', async ({
   await expect(page.getByText('No customer NOBODY in this company.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save for posting' })).toBeDisabled();
   await upload('fine');
-  await expect(page.getByText('1 row, ready to save.')).toBeVisible();
+  await expect(page.getByText('2 rows, ready to save.')).toBeVisible();
   await expect(page.getByRole('cell', { name: '200.00 EUR' })).toBeVisible();
+  // A credit balance: money on the customer's account, never due.
+  await expect(page.getByRole('row', { name: /ADV-12/ })).toContainText('On account');
+  await expect(page.getByRole('row', { name: /ADV-12/ })).toContainText('50.00 EUR');
   await page.getByRole('button', { name: 'Save for posting' }).click();
   await expect(page.getByRole('status')).toHaveText('File saved. Someone else can now post it.');
   await expect(page.getByRole('button', { name: 'customers.csv' })).toBeVisible();
