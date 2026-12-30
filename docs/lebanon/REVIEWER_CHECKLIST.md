@@ -1,5 +1,7 @@
 # Lebanese rules: checklist for the reviewers
 
+[العربية](REVIEWER_CHECKLIST.ar.md)
+
 Prepared 29 December 2026, updated 30 December 2026.
 
 We are preparing an accounting and payroll system for companies in Lebanon. The rates and rules below were collected on 26 December 2026 from public sources (PwC, Deloitte, NSSF memos, budget summaries, press). They were **not** read from the law itself, and no professional has checked them.
