@@ -180,12 +180,14 @@ export default function BankReconciliationPage() {
     }
   }
 
-  async function act(work: () => Promise<unknown>, done: string | null) {
+  /** gone: the work removed the statement on screen, so there is nothing to read again. */
+  async function act(work: () => Promise<unknown>, done: string | null, gone = false) {
     setBusy(true);
     try {
       await work();
       if (done) setMessage({ text: done, ok: true });
-      if (selected) setSelected(await getStatement(token, entityId, selected.id));
+      if (gone) setSelected(null);
+      else if (selected) setSelected(await getStatement(token, entityId, selected.id));
       await loadStatements();
     } catch (e) {
       setMessage({ text: errorText(e, t, t('bank.failed')), ok: false });
@@ -481,7 +483,7 @@ export default function BankReconciliationPage() {
                 <Link className="button secondary" href={`/cash/bank/print?id=${selected.id}`}><Printer size={16} aria-hidden="true" /> {t('bankprint.open')}</Link>
                 {mayReconcile && selected.lines.every((l) => l.status !== 'MATCHED') && (
                   <ConfirmButton key={selected.id} disabled={busy} question={t('bank.removeAsk', { count: selected.lines.length })}
-                    onConfirm={() => void act(async () => { await deleteStatement(token, entityId, selected.id); setSelected(null); }, t('bank.removed'))}>
+                    onConfirm={() => void act(async () => { await deleteStatement(token, entityId, selected.id); }, t('bank.removed'), true)}>
                     <Trash2 size={16} aria-hidden="true" /> {t('bank.remove')}
                   </ConfirmButton>
                 )}
