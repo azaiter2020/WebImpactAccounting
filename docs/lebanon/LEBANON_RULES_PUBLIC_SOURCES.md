@@ -1,5 +1,7 @@
 # Lebanese tax, social security and labour rules: from public sources
 
+[العربية](LEBANON_RULES_PUBLIC_SOURCES.ar.md) (for reviewers, without the internal codes; change both when a value changes)
+
 **Status: NOT REVIEWED BY A CPA OR PAYROLL SPECIALIST.** These values were collected on 2026-12-26, at the owner's request, from public sources: PwC Worldwide Tax Summaries (reviewed 1 Jul 2026), Deloitte Lebanon Highlights 2026, Institut des Finances citizen budgets, NSSF memos on cnss.gov.lb, and Lebanese news and law-firm summaries. The Ministry of Finance site and the Official Gazette refused automated reading, so no value here was read from the law itself. Have each line checked against the Arabic texts before relying on it (PD-007).
 
 The app holds these as company data (tax codes, payroll items, leave entitlements), never in its logic, so each can be corrected without a release. Confidence: **H** two or more current sources agree, or a primary text (NSSF memo) was read; **M** one current source; **L** old, inferred or conflicting.
