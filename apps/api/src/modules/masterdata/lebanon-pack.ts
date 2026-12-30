@@ -1,6 +1,7 @@
 /**
  * Lebanese tax codes and payroll items as public sources give them, for a company to load
- * (docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md, collected 2026-12-26 at the owner's request).
+ * (docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md, collected 2026-12-26 at the owner's request, transport allowance
+ * brought up to date 2026-12-30).
  *
  * NOT REVIEWED BY A CPA OR PAYROLL SPECIALIST (PD-007). Each value is loaded as company data
  * carrying its source, so the company can correct it without a release, and the app's logic
@@ -10,7 +11,7 @@
 import { Money } from '@impact-erp/domain';
 import type { Bracket, ElementCalculation, ElementKind } from '../assets-tax-payroll-projects/payroll-calc.js';
 
-export const LEBANON_PACK_VERSION = '2026-12-26';
+export const LEBANON_PACK_VERSION = '2026-12-30';
 export const LEBANON_PACK_DOCUMENT = 'docs/lebanon/LEBANON_RULES_PUBLIC_SOURCES.md';
 
 const PWC = 'PwC Worldwide Tax Summaries, Lebanon (reviewed 1 Jul 2026)';
@@ -59,10 +60,11 @@ export type PackPayrollItem = {
 export const LEBANON_PAYROLL_ITEMS: PackPayrollItem[] = [
   {
     code: 'LB-TRANSPORT', name: 'Transport allowance', nameAr: 'بدل النقل',
-    note: 'Give each employee their monthly amount: 450,000 LBP a working day.', noteAr: 'أعطِ كل موظف مبلغه الشهري: 450,000 ل.ل. عن كل يوم عمل.',
+    note: 'Give each employee their monthly amount. From October 2026 a day attended is worth 5 litres of petrol at the official average price, at least 500,000 and at most 800,000 LBP; before that, 450,000 LBP.',
+    noteAr: 'أعطِ كل موظف مبلغه الشهري. ابتداءً من تشرين الأول 2026 يساوي يوم الحضور ثمن 5 ليترات بنزين بمعدل السعر الرسمي، على ألا يقل عن 500,000 ل.ل. ولا يزيد على 800,000 ل.ل.؛ وقبل ذلك 450,000 ل.ل.',
     kind: 'EARNING', calculation: 'FIXED', amount: '0', rate: '0', ceiling: null, brackets: [], roundUpTo: null,
     taxable: false, inGrossBase: false, appliesToAll: false, sortOrder: 10,
-    reference: 'Decree 12966 (from 15 Feb 2024); exempt from salary tax; left out of the NSSF base at the owner\'s decision (2026-12-26), no source found',
+    reference: 'Decree 4021 (Oct 2026, from press reports), before it Decree 12966 (from 15 Feb 2024); exempt from salary tax; left out of the NSSF base at the owner\'s decision (2026-12-26), no legal source found',
   },
   {
     code: 'LB-OVERTIME', name: 'Overtime', nameAr: 'ساعات إضافية',
