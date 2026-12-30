@@ -53,6 +53,8 @@ const en = {
   'user.signInEnv': 'Sign in (using the env token)',
   'language.other': 'العربية',
   'language.switch': 'Switch to Arabic',
+  'theme.dark': 'Dark theme',
+  'theme.light': 'Light theme',
 
   // Sign-in
   'signIn.eyebrow': 'Enterprise finance platform',
@@ -523,6 +525,7 @@ const en = {
   'eq.distributions': 'Distributions to owners',
   'eq.transfers': 'Transfers between components',
   'eq.closing': 'Closing balance',
+  'eq.unclosed': 'Unclosed earnings',
   'cmp.PREVIOUS_PERIOD': 'Previous period',
   'cmp.PREVIOUS_YEAR': 'Same time last year',
   'cmp.PREVIOUS_YEAR_END': 'Previous year end',

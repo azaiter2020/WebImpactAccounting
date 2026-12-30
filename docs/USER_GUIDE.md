@@ -24,6 +24,8 @@ Setting up the server is a separate guide: [SERVER_SETUP.md](SERVER_SETUP.md).
 - Sign in with your email and password. If you have more than one company, choose where to work.
 - The menu shows only the screens your role may open. **Search screens…** finds a screen by name.
 - **العربية** switches the screens to Arabic; **English** switches back.
+- **Dark theme**, in the menu under your name, turns the screens dark; **Light theme** turns them back.
+  Printed documents stay on white paper.
 - **Two-step sign-in**, in the menu under your name, adds a security key or an authenticator app. Turn it
   on if you post, approve or pay. Keep the recovery codes somewhere safe.
 - **Approvals** lists what is waiting for you: journals, invoices, requisitions, payment runs and more.
