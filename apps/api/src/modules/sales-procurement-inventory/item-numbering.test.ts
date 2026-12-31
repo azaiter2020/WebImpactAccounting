@@ -23,6 +23,7 @@ describe.skipIf(!integrationEnabled)('item codes', () => {
   });
 
   it('refuses an empty code without a series, then codes from the series and skips codes already used', async () => {
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/ITEM`, { token: admin });
     const none = await add('');
     expect(none.status).toBe(400);
     expect(none.body.code).toBe('item_code_needed');

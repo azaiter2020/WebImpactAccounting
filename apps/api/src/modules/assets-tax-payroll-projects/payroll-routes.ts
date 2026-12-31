@@ -385,7 +385,7 @@ export async function payrollRoutes(fastify: FastifyInstance) {
       throw new Refusal(400, refusal('payroll_run_empty', 'The run pays nothing'));
     }
 
-    const number = body.runNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PAYROLL_RUN') || '';
+    const number = body.runNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PAYROLL_RUN', body.payrollDate) || '';
     if (!number) throw new Refusal(400, refusal('payroll_run_number_needed', 'Give the payroll run a number: the company has no numbering series for payroll runs'));
     await lockIdempotencyKey(fastify.pg, 'payroll-run-number', entityId, number);
     const taken = await pg.query('SELECT 1 FROM payroll_run WHERE legal_entity_id = $1 AND run_number = $2', [entityId, number]);

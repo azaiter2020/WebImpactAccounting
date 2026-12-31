@@ -23,6 +23,7 @@ import { SYSTEM_ACTOR_ID } from '../assets-tax-payroll-projects/depreciation.js'
 import type { Pg } from './journal-drafts.js';
 import { isoDate } from '../../utils/request-validation.js';
 import { businessToday } from '../../utils/business-day.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 type Client = Pick<Pg, 'query'>;
 
@@ -199,7 +200,8 @@ const EntityParams = z.object({ entityId: z.guid() });
 const ItemParams = EntityParams.extend({ id: z.guid() });
 
 const DraftSchema = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   kind: z.enum(KINDS),
   description: z.string().trim().min(1).max(500),
   balanceAccountId: z.guid(),
@@ -349,12 +351,16 @@ export async function amortizationRoutes(app: FastifyInstance) {
     const taken = await pg().query('SELECT 1 FROM amortization_schedule WHERE legal_entity_id = $1 AND upper(code) = upper($2)', [entityId, body.code]);
     if (taken.rows.length > 0) return reply.code(409).send(refusal('amortization_code_taken', `A schedule ${body.code} already exists`, { code: body.code }));
     const { tenantId, userId } = who(request);
-    const created = await pg().query(
+    const created = await pg().transaction(async (client) => {
+      const code = body.code || await takeSeriesNumber(client, entityId, 'PREPAYMENT', monthOf(body.startMonth));
+      return code ? client.query(
       `INSERT INTO amortization_schedule (tenant_id, legal_entity_id, code, kind, description, balance_account_id, pl_account_id, project_id, amount, months, start_month, created_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-      [tenantId, entityId, body.code, body.kind, body.description, body.balanceAccountId, body.plAccountId, body.projectId ?? null,
+      [tenantId, entityId, code, body.kind, body.description, body.balanceAccountId, body.plAccountId, body.projectId ?? null,
         body.amount, body.months, monthOf(body.startMonth), userId]
-    );
+      ) : null;
+    });
+    if (!created) return reply.code(400).send(refusal('amortization_code_needed', 'Give the schedule a code: its numbering series is stopped'));
     reply.code(201);
     return detail(await readOne(entityId, created.rows[0].id));
   });

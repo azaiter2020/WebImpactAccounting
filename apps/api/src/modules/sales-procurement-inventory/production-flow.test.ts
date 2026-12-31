@@ -216,6 +216,7 @@ describe.skipIf(!integrationEnabled)('manufacturing: raw materials to finished g
       token: token.production!,
       body: { orderNumber, bomId, quantity: '10', plannedDate: '2026-12-09', materialsWarehouseId: main, outputWarehouseId: store, idempotencyKey: randomUUID() },
     });
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/PRODUCTION_ORDER`, { token: token.admin! });
     expect((await plan('')).body.code).toBe('production_order_number_needed');
     // A series cannot start on PO-1, already used.
     expect((await call(app, 'PUT', path('document-series/PRODUCTION_ORDER'), { token: token.admin!, body: { prefix: 'PO-', nextNumber: 2, digits: 1 } })).status).toBe(200);

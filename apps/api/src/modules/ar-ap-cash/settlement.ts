@@ -153,7 +153,7 @@ export async function recordSettlement(fastify: FastifyInstance, request: Fastif
   const fxAccounts = Money.isZero(settlement.realizedFx) ? null : await realizedFxAccounts(fastify, entityId);
 
   // Left empty: the next number of the company's series, taken in this transaction.
-  const number = input.number || await takeSeriesNumber(db as never, entityId, ar ? 'AR_RECEIPT' : 'AP_PAYMENT');
+  const number = input.number || await takeSeriesNumber(db as never, entityId, ar ? 'AR_RECEIPT' : 'AP_PAYMENT', input.date);
   if (!number) {
     throw new Refusal(400, ar ? refusal('receipt_number_needed', 'Give the receipt a number: the company has no numbering series for receipts')
       : refusal('payment_number_needed', 'Give the payment a number: the company has no numbering series for payments'));

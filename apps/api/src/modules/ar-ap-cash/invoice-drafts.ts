@@ -62,7 +62,7 @@ export const ArInvoiceSchema = z.object({
 
 export const ApInvoiceSchema = z.object({
   supplierId: z.string().uuid(),
-  invoiceNumber: z.string().min(1).max(100),
+  invoiceNumber: z.string().trim().max(100).default(''),
   supplierReference: z.string().trim().max(255).optional(),
   invoiceDate: dateSchema,
   dueDate: dateSchema,
@@ -256,9 +256,9 @@ export async function createInvoiceDraft(
       if (existing.rows.length > 0) return existing.rows[0] as SavedInvoice;
       await lockReceipts(client, entityId, null, receiptIds(body.lines));
       if (kind === 'ar') await lockSalesOrderLines(client, entityId, null, body.customerId, body.currency, body.lines);
-      const invoiceNumber = body.invoiceNumber.trim() || (kind === 'ar' ? await takeSeriesNumber(client, entityId, 'AR_INVOICE') : null);
+      const invoiceNumber = body.invoiceNumber.trim() || await takeSeriesNumber(client, entityId, kind === 'ar' ? 'AR_INVOICE' : 'AP_INVOICE', body.invoiceDate);
       if (!invoiceNumber) {
-        throw new Refusal(400, refusal('invoice_number_needed', 'Give the invoice a number, or set a numbering series for customer invoices'));
+        throw new Refusal(400, refusal('invoice_number_needed', 'Give the invoice a number: its numbering series is stopped'));
       }
       const header = kind === 'ar'
         ? await client.query(
@@ -282,7 +282,7 @@ export async function createInvoiceDraft(
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'DRAFT',$12,$13,$14,$15,$16)
           RETURNING id, invoice_number, status, exchange_rate::text AS exchange_rate`,
           [
-            tenantId, entityId, body.supplierId, body.invoiceNumber, body.supplierReference || null, body.invoiceDate, body.dueDate,
+            tenantId, entityId, body.supplierId, invoiceNumber, body.supplierReference || null, body.invoiceDate, body.dueDate,
             body.currency, Money.toString(subtotal), Money.toString(taxAmount), Money.toString(total),
             body.taxAccountId || null, body.idempotencyKey, userId, rate.rate, rate.rateId,
           ]

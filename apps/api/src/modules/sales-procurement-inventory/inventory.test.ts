@@ -655,6 +655,7 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
 
     // Left without a number: a preview needs none, a real one is refused while the company has no landed cost series.
     expect((await land({ landedCostNumber: '', dryRun: true })).status).toBe(200);
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/LANDED_COST`, { token });
     expect((await land({ landedCostNumber: '' })).body.code).toBe('landed_cost_number_needed');
 
     const key = randomUUID();
@@ -688,6 +689,7 @@ describe.skipIf(!integrationEnabled)('inventory at weighted average', () => {
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     const nut = made.body.id as string;
     const moveNut = (body: Record<string, unknown>) => move({ itemId: nut, movementType: 'RECEIPT', movementDate: '2026-12-31', quantity: 1, unitCost: 2, ...body });
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/STOCK_MOVEMENT`, { token });
     expect((await moveNut({ movementNumber: '' })).body.code).toBe('movement_number_needed');
     const set = await call(app, 'PUT', `/entities/${T.entityId}/document-series/STOCK_MOVEMENT`, { token, body: { prefix: 'SM-', nextNumber: 1, digits: 3 } });
     expect(set.status, JSON.stringify(set.body)).toBe(200);

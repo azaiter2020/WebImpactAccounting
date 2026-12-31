@@ -894,7 +894,7 @@
   "body": [
    "amount",
    "balanceAccountId",
-   "code",
+   "code?",
    "description",
    "kind",
    "months",
@@ -1033,7 +1033,7 @@
   "body": [
    "amount",
    "balanceAccountId",
-   "code",
+   "code?",
    "description",
    "expectedVersion",
    "kind",
@@ -1546,7 +1546,7 @@
    "exchangeRateId?",
    "idempotencyKey",
    "invoiceDate",
-   "invoiceNumber",
+   "invoiceNumber?",
    "lines",
    "lines[].accountId",
    "lines[].description?",
@@ -1671,7 +1671,7 @@
    "exchangeRate?",
    "exchangeRateId?",
    "invoiceDate",
-   "invoiceNumber",
+   "invoiceNumber?",
    "lines",
    "lines[].accountId",
    "lines[].description?",
@@ -3881,7 +3881,7 @@
   "body": [
    "accumulatedDepreciationAccountId?",
    "assetAccountId?",
-   "code",
+   "code?",
    "decliningBalanceFactor?",
    "depreciationExpenseAccountId?",
    "depreciationMethod?",
@@ -5359,7 +5359,7 @@
    "path:entityId"
   ],
   "body": [
-   "code",
+   "code?",
    "finishedItemId",
    "lines",
    "lines[].itemId",
@@ -6077,7 +6077,7 @@
   "body": [
    "accountType",
    "bankName?",
-   "code",
+   "code?",
    "currency",
    "glAccountId",
    "iban?",
@@ -7629,16 +7629,27 @@
  },
  "GET /api/v1/entities/{entityId}/document-series": {
   "parameters": [
-   "path:entityId"
+   "path:entityId",
+   "query:date?",
+   "query:type?"
   ],
   "body": null,
   "responses": {
    "200": [
+    "date",
+    "fiscalYearStart",
     "series",
+    "series[].active",
+    "series[].alwaysOn",
     "series[].digits",
+    "series[].document",
     "series[].next",
     "series[].nextNumber",
+    "series[].period",
     "series[].prefix",
+    "series[].reset",
+    "series[].saved",
+    "series[].startNumber",
     "series[].type"
    ]
   }
@@ -7650,15 +7661,24 @@
   ],
   "body": [
    "digits",
-   "nextNumber",
-   "prefix"
+   "nextNumber?",
+   "prefix",
+   "reset?",
+   "startNumber?"
   ],
   "responses": {
    "200": [
+    "active",
+    "alwaysOn",
     "digits",
+    "document",
     "next",
     "nextNumber",
+    "period",
     "prefix",
+    "reset",
+    "saved",
+    "startNumber",
     "type"
    ],
    "400": [
@@ -10501,7 +10521,7 @@
    "path:entityId"
   ],
   "body": [
-   "code",
+   "code?",
    "name",
    "nameAr?",
    "parentId?"
@@ -13529,7 +13549,7 @@
    "path:entityId"
   ],
   "body": [
-   "code",
+   "code?",
    "currency",
    "name"
   ],
@@ -15343,7 +15363,7 @@
   ],
   "body": [
    "budgetAmount?",
-   "code",
+   "code?",
    "name"
   ],
   "responses": {
@@ -16122,7 +16142,7 @@
    "path:entityId"
   ],
   "body": [
-   "code",
+   "code?",
    "dayOfMonth",
    "dueDays",
    "endDate?",
@@ -16558,7 +16578,7 @@
    "path:entityId"
   ],
   "body": [
-   "code",
+   "code?",
    "dayOfMonth",
    "endDate?",
    "frequency",
@@ -16980,7 +17000,7 @@
    "path:entityId"
   ],
   "body": [
-   "code",
+   "code?",
    "dayOfMonth",
    "dueDays",
    "endDate?",
@@ -20630,7 +20650,7 @@
   "body": [
    "allowNegativeStock?",
    "branchId?",
-   "code",
+   "code?",
    "name",
    "nameAr?"
   ],

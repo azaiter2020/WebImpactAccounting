@@ -278,10 +278,9 @@ export async function creditNoteRoutes(fastify: FastifyInstance): Promise<void> 
             throw new Refusal(400, refusal('credit_exceeds_invoice', `Invoice ${invoice.invoice_number} can be credited ${Money.toString(Money.fromString(invoice.creditable))} more: its total less its posted credit notes`,
               { invoice: invoice.invoice_number, creditable: Money.toString(Money.fromString(invoice.creditable)) }));
           }
-          const creditNumber = body.creditNumber || (kind === 'ar' ? await takeSeriesNumber(client, entityId, 'AR_CREDIT_NOTE') : null);
+          const creditNumber = body.creditNumber || await takeSeriesNumber(client, entityId, kind === 'ar' ? 'AR_CREDIT_NOTE' : 'AP_CREDIT_NOTE', body.creditDate);
           if (!creditNumber) {
-            throw new Refusal(400, refusal('credit_number_needed', kind === 'ar'
-              ? 'Give the credit note a number, or set a numbering series for customer credit notes' : 'Give the credit note a number'));
+            throw new Refusal(400, refusal('credit_number_needed', 'Give the credit note a number: its numbering series is stopped'));
           }
           const header = (await client.query(
             `INSERT INTO ${s.table} (tenant_id, legal_entity_id, ${s.partyColumn}, invoice_id, credit_number, ${kind === 'ap' ? 'supplier_reference, ' : ''}

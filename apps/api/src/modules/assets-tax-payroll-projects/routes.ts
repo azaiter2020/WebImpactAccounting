@@ -32,7 +32,8 @@ import { BUSINESS_TODAY_SQL, businessToday } from '../../utils/business-day.js';
 const dateSchema = isoDate;
 
 const AssetCategorySchema = z.object({
-  code: z.string().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().min(1).max(255),
   depreciationMethod: z.enum(['STRAIGHT_LINE', 'DECLINING_BALANCE', 'UNITS_OF_PRODUCTION']).default('STRAIGHT_LINE'),
   usefulLifeMonths: z.number().int().positive(),
@@ -167,7 +168,7 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       if (!period) throw new Refusal(422, refusal('period_missing_on', `No fiscal period covers ${body.acquisitionDate}`, { day: body.acquisitionDate }));
     }
 
-    const number = body.assetNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'FIXED_ASSET') || '';
+    const number = body.assetNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'FIXED_ASSET', body.acquisitionDate) || '';
     if (!number) throw new Refusal(400, refusal('asset_number_needed', 'Give the asset a number: the company has no numbering series for fixed assets'));
     if ((await fastify.pg.query('SELECT 1 FROM fixed_asset WHERE legal_entity_id = $1 AND asset_number = $2', [entityId, number])).rows[0]) {
       throw new Refusal(409, refusal('asset_number_taken', `Asset ${number} already exists`, { number }));
@@ -229,7 +230,9 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
       if (!declining && body.decliningBalanceFactor !== undefined) {
         return reply.code(400).send(refusal('declining_factor_not_applicable', 'decliningBalanceFactor applies only to DECLINING_BALANCE'));
       }
-      const result = await fastify.pg.query(
+      const result = await fastify.pg.transaction(async (client) => {
+        const code = body.code || await takeSeriesNumber(client, request.params.entityId, 'ASSET_CATEGORY');
+        return code ? client.query(
         `INSERT INTO asset_category (
           tenant_id, legal_entity_id, code, name, depreciation_method,
           useful_life_months, residual_value_method, asset_account_id,
@@ -237,13 +240,15 @@ export async function assetsTaxPayrollProjectsRoutes(fastify: FastifyInstance) {
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
         RETURNING id, code, name, depreciation_method, useful_life_months, declining_balance_factor, disposal_account_id, impairment_account_id, is_active`,
         [
-          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
+          request.tenantContext!.tenantId, request.params.entityId, code, body.name,
           body.depreciationMethod, body.usefulLifeMonths, body.residualValueMethod,
           body.assetAccountId || null, body.accumulatedDepreciationAccountId || null,
           body.depreciationExpenseAccountId || null, declining ? body.decliningBalanceFactor ?? 2 : null, body.disposalAccountId ?? null,
           body.impairmentAccountId ?? null,
         ]
-      );
+        ) : null;
+      });
+      if (!result) return reply.code(400).send(refusal('asset_category_code_needed', 'Give the category a code: its numbering series is stopped'));
       reply.code(201).send(result.rows[0]);
     }
   );

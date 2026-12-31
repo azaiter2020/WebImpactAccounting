@@ -164,7 +164,7 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
           await pg.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`stock-count:${entityId}:${body.idempotencyKey}`]);
           const again = (await pg.query('SELECT id FROM stock_count WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
           if (again) return { status: 200, id: again.id as string };
-          const number = body.countNumber || await takeSeriesNumber(pg as never, entityId, 'STOCK_COUNT') || '';
+          const number = body.countNumber || await takeSeriesNumber(pg as never, entityId, 'STOCK_COUNT', body.countDate) || '';
           if (!number) throw new Refusal(400, refusal('stock_count_number_needed', 'Give the stock count a number: the company has no numbering series for stock counts'));
           if ((await pg.query('SELECT 1 FROM stock_count WHERE legal_entity_id = $1 AND count_number = $2', [entityId, number])).rows[0]) {
             throw new Refusal(409, refusal('stock_count_number_taken', `Stock count ${number} already exists`, { number }));

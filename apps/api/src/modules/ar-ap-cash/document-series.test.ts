@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { seriesNumber } from './document-series.js';
+import { SERIES_TYPES, seriesNumber } from './document-series.js';
 
 describe('series numbers', () => {
   it('writes the prefix then the number padded to its digits', () => {
@@ -25,10 +25,11 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
 
   const series = (type: string, body: Record<string, unknown>, token = approver) =>
     call(app, 'PUT', `/entities/${T.entityId}/document-series/${type}`, { token, body });
-  const invoice = (invoiceNumber?: string) => call(app, 'POST', `/entities/${T.entityId}/ar-invoices`, {
+  const stop = (type: string) => call(app, 'DELETE', `/entities/${T.entityId}/document-series/${type}`, { token: approver });
+  const invoice = (invoiceNumber?: string, invoiceDate = '2026-12-02') => call(app, 'POST', `/entities/${T.entityId}/ar-invoices`, {
     token: preparer,
     body: {
-      customerId, arAccountId: acc.receivable, ...(invoiceNumber !== undefined ? { invoiceNumber } : {}), invoiceDate: '2026-12-02', dueDate: '2026-12-31',
+      customerId, arAccountId: acc.receivable, ...(invoiceNumber !== undefined ? { invoiceNumber } : {}), invoiceDate, dueDate: '2027-02-28',
       currency: 'USD', idempotencyKey: randomUUID(), lines: [{ quantity: 1, unitPrice: 100, taxAmount: 0, accountId: acc.revenue }],
     },
   });
@@ -63,11 +64,13 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
   });
 
   it('numbers customer invoices from the series, skipping numbers already used', async () => {
+    expect((await stop('AR_INVOICE')).status).toBe(204);
     expect((await invoice()).body.code).toBe('invoice_number_needed');
     expect((await invoice('')).body.code).toBe('invoice_number_needed');
     expect((await series('AR_INVOICE', { prefix: 'INV-', nextNumber: 5, digits: 4 }, clerk)).status).toBe(403);
     expect((await series('AR_INVOICE', { prefix: 'INV 1', nextNumber: 5, digits: 4 })).status).toBe(400);
-    expect((await series('AR_INVOICE', { prefix: 'INV-', nextNumber: 5, digits: 4 })).body).toEqual({ type: 'AR_INVOICE', prefix: 'INV-', nextNumber: 5, digits: 4, next: 'INV-0005' });
+    expect((await series('AR_INVOICE', { prefix: 'INV-', nextNumber: 5, digits: 4 })).body)
+      .toMatchObject({ type: 'AR_INVOICE', prefix: 'INV-', nextNumber: 5, digits: 4, next: 'INV-0005', active: true, saved: true, reset: 'NEVER' });
 
     // A number typed in is kept, and the series does not move for it.
     expect((await invoice('INV-0006')).body.invoice_number).toBe('INV-0006');
@@ -76,17 +79,17 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
     // Two at once take two numbers.
     const both = await Promise.all([invoice(), invoice()]);
     expect(both.map((b) => b.body.invoice_number).sort()).toEqual(['INV-0008', 'INV-0009']);
-    const listed = (await call(app, 'GET', `/entities/${T.entityId}/document-series`, { token: clerk })).body.series;
-    expect(listed).toEqual([{ type: 'AR_INVOICE', prefix: 'INV-', nextNumber: 10, digits: 4, next: 'INV-0010' }]);
+    const listed = (await call(app, 'GET', `/entities/${T.entityId}/document-series?type=AR_INVOICE`, { token: clerk })).body.series;
+    expect(listed).toEqual([expect.objectContaining({ type: 'AR_INVOICE', prefix: 'INV-', nextNumber: 10, digits: 4, next: 'INV-0010' })]);
     // Starting the series on a number already used is refused.
     expect((await series('AR_INVOICE', { prefix: 'INV-', nextNumber: 6, digits: 4 })).body).toMatchObject({ code: 'series_number_used', details: { number: 'INV-0006' } });
-    // Supplier invoices still need their number.
+    // Supplier invoices number themselves too, by the year of their date.
     const ap = await call(app, 'POST', `/entities/${T.entityId}/ap-invoices`, {
       token: preparer,
       body: { supplierId, apAccountId: acc.payable, invoiceDate: '2026-12-02', dueDate: '2026-12-31', currency: 'USD', idempotencyKey: randomUUID(),
         lines: [{ quantity: 1, unitPrice: 50, taxAmount: 0, accountId: acc.expense }] },
     });
-    expect(ap.status).toBe(400);
+    expect(ap.body.invoice_number).toBe('PINV-2026-000001');
   });
 
   it('numbers customer credit notes from their own series', async () => {
@@ -96,6 +99,7 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
       token: preparer,
       body: { invoiceId: made.body.id, creditDate: '2026-12-04', reason: 'Returned', idempotencyKey: randomUUID(), lines: [{ quantity: 1, unitPrice: 10, taxAmount: 0, accountId: acc.revenue }] },
     });
+    await stop('AR_CREDIT_NOTE');
     expect((await credit()).body.code).toBe('credit_number_needed');
     await series('AR_CREDIT_NOTE', { prefix: 'CN', nextNumber: 1, digits: 3 });
     expect((await credit()).body.creditNumber).toBe('CN001');
@@ -113,6 +117,7 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
       idempotencyKey: randomUUID(), lines, ...extra });
     const order = (path: string, party: object) => post(path, { ...party, orderDate: '2026-12-10', currency: 'USD', idempotencyKey: randomUUID(), lines });
 
+    for (const type of ['SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER']) await stop(type);
     expect((await quote()).body.code).toBe('quotation_number_needed');
     expect((await order('sales-orders', { customerId })).body.code).toBe('order_number_needed');
     expect((await order('purchase-orders', { supplierId })).body.code).toBe('order_number_needed');
@@ -161,6 +166,8 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
     const payment = (body: object = {}) => call(app, 'POST', `/entities/${T.entityId}/ap-payments`, {
       token: preparer, body: { supplierId, paymentDate: '2026-12-05', ...money, idempotencyKey: randomUUID(), ...body } });
 
+    await stop('AR_RECEIPT');
+    await stop('AP_PAYMENT');
     expect((await receipt()).body.code).toBe('receipt_number_needed');
     expect((await payment()).body.code).toBe('payment_number_needed');
     await series('AR_RECEIPT', { prefix: 'RC-', nextNumber: 1, digits: 4 });
@@ -184,6 +191,7 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
     const requisition = (extra: object = {}) => call(app, 'POST', `/entities/${T.entityId}/purchase-requisitions`, {
       token: preparer, body: { requestDate: '2026-12-10', currency: 'USD', idempotencyKey: randomUUID(), lines: [{ itemId: item, quantity: '1', estimatedPrice: '5' }], ...extra },
     });
+    await stop('PURCHASE_REQUISITION');
     expect((await requisition()).body.code).toBe('requisition_number_needed');
     await series('PURCHASE_REQUISITION', { prefix: 'PR-', nextNumber: 1, digits: 3 });
     const made = (await requisition()).body;
@@ -204,6 +212,7 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
     const transfer = (key = randomUUID()) => call(app, 'POST', `/entities/${T.entityId}/cash-transfers`, {
       token: preparer, body: { fromAccountId: from, toAccountId: to, transferDate: '2026-12-06', amount: '10', idempotencyKey: key },
     });
+    await stop('CASH_TRANSFER');
     expect((await transfer()).body.code).toBe('transfer_number_needed');
     await series('CASH_TRANSFER', { prefix: 'TR-', nextNumber: 7, digits: 2 });
     const key = randomUUID();
@@ -212,5 +221,45 @@ describe.skipIf(!integrationEnabled)('numbering series', () => {
     expect(moved.body.number).toBe('TR-07');
     expect((await transfer(key)).body).toMatchObject({ id: moved.body.id, number: 'TR-07' });
     expect((await transfer()).body.number).toBe('TR-08');
+  });
+
+  it('restarts at the first number each month or fiscal year, by the date of the document', async () => {
+    const list = async (query = '') => (await call(app, 'GET', `/entities/${T.entityId}/document-series${query}`, { token: approver })).body.series;
+    // Without the year or month in its prefix, two periods would give the same number.
+    expect((await series('AR_INVOICE', { prefix: 'M-', digits: 3, reset: 'MONTHLY' })).body.code).toBe('series_prefix_period');
+    expect((await series('AR_INVOICE', { prefix: 'M-{YYYY}-', digits: 3, reset: 'MONTHLY' })).body.code).toBe('series_prefix_period');
+    expect((await series('AR_INVOICE', { prefix: 'M-{DD}-', digits: 3 })).status).toBe(400);
+    expect((await series('AR_INVOICE', { prefix: 'M-{YYYY}-{MM}-', startNumber: 11, digits: 3, reset: 'MONTHLY' })).status).toBe(200);
+    expect((await invoice('', '2026-12-30')).body.invoice_number).toBe('M-2026-12-011');
+    expect((await invoice('', '2026-12-31')).body.invoice_number).toBe('M-2026-12-012');
+    expect((await invoice('', '2027-01-02')).body.invoice_number).toBe('M-2027-01-011');
+    // One dated back goes on where its own month stopped.
+    expect((await invoice('', '2026-12-31')).body.invoice_number).toBe('M-2026-12-013');
+    expect((await list('?type=AR_INVOICE&date=2027-01-15'))[0]).toMatchObject({ next: 'M-2027-01-012', nextNumber: 12, period: '2027-01' });
+
+    // The fiscal year decides, not the calendar year: from April, January 2027 is still 2026.
+    await data.owner.query('UPDATE legal_entity SET fiscal_year_start = 4 WHERE id = $1', [T.entityId]);
+    expect((await series('AR_INVOICE', { prefix: 'Y{YY}-', digits: 2, reset: 'YEARLY' })).status).toBe(200);
+    expect((await invoice('', '2026-12-31')).body.invoice_number).toBe('Y26-01');
+    expect((await invoice('', '2027-01-02')).body.invoice_number).toBe('Y26-02');
+    expect((await invoice('', '2026-03-31')).body.invoice_number).toBe('Y25-01');
+    await data.owner.query('UPDATE legal_entity SET fiscal_year_start = 1 WHERE id = $1', [T.entityId]);
+  });
+
+  it('numbers every kind by itself until the company says otherwise', async () => {
+    const all = (await call(app, 'GET', `/entities/${T.entityId}/document-series`, { token: approver })).body;
+    expect(all.series.map((s: { type: string }) => s.type).sort()).toEqual([...SERIES_TYPES].sort());
+    const one = (type: string) => all.series.find((s: { type: string }) => s.type === type);
+    expect(one('STOCK_COUNT')).toMatchObject({ saved: false, active: true, document: true, reset: 'YEARLY', prefix: 'SC-{YYYY}-' });
+    expect(one('EMPLOYEE')).toMatchObject({ saved: false, active: true, document: false, reset: 'NEVER', next: 'EMP-000001' });
+    const add = async (path: string, body: object) => (await call(app, 'POST', `/entities/${T.entityId}/${path}`, { token: preparer, body })).body;
+    expect((await add('warehouses', { name: 'One' })).code).toBe('WH-001');
+    expect((await add('warehouses', { name: 'Two', code: '' })).code).toBe('WH-002');
+    expect((await add('item-categories', { name: 'Paper' })).code).toBe('IC-001');
+    expect((await add('price-lists', { name: 'Retail', currency: 'USD' })).code).toBe('PL-001');
+    // A stopped series asks for the code again; journals are always numbered.
+    await stop('WAREHOUSE');
+    expect((await add('warehouses', { name: 'Three' })).code).toBe('warehouse_code_needed');
+    expect((await stop('JOURNAL')).body.code).toBe('series_always_on');
   });
 });

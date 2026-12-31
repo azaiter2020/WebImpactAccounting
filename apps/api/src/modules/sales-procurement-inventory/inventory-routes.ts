@@ -569,7 +569,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         try {
           // Stock, movement and journal together, or none of them.
           const movement = await fastify.pg.transaction(async () => {
-            const movementNumber = body.movementNumber || await takeSeriesNumber(fastify.pg as never, request.params.entityId, 'STOCK_MOVEMENT');
+            const movementNumber = body.movementNumber || await takeSeriesNumber(fastify.pg as never, request.params.entityId, 'STOCK_MOVEMENT', body.movementDate);
             if (!movementNumber) throw new Refusal(400, refusal('movement_number_needed', 'Give the movement a number: the company has no numbering series for stock movements'));
             return recordMovement(request, { ...body, movementNumber });
           });

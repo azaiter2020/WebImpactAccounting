@@ -191,7 +191,7 @@ export async function refundRoutes(fastify: FastifyInstance): Promise<void> {
           const fx = refundFx(kind, amount, rate.rate!, credit);
           const fxAccounts = Money.isZero(fx.realizedFx) ? null : await realizedFxAccounts(fastify, entityId);
 
-          number = body.refundNumber || await takeSeriesNumber(client, entityId, 'REFUND') || '';
+          number = body.refundNumber || await takeSeriesNumber(client, entityId, 'REFUND', body.date) || '';
           if (!number) throw new Refusal(400, refusal('refund_number_needed', 'Give the refund a number: the company has no numbering series for refunds'));
           const created = (await client.query(
             `INSERT INTO cash_transaction (

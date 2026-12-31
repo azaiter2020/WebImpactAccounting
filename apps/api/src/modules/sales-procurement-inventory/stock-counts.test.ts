@@ -151,6 +151,7 @@ describe.skipIf(!integrationEnabled)('stock counts', () => {
   });
 
   it('numbers a sheet saved without a number from the company\'s stock count series', async () => {
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/STOCK_COUNT`, { token: admin });
     expect((await sheet({ countNumber: '' })).body.code).toBe('stock_count_number_needed');
     expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/STOCK_COUNT`, { token: admin, body: { prefix: 'SC-', nextNumber: 1, digits: 4 } })).status).toBe(200);
     const made = await sheet({ countNumber: '' });

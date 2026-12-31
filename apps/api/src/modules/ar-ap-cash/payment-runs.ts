@@ -452,7 +452,7 @@ export async function paymentRunRoutes(app: FastifyInstance) {
         const existing = await fastify.pg.query('SELECT id FROM ap_payment_run WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey]);
         if (existing.rows.length > 0) return existing.rows[0].id as string;
         const lines = await checkLines(fastify.pg, entityId, null, currency, body.lines);
-        const number = body.runNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PAYMENT_RUN') || '';
+        const number = body.runNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PAYMENT_RUN', body.paymentDate) || '';
         if (!number) throw new Refusal(400, refusal('payment_run_number_needed', 'Give the payment run a number: the company has no numbering series for payment runs'));
         const created = await fastify.pg.query(
           `INSERT INTO ap_payment_run (tenant_id, legal_entity_id, run_number, payment_date, due_by, cash_account_id, currency, payment_method, note,

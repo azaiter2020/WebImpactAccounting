@@ -51,12 +51,14 @@ import { CashAccountRowOut, CashRefused } from './cash-schemas.js';
 import { ArApReconciliationOut } from './ledger-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 import { businessToday } from '../../utils/business-day.js';
+import { takeSeriesNumber } from './document-series.js';
 
 const dateSchema = isoDate;
 const amountSchema = decimal('positive');
 
 const CashAccountSchema = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(255),
   accountType: z.enum(['CASH', 'BANK']),
   currency: z.string().length(3).toUpperCase(),
@@ -207,22 +209,26 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
       if ((await fastify.pg.query('SELECT 1 FROM cash_account WHERE legal_entity_id = $1 AND code = $2', [paramsOf(request).entityId, body.code])).rows.length > 0) {
         return taken();
       }
-      const result = await fastify.pg.query(
+      const result = await fastify.pg.transaction(async (client) => {
+        const code = body.code || await takeSeriesNumber(client, paramsOf(request).entityId, 'CASH_ACCOUNT');
+        return code ? client.query(
         `INSERT INTO cash_account (
           tenant_id, legal_entity_id, code, name, account_type, currency,
           gl_account_id, bank_name, iban, is_active
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)
         RETURNING id, code, name, account_type, currency, is_active, created_at`,
         [
-          request.tenantContext!.tenantId, paramsOf(request).entityId, body.code, body.name,
+          request.tenantContext!.tenantId, paramsOf(request).entityId, code, body.name,
           body.accountType, body.currency, body.glAccountId, body.bankName || null, body.iban || null,
         ]
-      ).catch((error: { code?: string; constraint?: string }) => {
+        ) : 'needed' as const;
+      }).catch((error: { code?: string; constraint?: string }) => {
         // Two requests with the same code at once: the second meets the constraint.
         if (error.code === '23505' && error.constraint === 'cash_account_legal_entity_id_code_key') return null;
         throw error;
       });
       if (!result) return taken();
+      if (result === 'needed') return reply.code(400).send(refusal('cash_account_code_needed', 'Give the cash account a code: its numbering series is stopped'));
       reply.code(201).send(result.rows[0]);
     }
   );

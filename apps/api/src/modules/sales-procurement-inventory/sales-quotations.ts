@@ -180,7 +180,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
         const existing = (await client.query('SELECT id, quotation_number, status FROM sales_quotation WHERE legal_entity_id = $1 AND idempotency_key = $2',
           [entityId, body.idempotencyKey])).rows[0];
         if (existing) return existing;
-        const number = body.quotationNumber || await takeSeriesNumber(client, entityId, 'SALES_QUOTATION');
+        const number = body.quotationNumber || await takeSeriesNumber(client, entityId, 'SALES_QUOTATION', body.quotationDate);
         if (!number) throw new Refusal(400, refusal('quotation_number_needed', 'Give the quotation a number: the company has no numbering series for quotations'));
         const header = (await client.query(
           `INSERT INTO sales_quotation (tenant_id, legal_entity_id, customer_id, quotation_number, quotation_date, valid_until, currency,
@@ -291,7 +291,7 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
           lines.map((l) => (l.warehouse_id ? { itemId: l.item_id, warehouseId: l.warehouse_id } : { itemId: l.item_id })));
         if (problem) return { status: problem.status, body: problem.body };
         await lockIdempotencyKey(client, 'sales_order', entityId, body.idempotencyKey);
-        const orderNumber = body.orderNumber || await takeSeriesNumber(client, entityId, 'SALES_ORDER');
+        const orderNumber = body.orderNumber || await takeSeriesNumber(client, entityId, 'SALES_ORDER', body.orderDate);
         if (!orderNumber) return { status: 400, body: refusal('order_number_needed', 'Give the order a number: the company has no numbering series for it') };
         const order = (await client.query(
           `INSERT INTO sales_order (tenant_id, legal_entity_id, customer_id, order_number, order_date, currency, subtotal, tax_amount, total_amount,

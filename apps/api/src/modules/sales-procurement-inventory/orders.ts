@@ -234,7 +234,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
           const existing = await client.query(`SELECT id, order_number, status FROM ${k.table} WHERE legal_entity_id = $1 AND idempotency_key = $2`,
             [entityId, body.idempotencyKey]);
           if (existing.rows.length > 0) return existing.rows[0];
-          const number = body.orderNumber || await takeSeriesNumber(client, entityId, k.series);
+          const number = body.orderNumber || await takeSeriesNumber(client, entityId, k.series, body.orderDate);
           if (!number) throw new Refusal(400, refusal('order_number_needed', 'Give the order a number: the company has no numbering series for it'));
           const header = await client.query(
             `INSERT INTO ${k.table} (tenant_id, legal_entity_id, ${k.partyColumn}, order_number, order_date,

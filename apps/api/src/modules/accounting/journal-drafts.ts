@@ -14,6 +14,7 @@ import { refusal, type Refusal } from '../../utils/refusal.js';
 import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from '../../services/company-records.js';
 import { isoDate } from '../../utils/request-validation.js';
 import type { Queryable as Client } from '../../plugins/queryable.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 /** The request's database (fastify.pg): queries, and transactions on one connection. */
 export type Pg = Client & { transaction: <T>(work: (client: Client) => Promise<T>) => Promise<T> };
@@ -286,19 +287,9 @@ export async function insertManualJournal(client: Client, input: {
   amounts: Array<{ debitFunc: Money; creditFunc: Money }>; periodId: string; documentReference?: Record<string, unknown> | undefined;
 }): Promise<SavedJournal> {
   const { tenantId, entityId, userId, draft, idempotencyKey, functionalCurrency, amounts, periodId } = input;
-  // Next JE number for the entity. The lock (held until commit) stops two
-  // concurrent creates taking the same number; only JE-<digits> numbers
-  // count, so REV-, AR_INVOICE- etc. journals don't break the sequence. The predicate is
-  // journal_header_je_number_idx's (migration 20261226370000) word for word, so MAX reads one
-  // index entry instead of every JE journal of the company while the lock is held.
-  await client.query(`SELECT pg_advisory_xact_lock(hashtext('journal_number:' || $1))`, [entityId]);
-  const next = await client.query(
-    `SELECT COALESCE(MAX(substring(journal_number FROM 4)::bigint), 0) + 1 AS next_number
-     FROM journal_header
-     WHERE legal_entity_id = $1 AND journal_number ~ '^JE-[0-9]{1,18}$'`,
-    [entityId]
-  );
-  const journalNumber = `JE-${String(next.rows[0].next_number).padStart(6, '0')}`;
+  // The next number of the company's journal series (JE-000001 onwards unless it set another), without
+  // gaps. The series row stays locked until commit, so two journals saved at once wait for each other.
+  const journalNumber = await takeSeriesNumber(client, entityId, 'JOURNAL', draft.accountingDate);
 
   const header = await client.query(
     `INSERT INTO journal_header (tenant_id, legal_entity_id, journal_number, source, document_reference, accounting_date, document_date, period_id, transaction_currency, exchange_rate, functional_currency, description, description_ar, attachment_ids, status, posting_rule_version, idempotency_key, created_by, created_at, reverse_on)

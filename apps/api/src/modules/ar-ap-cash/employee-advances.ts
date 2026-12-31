@@ -221,14 +221,11 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
       await lockIdempotencyKey(client, 'employee_advance', entityId, body.idempotencyKey);
       const done = (await client.query('SELECT id FROM employee_advance WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
       if (done) return { id: done.id as string, status: 200 };
-      await lockIdempotencyKey(client, 'employee_advance_number', entityId, 'next');
-      const last = (await client.query(
-        `SELECT max(substring(advance_number FROM '^EA-([0-9]+)$')::int) AS n FROM employee_advance WHERE legal_entity_id = $1`, [entityId]
-      )).rows[0]?.n;
+      const advanceNumber = await takeSeriesNumber(client, entityId, 'EMPLOYEE_ADVANCE', body.advanceDate);
       const created = (await client.query(
         `INSERT INTO employee_advance (tenant_id, legal_entity_id, advance_number, employee_id, advance_date, description, advance_account_id, amount, idempotency_key, created_by, instalment)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-        [tenantId, entityId, `EA-${String(Number(last ?? 0) + 1).padStart(6, '0')}`, body.employeeId, body.advanceDate, body.description,
+        [tenantId, entityId, advanceNumber, body.employeeId, body.advanceDate, body.description,
           body.advanceAccountId, Money.toString(Money.round(body.amount)), body.idempotencyKey, userId, body.instalment ? Money.toString(Money.round(body.instalment)) : null]
       )).rows[0];
       return { id: created.id as string, status: 201 };
@@ -321,7 +318,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
             { number: advance.advance_number, date: advance.advance_date }));
         }
         const { base, cash } = await companyCashAccount(client, entityId, body.cashAccountId);
-        number = body.paymentNumber || await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH') || '';
+        number = body.paymentNumber || await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH', body.date) || '';
         if (!number) throw new Refusal(400, refusal('payment_number_needed', 'Give the payment a number: the company has no numbering series for employee cash'));
         const name = `${advance.first_name} ${advance.last_name}`;
         const created = (await client.query(
@@ -394,7 +391,7 @@ export async function employeeAdvanceRoutes(fastify: FastifyInstance): Promise<v
           throw new Refusal(400, refusal('employee_advance_return_exceeds', `${advance.advance_number} has ${open} open`, { number: advance.advance_number, open }));
         }
         const { base, cash } = await companyCashAccount(client, entityId, body.cashAccountId);
-        number = body.receiptNumber || await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH') || '';
+        number = body.receiptNumber || await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH', body.date) || '';
         if (!number) throw new Refusal(400, refusal('receipt_number_needed', 'Give the receipt a number: the company has no numbering series for employee cash'));
         const name = `${advance.first_name} ${advance.last_name}`;
         const text = Money.toString(amount);

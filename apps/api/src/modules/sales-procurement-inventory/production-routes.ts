@@ -36,7 +36,8 @@ const quantity = decimal('positive', 6);
 
 const BomLine = z.object({ itemId: z.string().uuid(), quantity, scrapPercent: decimal('nonnegative').default('0') });
 const BomCreate = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(200),
   finishedItemId: z.string().uuid(),
   outputQuantity: quantity.default('1'),
@@ -390,15 +391,17 @@ export async function productionRoutes(fastify: FastifyInstance) {
             throw new Refusal(400, refusal('bom_item_not_finished_good', `Item ${finished.code} is not marked as a finished good`, { item: finished.code }));
           }
           await checkBomLines(entityId, body.finishedItemId, body.lines);
-          await lockIdempotencyKey(fastify.pg, 'bom-code', entityId, body.code.toUpperCase());
-          if ((await pg.query('SELECT 1 FROM bom WHERE legal_entity_id = $1 AND upper(code) = upper($2)', [entityId, body.code])).rows.length) {
-            throw new Refusal(409, refusal('bom_code_used', `Bill of materials ${body.code} already exists`, { code: body.code }));
+          const code = body.code || await takeSeriesNumber(fastify.pg as never, entityId, 'BOM');
+          if (!code) throw new Refusal(400, refusal('bom_code_needed', 'Give the bill of materials a code: its numbering series is stopped'));
+          await lockIdempotencyKey(fastify.pg, 'bom-code', entityId, code.toUpperCase());
+          if ((await pg.query('SELECT 1 FROM bom WHERE legal_entity_id = $1 AND upper(code) = upper($2)', [entityId, code])).rows.length) {
+            throw new Refusal(409, refusal('bom_code_used', `Bill of materials ${code} already exists`, { code }));
           }
           const { tenantId, userId } = request.tenantContext!;
           const bom = (await pg.query(
             `INSERT INTO bom (tenant_id, legal_entity_id, code, name, finished_item_id, output_quantity, created_by)
              VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-            [tenantId, entityId, body.code, body.name, body.finishedItemId, Money.toString(body.outputQuantity, QUANTITY_SCALE), userId]
+            [tenantId, entityId, code, body.name, body.finishedItemId, Money.toString(body.outputQuantity, QUANTITY_SCALE), userId]
           )).rows[0];
           await writeBomLines(tenantId, bom.id, body.lines);
           return bom.id as string;
@@ -466,7 +469,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
             await stockItem(entityId, bom.finished_item_id);
             await activeWarehouse(entityId, body.materialsWarehouseId);
             await activeWarehouse(entityId, body.outputWarehouseId);
-            const number = body.orderNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PRODUCTION_ORDER') || '';
+            const number = body.orderNumber || await takeSeriesNumber(fastify.pg as never, entityId, 'PRODUCTION_ORDER', body.plannedDate) || '';
             if (!number) throw new Refusal(400, refusal('production_order_number_needed', 'Give the production order a number: the company has no numbering series for production orders'));
             await lockIdempotencyKey(fastify.pg, 'production-order-number', entityId, number);
             if ((await pg.query('SELECT 1 FROM production_order WHERE legal_entity_id = $1 AND order_number = $2', [entityId, number])).rows.length) {

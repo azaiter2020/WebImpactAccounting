@@ -11,6 +11,7 @@ import { isoDate } from '../../utils/request-validation.js';
 import {
   InvoiceTemplateSchemas, makeNextInvoice, normalise, occurrenceNumber, templateProblem, withdrawPaused, type RecurringInvoiceRow,
 } from './recurring-invoices.js';
+import { takeSeriesNumber } from './document-series.js';
 
 /** Per kind: the path, the permissions, and the party and invoice tables. */
 const KINDS = {
@@ -35,7 +36,8 @@ const ScheduleFields = {
 };
 
 const createSchema = (kind: InvoiceKind) => z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(200),
   partyId: z.guid(),
   ...ScheduleFields,
@@ -210,20 +212,24 @@ export async function recurringInvoiceRoutes(app: FastifyInstance) {
       const { tenantId, userId } = user(request);
       const next = firstOccurrence(body.startDate, body.dayOfMonth);
       if (body.endDate && body.endDate < next) return reply.code(400).send(noDates(body.startDate, body.endDate));
-      const shape = shapeOf(body.code, body.partyId, body.dueDays, body.template);
+      const shape = shapeOf(body.code || 'NEW', body.partyId, body.dueDays, body.template);
       const problem = await templateProblem(fastify, tenantId, entityId, shape, next);
       if (problem) return reply.code(problem.status as 400).send(problem.body as RouteBody);
       const taken = await fastify.pg.query('SELECT 1 FROM recurring_invoice WHERE legal_entity_id = $1 AND upper(code) = upper($2)', [entityId, body.code]);
       if (taken.rows.length > 0) {
         return reply.code(409).send(refusal('recurring_invoice_code_taken', `A recurring invoice ${body.code} already exists`, { code: body.code }));
       }
-      const created = await fastify.pg.query(
+      const created = await fastify.pg.transaction(async (client) => {
+        const code = body.code || await takeSeriesNumber(client, entityId, 'RECURRING_INVOICE', body.startDate);
+        return code ? client.query(
         `INSERT INTO recurring_invoice (tenant_id, legal_entity_id, kind, code, name, customer_id, supplier_id, frequency, day_of_month, due_days,
            start_date, end_date, next_date, template, owner_id, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15) RETURNING id`,
-        [tenantId, entityId, KIND, body.code, body.name, shape.customer_id, shape.supplier_id, body.frequency, body.dayOfMonth, body.dueDays,
+        [tenantId, entityId, KIND, code, body.name, shape.customer_id, shape.supplier_id, body.frequency, body.dayOfMonth, body.dueDays,
           body.startDate, body.endDate ?? null, next, JSON.stringify(body.template), userId]
-      );
+        ) : null;
+      });
+      if (!created) return reply.code(400).send(refusal('recurring_invoice_code_needed', 'Give the recurring invoice a code: its numbering series is stopped'));
       reply.code(201);
       return detail(fastify.pg, await readOne(fastify.pg, entityId, created.rows[0].id));
     });

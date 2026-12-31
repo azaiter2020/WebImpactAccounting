@@ -84,7 +84,7 @@ export async function cashTransferRoutes(fastify: FastifyInstance) {
 
           const rate = await documentRate(fastify, entityId, currency, body.transferDate, body, true);
           const func = Money.toString(Money.round(Money.mul(amount, rate.rate!)));
-          const number = body.transferNumber || await takeSeriesNumber(client, entityId, 'CASH_TRANSFER');
+          const number = body.transferNumber || await takeSeriesNumber(client, entityId, 'CASH_TRANSFER', body.transferDate);
           if (!number) throw new Refusal(400, refusal('transfer_number_needed', 'Give the transfer a number: the company has no numbering series for transfers'));
           const created = (await client.query(
             `INSERT INTO cash_transaction (

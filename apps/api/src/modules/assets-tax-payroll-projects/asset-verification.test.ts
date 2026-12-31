@@ -113,6 +113,7 @@ describe.skipIf(!integrationEnabled)('asset counts', () => {
   });
 
   it('numbers a sheet saved without a number from the company\'s asset count series', async () => {
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/ASSET_COUNT`, { token: admin });
     expect((await sheet({ verificationNumber: '' })).body.code).toBe('asset_verification_number_needed');
     expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/ASSET_COUNT`, { token: admin, body: { prefix: 'AC-', nextNumber: 1, digits: 4 } })).status).toBe(200);
     const made = await sheet({ verificationNumber: '' });
