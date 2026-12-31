@@ -190,11 +190,8 @@ main:focus { outline: none; }
 .sidebar-top { display: flex; align-items: center; height: var(--header-h); padding: 0 16px; border-bottom: 1px solid var(--sidebar-border); }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--sidebar-text-strong); font-size: 15px; font-weight: 700; letter-spacing: -0.01em; text-decoration: none; }
 .brand-text { white-space: nowrap; }
-.brand-mark {
-  flex: 0 0 auto; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
-  background: linear-gradient(135deg, #6b98ff 0%, #2756d4 55%, #1e44ad 100%);
-  color: white; font-size: 16px; font-weight: 800; box-shadow: 0 6px 16px -4px rgba(39, 86, 212, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
+/* The logo's tile is almost the menu's colour, so a faint ring keeps its edge visible. */
+.brand-mark { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 7.5px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
 .brand small { display: block; font-size: 11px; font-weight: 500; color: var(--sidebar-text); letter-spacing: 0.02em; }
 .drawer-close { display: none; margin-inline-start: auto; border: 0; background: none; color: var(--sidebar-text); padding: 6px; border-radius: 8px; cursor: pointer; }
 

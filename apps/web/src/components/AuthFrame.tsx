@@ -2,6 +2,7 @@
 
 import { ArrowLeftRight, BookOpen, Check, Languages, Moon, ShieldCheck, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { BrandMark } from './BrandMark';
 import { useLocale } from './LocaleProvider';
 import { useTheme } from './ThemeProvider';
 
@@ -13,7 +14,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
     <main className="auth">
       <aside className="auth-aside" aria-hidden="true">
         <div className="brand">
-          <span className="brand-mark">I</span>
+          <BrandMark />
           <span>Impact ERP<small>{t('brand.tagline')}</small></span>
         </div>
         <div className="auth-pitch">
@@ -54,7 +55,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
           </button>
         </div>
         <div className="auth-mobile-brand" aria-hidden="true">
-          <span className="brand-mark">I</span>
+          <BrandMark />
           <strong>Impact ERP</strong>
         </div>
         <div className="auth-card">{children}</div>

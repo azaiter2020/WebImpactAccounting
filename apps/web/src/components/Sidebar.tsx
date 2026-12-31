@@ -6,6 +6,7 @@ import {
   breadcrumb, parseClosedGroups, screenLabel, sectionTitle, serializeClosedGroups, SIDEBAR_COLLAPSED_KEY, SIDEBAR_GROUPS_KEY, visibleSections,
   withActiveOpen, type NavLink, type NavSection, type SidebarKey,
 } from '../lib/navigation';
+import { BrandMark } from './BrandMark';
 import { CommandMenu } from './CommandMenu';
 import { AppLink } from './AppLink';
 import { useLocale } from './LocaleProvider';
@@ -210,7 +211,7 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
       <aside className={sidebarClass} aria-label={t('menu.main')} ref={drawerRef} inert={drawer && !drawerOpen} onKeyDown={onDrawerKey}>
         <div className="sidebar-top">
           <AppLink className="brand" href="/" title="Impact ERP">
-            <span className="brand-mark" aria-hidden="true">I</span>
+            <BrandMark />
             <span className="brand-text">Impact ERP<small>{t('brand.tagline')}</small></span>
           </AppLink>
           <button type="button" className="drawer-close" aria-label={t('menu.close')} onClick={closeDrawer}>
