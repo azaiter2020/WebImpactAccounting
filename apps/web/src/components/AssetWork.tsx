@@ -16,6 +16,8 @@ import { today } from '../lib/reconciliation';
 import { assetRegisterHref } from '../lib/asset-register-print';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import { describeSource } from '../lib/journals';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -87,58 +89,78 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
     <section className="panel">
       <div className="panel-head">
         <h2>{t('p4.cat.title')} {categories && <span className="tab-count">{categories.length}</span>}</h2>
-        {canManage && !form && (
+        {canManage && (
           <button className="button secondary" type="button" onClick={() => { setForm(blankCategory()); setProblem(''); }}>
             <Plus size={16} aria-hidden="true" /> {t('p4.cat.add')}
           </button>
         )}
       </div>
       {form && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          <div className="field"><label htmlFor="cat-code">{t('p4.cat.code')}</label><input id="cat-code" maxLength={50} value={form.code} onChange={(e) => set({ code: e.target.value })} autoFocus /></div>
-          <div className="field"><label htmlFor="cat-name">{t('p4.cat.name')}</label><input id="cat-name" maxLength={255} value={form.name} onChange={(e) => set({ name: e.target.value })} /></div>
-          <div className="field">
-            <label htmlFor="cat-method">{t('p4.cat.method')}</label>
-            <select id="cat-method" value={form.depreciationMethod} onChange={(e) => set({ depreciationMethod: e.target.value as CategoryForm['depreciationMethod'] })}>
-              {DEPRECIATION_METHODS.map((m) => <option key={m} value={m}>{t(`p4.cat.method.${m}`)}</option>)}
-            </select>
-          </div>
-          <div className="field"><label htmlFor="cat-life">{t('p4.cat.life')}</label><input id="cat-life" type="number" min="1" step="1" value={form.usefulLifeMonths} onChange={(e) => set({ usefulLifeMonths: e.target.value })} /></div>
-          {form.depreciationMethod === 'DECLINING_BALANCE' && (
-            <div className="field"><label htmlFor="cat-factor">{t('p4.cat.factor')}</label><input id="cat-factor" type="number" min="0" max="10" step="any" value={form.decliningBalanceFactor} onChange={(e) => set({ decliningBalanceFactor: e.target.value })} /></div>
-          )}
-          {ACCOUNT_FIELDS.map(({ field, label }) => (
-            <div className="field" key={field}>
-              <label htmlFor={`cat-${field}`}>{t(label)}</label>
-              <select id={`cat-${field}`} value={form[field]} onChange={(e) => set({ [field]: e.target.value })}>
-                <option value="">{t('fx.chooseAccount')}</option>
-                {postableAccounts((accounts ?? []).filter((a) => a.accountType === CATEGORY_ACCOUNT_TYPES[field]), undefined, form[field])
-                  .map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+        <FormDialog title={t('p4.cat.add')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate>
+            <div className="field"><label htmlFor="cat-code">{t('p4.cat.code')}</label><input id="cat-code" maxLength={50} value={form.code} onChange={(e) => set({ code: e.target.value })} autoFocus /></div>
+            <div className="field"><label htmlFor="cat-name">{t('p4.cat.name')}</label><input id="cat-name" maxLength={255} value={form.name} onChange={(e) => set({ name: e.target.value })} /></div>
+            <div className="field">
+              <label htmlFor="cat-method">{t('p4.cat.method')}</label>
+              <select id="cat-method" value={form.depreciationMethod} onChange={(e) => set({ depreciationMethod: e.target.value as CategoryForm['depreciationMethod'] })}>
+                {DEPRECIATION_METHODS.map((m) => <option key={m} value={m}>{t(`p4.cat.method.${m}`)}</option>)}
               </select>
             </div>
-          ))}
-          <div className="field">
-            <label htmlFor="cat-disposalAccountId">{t('p4.cat.disposal')}</label>
-            <select id="cat-disposalAccountId" value={form.disposalAccountId} onChange={(e) => set({ disposalAccountId: e.target.value })}>
-              <option value="">{t('p4.cat.disposalLater')}</option>
-              {postableAccounts(disposalAccounts, undefined, form.disposalAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="cat-impairmentAccountId">{t('p4.cat.impairment')}</label>
-            <select id="cat-impairmentAccountId" value={form.impairmentAccountId} onChange={(e) => set({ impairmentAccountId: e.target.value })}>
-              <option value="">{t('p4.cat.impairmentNone')}</option>
-              {postableAccounts(impairmentAccounts, undefined, form.impairmentAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-          </div>
-          <FormProblem problem={problem} form="cat" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('p4.cat.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+            <div className="field"><label htmlFor="cat-life">{t('p4.cat.life')}</label><input id="cat-life" type="number" min="1" step="1" value={form.usefulLifeMonths} onChange={(e) => set({ usefulLifeMonths: e.target.value })} /></div>
+            {form.depreciationMethod === 'DECLINING_BALANCE' && (
+              <div className="field"><label htmlFor="cat-factor">{t('p4.cat.factor')}</label><input id="cat-factor" type="number" min="0" max="10" step="any" value={form.decliningBalanceFactor} onChange={(e) => set({ decliningBalanceFactor: e.target.value })} /></div>
+            )}
+            {ACCOUNT_FIELDS.map(({ field, label }) => (
+              <div className="field" key={field}>
+                <label htmlFor={`cat-${field}`}>{t(label)}</label>
+                <select id={`cat-${field}`} value={form[field]} onChange={(e) => set({ [field]: e.target.value })}>
+                  <option value="">{t('fx.chooseAccount')}</option>
+                  {postableAccounts((accounts ?? []).filter((a) => a.accountType === CATEGORY_ACCOUNT_TYPES[field]), undefined, form[field])
+                    .map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                </select>
+              </div>
+            ))}
+            <div className="field">
+              <label htmlFor="cat-disposalAccountId">{t('p4.cat.disposal')}</label>
+              <select id="cat-disposalAccountId" value={form.disposalAccountId} onChange={(e) => set({ disposalAccountId: e.target.value })}>
+                <option value="">{t('p4.cat.disposalLater')}</option>
+                {postableAccounts(disposalAccounts, undefined, form.disposalAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="cat-impairmentAccountId">{t('p4.cat.impairment')}</label>
+              <select id="cat-impairmentAccountId" value={form.impairmentAccountId} onChange={(e) => set({ impairmentAccountId: e.target.value })}>
+                <option value="">{t('p4.cat.impairmentNone')}</option>
+                {postableAccounts(impairmentAccounts, undefined, form.impairmentAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+            </div>
+            <FormProblem problem={problem} form="cat" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('p4.cat.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
-      {categories && categories.length === 0 && !form && <p className="empty">{t('p4.cat.none')}</p>}
+      {editingDisposal && (
+        <FormDialog title={t(editingDisposal.field === 'impairment' ? 'p4.cat.impairmentFor' : 'p4.cat.disposalFor', { code: categories?.find((c) => c.id === editingDisposal.categoryId)?.code ?? '' })}
+          onClose={() => setEditingDisposal(null)}>
+          <form className="form single" onSubmit={(e) => { e.preventDefault(); void saveDisposal(); }}>
+            <div className="field">
+              <label htmlFor="cat-account">{t(editingDisposal.field === 'impairment' ? 'p4.cat.impairment' : 'p4.cat.disposal')}</label>
+              <select id="cat-account" value={editingDisposal.accountId} onChange={(e) => setEditingDisposal({ ...editingDisposal, accountId: e.target.value })}>
+                <option value="">{t(editingDisposal.field === 'impairment' ? 'p4.cat.impairmentNone' : 'p4.cat.disposalNone')}</option>
+                {postableAccounts(editingDisposal.field === 'impairment' ? impairmentAccounts : disposalAccounts, undefined, editingDisposal.accountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+            </div>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('p4.cat.disposalSave')}</button>
+              <button className="button secondary" type="button" onClick={() => setEditingDisposal(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
+      )}
+      {categories && categories.length === 0 && <p className="empty">{t('p4.cat.none')}</p>}
       {categories && categories.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -151,8 +173,6 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
                 const asset = (accounts ?? []).find((a) => a.id === c.asset_account_id);
                 const disposal = (accounts ?? []).find((a) => a.id === c.disposal_account_id);
                 const impairment = (accounts ?? []).find((a) => a.id === c.impairment_account_id);
-                const editing = editingDisposal?.categoryId === c.id && editingDisposal.field === 'disposal' ? editingDisposal : null;
-                const editingImpairment = editingDisposal?.categoryId === c.id && editingDisposal.field === 'impairment' ? editingDisposal : null;
                 return (
                   <tr key={c.id}>
                     <td><span className="account-code">{c.code}</span></td>
@@ -161,17 +181,6 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
                     <td>{t('p4.cat.months', { n: c.useful_life_months })}</td>
                     <td>{complete ? (asset ? accountName(asset, locale) : '') : <span className="state tone-warning">{t('p4.cat.noAccounts')}</span>}</td>
                     <td>
-                      {editing ? (
-                        <span className="row-actions">
-                          <select aria-label={t('p4.cat.disposalFor', { code: c.code })} value={editing.accountId} autoFocus
-                            onChange={(e) => setEditingDisposal({ categoryId: c.id, accountId: e.target.value, field: 'disposal' })}>
-                            <option value="">{t('p4.cat.disposalNone')}</option>
-                            {postableAccounts(disposalAccounts, undefined, editing.accountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-                          </select>
-                          <button className="button" type="button" disabled={busy} onClick={() => void saveDisposal()}>{t('p4.cat.disposalSave')}</button>
-                          <button className="button secondary" type="button" onClick={() => setEditingDisposal(null)}>{t('p4.cancel')}</button>
-                        </span>
-                      ) : (
                         <span className="row-actions">
                           {disposal ? accountName(disposal, locale) : <span className="muted">{t('p4.cat.disposalNone')}</span>}
                           {canManage && (
@@ -180,20 +189,8 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
                             </button>
                           )}
                         </span>
-                      )}
                     </td>
                     <td>
-                      {editingImpairment ? (
-                        <span className="row-actions">
-                          <select aria-label={t('p4.cat.impairmentFor', { code: c.code })} value={editingImpairment.accountId} autoFocus
-                            onChange={(e) => setEditingDisposal({ categoryId: c.id, accountId: e.target.value, field: 'impairment' })}>
-                            <option value="">{t('p4.cat.impairmentNone')}</option>
-                            {postableAccounts(impairmentAccounts, undefined, editingImpairment.accountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-                          </select>
-                          <button className="button" type="button" disabled={busy} onClick={() => void saveDisposal()}>{t('p4.cat.disposalSave')}</button>
-                          <button className="button secondary" type="button" onClick={() => setEditingDisposal(null)}>{t('p4.cancel')}</button>
-                        </span>
-                      ) : (
                         <span className="row-actions">
                           {impairment ? accountName(impairment, locale) : <span className="muted">{t('p4.cat.impairmentNone')}</span>}
                           {canManage && (
@@ -202,7 +199,6 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
                             </button>
                           )}
                         </span>
-                      )}
                     </td>
                   </tr>
                 );
@@ -318,8 +314,7 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
   }
 
   return (
-    <section className="panel">
-      <h2>{t('p4.disp.title', { number: asset.assetNumber, name: asset.name })}</h2>
+    <FormDialog title={t('p4.disp.title', { number: asset.assetNumber, name: asset.name })} onClose={onClose}>
       <form className="form" onSubmit={(e) => void save(e)} noValidate>
         <p className="muted full-line">{t('p4.disp.intro', { amount: formatAmount(asset.bookValue) })}</p>
         <div className="field"><label htmlFor="disp-date">{t('p4.disp.date')}</label><input id="disp-date" type="date" value={form.disposalDate} onChange={(e) => set({ disposalDate: e.target.value })} autoFocus /></div>
@@ -344,7 +339,7 @@ export function DisposeForm({ token, entityId, asset, accounts, notify, onDone, 
           <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
         </div>
       </form>
-    </section>
+    </FormDialog>
   );
 }
 
@@ -387,8 +382,7 @@ export function ImpairForm({ token, entityId, asset, notify, onDone, onClose, re
   }
 
   return (
-    <section className="panel">
-      <h2>{t(reversing ? 'p4.rev.title' : 'p4.imp.title', { number: asset.assetNumber, name: asset.name })}</h2>
+    <FormDialog title={t(reversing ? 'p4.rev.title' : 'p4.imp.title', { number: asset.assetNumber, name: asset.name })} onClose={onClose}>
       <form className="form" onSubmit={(e) => void save(e)} noValidate>
         <p className="muted full-line">{t(reversing ? 'p4.rev.intro' : 'p4.imp.intro', { amount: formatAmount(asset.bookValue) })}</p>
         <div className="field"><label htmlFor="imp-date">{t('p4.imp.date')}</label><input id="imp-date" type="date" value={form.impairmentDate} onChange={(e) => set({ impairmentDate: e.target.value })} autoFocus /></div>
@@ -414,7 +408,7 @@ export function ImpairForm({ token, entityId, asset, notify, onDone, onClose, re
           <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
         </div>
       </form>
-    </section>
+    </FormDialog>
   );
 }
 
@@ -528,7 +522,7 @@ export function AssetSchedulePanel({ token, entityId, refresh }: {
           {schedule && <Link className="button secondary" href={assetRegisterHref(schedule.fromDate, schedule.toDate)}><Printer size={16} aria-hidden="true" /> {t('report.print')}</Link>}
         </div>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
       {schedule && <>
         <p className="muted">{t('p4.sch.intro')} {t('cash.currency', { currency: schedule.currency })}</p>
         {schedule.categories.length === 0 ? <p className="empty">{t('p4.sch.empty')}</p> : <>

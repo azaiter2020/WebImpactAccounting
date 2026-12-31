@@ -12,6 +12,8 @@ import {
   cancelStockCount, changedLines, createStockCount, entriesOf, getStockCount, listStockCounts, newCountRequest, postStockCount, saveCounts,
   type CountEntry, type CountLineError, type NewCountForm, type StockCount, type StockCountStatus, type StockCountSummary,
 } from '../lib/stock-counts';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -155,7 +157,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
     <section className="panel stock-counts">
       <div className="panel-head">
         <h2>{t('stc.title')}</h2>
-        {canManage && !form && (
+        {canManage && (
           <button className="button secondary" type="button" onClick={() => {
             setForm({ countNumber: '', warehouseId: '', countDate: localToday(new Date()), note: '', includeZero: false });
             setKey(newKey());
@@ -166,40 +168,42 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
         )}
       </div>
       <p className="muted">{t('stc.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
 
       {form && (
-        <form className="form" onSubmit={(e) => void make(e)} noValidate>
-          <div className="field">
-            <label htmlFor="stc-number">{t('stc.number')}</label>
-            <input id="stc-number" value={form.countNumber} maxLength={50} onChange={(e) => setForm({ ...form, countNumber: e.target.value })}
-              placeholder={series?.next} aria-describedby={series ? 'stc-number-hint' : undefined} />
-            {series && <span className="muted" id="stc-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
-          </div>
-          <div className="field">
-            <label htmlFor="stc-warehouse">{t('stk.mv.warehouse')}</label>
-            <select id="stc-warehouse" value={form.warehouseId} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })}>
-              <option value="">{t('stc.choose')}</option>
-              {warehouses.filter((w) => w.is_active).map((w) => <option key={w.id} value={w.id}>{warehouseName(w)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="stc-date">{t('stc.date')}</label>
-            <input id="stc-date" type="date" value={form.countDate} onChange={(e) => setForm({ ...form, countDate: e.target.value })} />
-          </div>
-          <div className="field full-line">
-            <label htmlFor="stc-note">{t('stc.note')}</label>
-            <input id="stc-note" value={form.note} maxLength={1000} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-          </div>
-          <label className="check-label full-line">
-            <input type="checkbox" checked={form.includeZero} onChange={(e) => setForm({ ...form, includeZero: e.target.checked })} /> {t('stc.includeZero')}
-          </label>
-          <FormProblem problem={problem} form="stc" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('stc.make')}</button>
-            <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('stc.close')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('stc.new')} onClose={() => { setForm(null); setProblem(''); }}>
+          <form className="form" onSubmit={(e) => void make(e)} noValidate>
+            <div className="field">
+              <label htmlFor="stc-number">{t('stc.number')}</label>
+              <input id="stc-number" value={form.countNumber} maxLength={50} onChange={(e) => setForm({ ...form, countNumber: e.target.value })}
+                placeholder={series?.next} aria-describedby={series ? 'stc-number-hint' : undefined} />
+              {series && <span className="muted" id="stc-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
+            </div>
+            <div className="field">
+              <label htmlFor="stc-warehouse">{t('stk.mv.warehouse')}</label>
+              <select id="stc-warehouse" value={form.warehouseId} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })}>
+                <option value="">{t('stc.choose')}</option>
+                {warehouses.filter((w) => w.is_active).map((w) => <option key={w.id} value={w.id}>{warehouseName(w)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="stc-date">{t('stc.date')}</label>
+              <input id="stc-date" type="date" value={form.countDate} onChange={(e) => setForm({ ...form, countDate: e.target.value })} />
+            </div>
+            <div className="field full-line">
+              <label htmlFor="stc-note">{t('stc.note')}</label>
+              <input id="stc-note" value={form.note} maxLength={1000} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            </div>
+            <label className="check-label full-line">
+              <input type="checkbox" checked={form.includeZero} onChange={(e) => setForm({ ...form, includeZero: e.target.checked })} /> {t('stc.includeZero')}
+            </label>
+            <FormProblem problem={problem} form="stc" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('stc.make')}</button>
+              <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('stc.close')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       {open && (
@@ -214,7 +218,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
             {open.postedBy && <> · {t('stc.postedBy', { name: open.postedBy })}</>}
             {open.note && <> · {open.note}</>}
           </p>
-          {notice && <p className="success" role="status">{notice}</p>}
+          <ScreenMessage ok text={notice} />
           <div className="table-wrap">
             <table>
               <thead>

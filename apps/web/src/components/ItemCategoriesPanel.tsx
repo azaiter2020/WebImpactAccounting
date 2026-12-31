@@ -4,6 +4,8 @@ import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { errorText } from '../lib/api-error';
 import { categoryChoices, categoryPath, createCategory, parentChoices, updateCategory, type ItemCategory } from '../lib/item-categories';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { useLocale } from './LocaleProvider';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -75,36 +77,59 @@ export function ItemCategoriesPanel({ token, entityId, categories, canManage, on
     if (ok) setEditing(null);
   }
 
+  const edited = editing && list.find((c) => c.id === editing.id);
+
   return (
     <section className="panel" aria-labelledby="icat-title">
       <div className="panel-head">
         <h2 id="icat-title">{t('icat.title')} {categories && <span className="tab-count">{list.length}</span>}</h2>
-        {canManage && !adding && (
+        {canManage && (
           <button className="button secondary" type="button" onClick={() => { setAdding(true); setError(''); }}><Plus size={16} aria-hidden="true" /> {t('icat.new')}</button>
         )}
       </div>
       <p className="muted">{t('icat.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
       {canManage && adding && (
-        <form className="form" onSubmit={(e) => void add(e)}>
-          <div className="field"><label htmlFor="icat-code">{t('icat.code')}</label><input id="icat-code" name="code" required maxLength={30} autoFocus /></div>
-          <div className="field"><label htmlFor="icat-name">{t('icat.name')}</label><input id="icat-name" name="name" required maxLength={255} /></div>
-          <div className="field"><label htmlFor="icat-name-ar">{t('icat.nameAr')}</label><input id="icat-name-ar" name="nameAr" maxLength={255} dir="rtl" /></div>
-          <div className="field">
-            <label htmlFor="icat-parent">{t('icat.parent')}</label>
-            <select id="icat-parent" name="parentId" defaultValue="">
-              <option value="">{t('icat.topLevel')}</option>
-              {sorted.filter((c) => c.isActive).map((c) => <option key={c.id} value={c.id}>{categoryPath(list, c.id, locale)}</option>)}
-            </select>
-          </div>
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('icat.add')}</button>
-            <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('icat.new')} onClose={() => setAdding(false)}>
+          <form className="form" onSubmit={(e) => void add(e)}>
+            <div className="field"><label htmlFor="icat-code">{t('icat.code')}</label><input id="icat-code" name="code" required maxLength={30} autoFocus /></div>
+            <div className="field"><label htmlFor="icat-name">{t('icat.name')}</label><input id="icat-name" name="name" required maxLength={255} /></div>
+            <div className="field"><label htmlFor="icat-name-ar">{t('icat.nameAr')}</label><input id="icat-name-ar" name="nameAr" maxLength={255} dir="rtl" /></div>
+            <div className="field">
+              <label htmlFor="icat-parent">{t('icat.parent')}</label>
+              <select id="icat-parent" name="parentId" defaultValue="">
+                <option value="">{t('icat.topLevel')}</option>
+                {sorted.filter((c) => c.isActive).map((c) => <option key={c.id} value={c.id}>{categoryPath(list, c.id, locale)}</option>)}
+              </select>
+            </div>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('icat.add')}</button>
+              <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
+      )}
+      {editing && edited && (
+        <FormDialog title={`${t('icat.edit')} ${edited.code}`} onClose={() => setEditing(null)}>
+          <form className="form" onSubmit={(e) => { e.preventDefault(); if (editing.name.trim()) void save(edited); }}>
+            <div className="field"><label htmlFor="icat-edit-name">{t('icat.name')}</label><input id="icat-edit-name" value={editing.name} maxLength={255} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+            <div className="field"><label htmlFor="icat-edit-name-ar">{t('icat.nameAr')}</label><input id="icat-edit-name-ar" value={editing.nameAr} maxLength={255} dir="rtl" onChange={(e) => setEditing({ ...editing, nameAr: e.target.value })} /></div>
+            <div className="field">
+              <label htmlFor="icat-edit-parent">{t('icat.parent')}</label>
+              <select id="icat-edit-parent" value={editing.parentId} onChange={(e) => setEditing({ ...editing, parentId: e.target.value })}>
+                <option value="">{t('icat.topLevel')}</option>
+                {parentChoices(list, edited.id).map((p) => <option key={p.id} value={p.id}>{categoryPath(list, p.id, locale)}</option>)}
+              </select>
+            </div>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy || !editing.name.trim()}>{t('icat.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('stk.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
       {!categories && <p className="empty">{t('stk.loading')}</p>}
-      {categories && list.length === 0 && !adding && <p className="empty">{t('icat.empty')}</p>}
+      {categories && list.length === 0 && <p className="empty">{t('icat.empty')}</p>}
       {list.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -115,25 +140,7 @@ export function ItemCategoriesPanel({ token, entityId, categories, canManage, on
               </tr>
             </thead>
             <tbody>
-              {sorted.map((c) => editing?.id === c.id ? (
-                <tr key={c.id}>
-                  <td>
-                    <span className="account-code">{c.code}</span>{' '}
-                    <input aria-label={t('icat.name')} value={editing.name} maxLength={255} autoFocus onChange={(e) => setEditing({ ...editing, name: e.target.value })} />{' '}
-                    <select aria-label={t('icat.parent')} value={editing.parentId} onChange={(e) => setEditing({ ...editing, parentId: e.target.value })}>
-                      <option value="">{t('icat.topLevel')}</option>
-                      {parentChoices(list, c.id).map((p) => <option key={p.id} value={p.id}>{categoryPath(list, p.id, locale)}</option>)}
-                    </select>
-                  </td>
-                  <td><input aria-label={t('icat.nameAr')} value={editing.nameAr} maxLength={255} dir="rtl" onChange={(e) => setEditing({ ...editing, nameAr: e.target.value })} /></td>
-                  <td className="number">{c.items}</td>
-                  <td />
-                  <td className="row-actions">
-                    <button className="button" type="button" disabled={busy || !editing.name.trim()} onClick={() => void save(c)}>{t('icat.save')}</button>
-                    <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('stk.cancel')}</button>
-                  </td>
-                </tr>
-              ) : (
+              {sorted.map((c) => (
                 <tr key={c.id}>
                   <td>{categoryPath(list, c.parentId, locale) && <span className="muted">{categoryPath(list, c.parentId, locale)} › </span>}<span className="account-code">{c.code}</span> {c.name}</td>
                   <td>{c.nameAr ?? ''}</td>

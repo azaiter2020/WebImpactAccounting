@@ -12,6 +12,8 @@ import {
   type LandedCost, type LandedCostForm, type LandedReceipt,
 } from '../lib/landed-costs';
 import { localToday } from '../lib/periods';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -124,14 +126,14 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
     <section className="panel landed-costs">
       <div className="panel-head">
         <h2>{t('lc.title')}</h2>
-        {canPost && !form && (
+        {canPost && (
           <button className="button" type="button" onClick={() => void open()}>
             <Ship size={16} aria-hidden="true" /> {t('lc.new')}
           </button>
         )}
       </div>
       <p className="muted">{t('lc.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
       {posted && (
         <p className="success" role="status">
           {t('lc.posted', { number: posted.landedCostNumber, stock: formatAmount(posted.toStock), cogs: formatAmount(posted.toCostOfSales) })}
@@ -140,122 +142,124 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
       )}
 
       {form && (
-        <form className="form" onSubmit={(e) => void submit(e, true)} noValidate>
-          <div className="field">
-            <label htmlFor="lc-number">{t('lc.number')}</label>
-            <input id="lc-number" value={form.landedCostNumber} maxLength={50} onChange={(e) => change({ landedCostNumber: e.target.value })}
-              placeholder={series?.next} aria-describedby={series ? 'lc-number-hint' : undefined} />
-            {series && <span className="muted" id="lc-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
-          </div>
-          <div className="field">
-            <label htmlFor="lc-date">{t('lc.date')}</label>
-            <input id="lc-date" type="date" value={form.landedCostDate} onChange={(e) => change({ landedCostDate: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="lc-amount">{t('lc.amount')}</label>
-            <input id="lc-amount" inputMode="decimal" value={form.amount} onChange={(e) => change({ amount: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="lc-method">{t('lc.method')}</label>
-            <select id="lc-method" value={form.method} onChange={(e) => change({ method: e.target.value as LandedCostForm['method'] })}>
-              <option value="VALUE">{t('lc.method.VALUE')}</option>
-              <option value="QUANTITY">{t('lc.method.QUANTITY')}</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="lc-account">{t('lc.clearing')}</label>
-            <select id="lc-account" value={form.clearingAccountId} onChange={(e) => change({ clearingAccountId: e.target.value })}>
-              <option value="">{t('lc.choose')}</option>
-              {clearingAccounts(accounts, form.landedCostDate, form.clearingAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-          </div>
-          <div className="field full-line">
-            <label htmlFor="lc-description">{t('lc.description')}</label>
-            <input id="lc-description" value={form.description} maxLength={2000} placeholder={t('lc.descriptionHint')} onChange={(e) => change({ description: e.target.value })} />
-          </div>
-
-          <fieldset className="full-line">
-            <legend>{t('lc.receipts')}</legend>
-            <div className="inline-form">
-              <label htmlFor="lc-from">{t('lc.receivedFrom')}</label>
-              <input id="lc-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-              <span className="muted">{t('lc.receivedTo', { date: form.landedCostDate })}</span>
+        <FormDialog title={t('lc.new')} onClose={() => { setForm(null); setPreview(null); setProblem(''); setReceipts(null); }}>
+          <form className="form" onSubmit={(e) => void submit(e, true)} noValidate>
+            <div className="field">
+              <label htmlFor="lc-number">{t('lc.number')}</label>
+              <input id="lc-number" value={form.landedCostNumber} maxLength={50} onChange={(e) => change({ landedCostNumber: e.target.value })}
+                placeholder={series?.next} aria-describedby={series ? 'lc-number-hint' : undefined} />
+              {series && <span className="muted" id="lc-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
             </div>
-            {receipts && (receipts.length === 0 ? <p className="empty">{t('lc.noReceipts')}</p> : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th><span className="visually-hidden">{t('lc.choose')}</span></th>
-                      <th>{t('stk.mv.date')}</th><th>{t('stk.mv.number')}</th><th>{t('stk.mv.item')}</th><th>{t('stk.mv.warehouse')}</th>
-                      <th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.colValue')}</th><th className="number">{t('lc.landed')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {receipts.map((r) => (
-                      <tr key={r.id}>
-                        <td>
-                          <input type="checkbox" checked={form.receiptIds.includes(r.id)} aria-label={t('lc.pick', { number: r.movementNumber })}
-                            onChange={(e) => toggle(r.id, e.target.checked)} />
-                        </td>
-                        <td className="nowrap">{r.movementDate}</td>
-                        <td>{r.movementNumber}</td>
-                        <td><span className="account-code">{r.itemCode}</span> {itemName(r)}</td>
-                        <td>{r.warehouseCode}</td>
-                        <td className="number">{quantityText(r.quantity)}</td>
-                        <td className="number">{money(r.value)}</td>
-                        <td className="number">{isZeroAmount(r.landed) ? '—' : money(r.landed)}</td>
+            <div className="field">
+              <label htmlFor="lc-date">{t('lc.date')}</label>
+              <input id="lc-date" type="date" value={form.landedCostDate} onChange={(e) => change({ landedCostDate: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="lc-amount">{t('lc.amount')}</label>
+              <input id="lc-amount" inputMode="decimal" value={form.amount} onChange={(e) => change({ amount: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="lc-method">{t('lc.method')}</label>
+              <select id="lc-method" value={form.method} onChange={(e) => change({ method: e.target.value as LandedCostForm['method'] })}>
+                <option value="VALUE">{t('lc.method.VALUE')}</option>
+                <option value="QUANTITY">{t('lc.method.QUANTITY')}</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="lc-account">{t('lc.clearing')}</label>
+              <select id="lc-account" value={form.clearingAccountId} onChange={(e) => change({ clearingAccountId: e.target.value })}>
+                <option value="">{t('lc.choose')}</option>
+                {clearingAccounts(accounts, form.landedCostDate, form.clearingAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+            </div>
+            <div className="field full-line">
+              <label htmlFor="lc-description">{t('lc.description')}</label>
+              <input id="lc-description" value={form.description} maxLength={2000} placeholder={t('lc.descriptionHint')} onChange={(e) => change({ description: e.target.value })} />
+            </div>
+
+            <fieldset className="full-line">
+              <legend>{t('lc.receipts')}</legend>
+              <div className="inline-form">
+                <label htmlFor="lc-from">{t('lc.receivedFrom')}</label>
+                <input id="lc-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+                <span className="muted">{t('lc.receivedTo', { date: form.landedCostDate })}</span>
+              </div>
+              {receipts && (receipts.length === 0 ? <p className="empty">{t('lc.noReceipts')}</p> : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th><span className="visually-hidden">{t('lc.choose')}</span></th>
+                        <th>{t('stk.mv.date')}</th><th>{t('stk.mv.number')}</th><th>{t('stk.mv.item')}</th><th>{t('stk.mv.warehouse')}</th>
+                        <th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.colValue')}</th><th className="number">{t('lc.landed')}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-          </fieldset>
-
-          <FormProblem problem={problem} form="lc" />
-          {preview && (
-            <div className="full-line">
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>{t('stk.mv.number')}</th><th>{t('stk.mv.item')}</th><th>{t('stk.mv.warehouse')}</th>
-                      <th className="number">{t('lc.share')}</th><th className="number">{t('lc.toStock')}</th><th className="number">{t('lc.toCogs')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.receipts.map((l) => {
-                      const chosen = receipts?.find((r) => r.id === l.receiptId);
-                      return (
-                        <tr key={l.receiptId}>
-                          <td>{l.movementNumber}</td>
-                          <td><span className="account-code">{l.itemCode}</span> {chosen ? itemName(chosen) : ''}</td>
-                          <td>{l.warehouseCode}</td>
-                          <td className="number">{money(l.allocated)}</td>
-                          <td className="number">{money(l.toStock)}</td>
-                          <td className="number">{money(l.toCostOfSales)}</td>
+                    </thead>
+                    <tbody>
+                      {receipts.map((r) => (
+                        <tr key={r.id}>
+                          <td>
+                            <input type="checkbox" checked={form.receiptIds.includes(r.id)} aria-label={t('lc.pick', { number: r.movementNumber })}
+                              onChange={(e) => toggle(r.id, e.target.checked)} />
+                          </td>
+                          <td className="nowrap">{r.movementDate}</td>
+                          <td>{r.movementNumber}</td>
+                          <td><span className="account-code">{r.itemCode}</span> {itemName(r)}</td>
+                          <td>{r.warehouseCode}</td>
+                          <td className="number">{quantityText(r.quantity)}</td>
+                          <td className="number">{money(r.value)}</td>
+                          <td className="number">{isZeroAmount(r.landed) ? '—' : money(r.landed)}</td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <th colSpan={3}>{t('rep.total')}</th>
-                      <th className="number">{money(preview.amount)}</th><th className="number">{money(preview.toStock)}</th><th className="number">{money(preview.toCostOfSales)}</th>
-                    </tr>
-                  </tfoot>
-                </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </fieldset>
+
+            <FormProblem problem={problem} form="lc" />
+            {preview && (
+              <div className="full-line">
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('stk.mv.number')}</th><th>{t('stk.mv.item')}</th><th>{t('stk.mv.warehouse')}</th>
+                        <th className="number">{t('lc.share')}</th><th className="number">{t('lc.toStock')}</th><th className="number">{t('lc.toCogs')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.receipts.map((l) => {
+                        const chosen = receipts?.find((r) => r.id === l.receiptId);
+                        return (
+                          <tr key={l.receiptId}>
+                            <td>{l.movementNumber}</td>
+                            <td><span className="account-code">{l.itemCode}</span> {chosen ? itemName(chosen) : ''}</td>
+                            <td>{l.warehouseCode}</td>
+                            <td className="number">{money(l.allocated)}</td>
+                            <td className="number">{money(l.toStock)}</td>
+                            <td className="number">{money(l.toCostOfSales)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <th colSpan={3}>{t('rep.total')}</th>
+                        <th className="number">{money(preview.amount)}</th><th className="number">{money(preview.toStock)}</th><th className="number">{money(preview.toCostOfSales)}</th>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                <p className="muted">{t('lc.previewNote', { account: preview.clearingAccount.code })}</p>
               </div>
-              <p className="muted">{t('lc.previewNote', { account: preview.clearingAccount.code })}</p>
+            )}
+            <div className="actions">
+              <button className="button secondary" type="submit" disabled={busy}>{t('lc.preview')}</button>
+              <button className="button" type="button" disabled={busy || !preview} onClick={(e) => void submit(e, false)}>{t('lc.post')}</button>
+              <button className="button secondary" type="button" onClick={() => { setForm(null); setPreview(null); setProblem(''); setReceipts(null); }}>{t('lc.cancel')}</button>
             </div>
-          )}
-          <div className="actions">
-            <button className="button secondary" type="submit" disabled={busy}>{t('lc.preview')}</button>
-            <button className="button" type="button" disabled={busy || !preview} onClick={(e) => void submit(e, false)}>{t('lc.post')}</button>
-            <button className="button secondary" type="button" onClick={() => { setForm(null); setPreview(null); setProblem(''); setReceipts(null); }}>{t('lc.cancel')}</button>
-          </div>
-        </form>
+          </form>
+        </FormDialog>
       )}
 
       {vouchers && (vouchers.length === 0 ? <p className="empty">{t('lc.empty')}</p> : (

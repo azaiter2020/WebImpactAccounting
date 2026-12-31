@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 import { RateField } from './RateField';
@@ -98,8 +100,8 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
   return (
     <section className="refunds" aria-labelledby={id}>
       <h3 id={id}>{refunds.length > 0 ? t('refund.list', { source: label }) : t(`refund.${kind}.title`)}</h3>
-      {error && <p className="error" role="alert">{error}</p>}
-      {notice && <p className="success" role="status">{notice}</p>}
+      <ScreenMessage text={error} />
+      <ScreenMessage ok text={notice} />
       {refunds.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -120,7 +122,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
           </table>
         </div>
       )}
-      {canRefund && available && !form && (
+      {canRefund && available && (
         <div className="actions">
           <button className="button secondary small" type="button" disabled={busy}
             onClick={() => { setForm(newRefundForm(source, accounts, localToday(new Date()))); setSubmitted(false); setNotice(''); }}>
@@ -129,41 +131,43 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
         </div>
       )}
       {form && (
-        <form className="form" onSubmit={(e) => void submit(e)} noValidate>
-          <p className="muted full-line">{t(`refund.${kind}.intro`, { available: formatAmount(source.available), currency: source.currency, source: label })}</p>
-          <div className="field">
-            <label htmlFor={`${id}-cash`}>{t(`refund.${kind}.cashAccount`)}</label>
-            <select id={`${id}-cash`} value={form.cashAccountId} onChange={(e) => edit({ cashAccountId: e.target.value })}>
-              <option value="">{t('refund.choose')}</option>
-              {fits.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor={`${id}-number`}>{t('refund.number')}</label>
-            <input id={`${id}-number`} value={form.refundNumber} onChange={(e) => edit({ refundNumber: e.target.value })}
-            placeholder={series?.next} aria-describedby={series ? `${id}-number-hint` : undefined} />
-            {series && <span className="muted" id={`${id}-number-hint`}>{t('dseries.leaveEmpty', { next: series.next })}</span>}
-          </div>
-          <div className="field">
-            <label htmlFor={`${id}-date`}>{t('refund.date')}</label>
-            <input id={`${id}-date`} type="date" value={form.date} onChange={(e) => edit({ date: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor={`${id}-amount`}>{t('refund.amount')}</label>
-            <input id={`${id}-amount`} className="number" inputMode="decimal" value={form.amount} onChange={(e) => edit({ amount: e.target.value })} />
-          </div>
-          <RateField id={`${id}-rate`} token={token} currency={source.currency} baseCurrency={baseCurrency} date={form.date}
-            value={form.rate} onChange={(rate) => edit({ rate })} required />
-          <div className="field">
-            <label htmlFor={`${id}-reference`}>{t('refund.reference')}</label>
-            <input id={`${id}-reference`} value={form.reference} onChange={(e) => edit({ reference: e.target.value })} />
-          </div>
-          <FormProblem problem={submitted && problem} form="id" />
-          <div className="actions full-line">
-            <button className="button" type="submit" disabled={busy}>{t(`refund.${kind}.save`)}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t(`refund.${kind}.open`)} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void submit(e)} noValidate>
+            <p className="muted full-line">{t(`refund.${kind}.intro`, { available: formatAmount(source.available), currency: source.currency, source: label })}</p>
+            <div className="field">
+              <label htmlFor={`${id}-cash`}>{t(`refund.${kind}.cashAccount`)}</label>
+              <select id={`${id}-cash`} value={form.cashAccountId} onChange={(e) => edit({ cashAccountId: e.target.value })}>
+                <option value="">{t('refund.choose')}</option>
+                {fits.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-number`}>{t('refund.number')}</label>
+              <input id={`${id}-number`} value={form.refundNumber} onChange={(e) => edit({ refundNumber: e.target.value })}
+              placeholder={series?.next} aria-describedby={series ? `${id}-number-hint` : undefined} />
+              {series && <span className="muted" id={`${id}-number-hint`}>{t('dseries.leaveEmpty', { next: series.next })}</span>}
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-date`}>{t('refund.date')}</label>
+              <input id={`${id}-date`} type="date" value={form.date} onChange={(e) => edit({ date: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-amount`}>{t('refund.amount')}</label>
+              <input id={`${id}-amount`} className="number" inputMode="decimal" value={form.amount} onChange={(e) => edit({ amount: e.target.value })} />
+            </div>
+            <RateField id={`${id}-rate`} token={token} currency={source.currency} baseCurrency={baseCurrency} date={form.date}
+              value={form.rate} onChange={(rate) => edit({ rate })} required />
+            <div className="field">
+              <label htmlFor={`${id}-reference`}>{t('refund.reference')}</label>
+              <input id={`${id}-reference`} value={form.reference} onChange={(e) => edit({ reference: e.target.value })} />
+            </div>
+            <FormProblem problem={submitted && problem} form="id" />
+            <div className="actions full-line">
+              <button className="button" type="submit" disabled={busy}>{t(`refund.${kind}.save`)}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </section>
   );

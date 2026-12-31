@@ -3,6 +3,8 @@
 import { ClipboardList, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { OrderBookPanel } from './OrderBookPanel';
 import { OrderLinesEditor } from './OrderLinesEditor';
@@ -215,7 +217,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const discounts = kind === 'ar';
   const detailDiscounts = discounts && !!selected?.lines.some((l) => Number(l.discount_amount) !== 0);
   const detailWarehouses = !!selected?.lines.some((l) => l.warehouse_id);
-  const newButton = canCreate && !form && (
+  const newButton = canCreate && (
     <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
       <Plus size={16} aria-hidden="true" /> {tr('ord.new')}
     </button>
@@ -238,12 +240,11 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
 
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {form && totals && (
-          <section className="panel no-print">
-            <h2>{editing ? tr('ord.editTitle', { number: editing.order_number }) : tr(`ord.${kind}.newTitle`)}</h2>
+          <FormDialog title={editing ? tr('ord.editTitle', { number: editing.order_number }) : tr(`ord.${kind}.newTitle`)} onClose={() => { setForm(null); setEditing(null); }}>
             <p className="muted">{tr(kind === 'ar' ? 'ord.ar.note' : 'ord.ap.note')}</p>
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
@@ -287,7 +288,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {selected && (
@@ -307,19 +308,23 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
               <dt>{tr('ord.date')}</dt><dd>{selected.order_date}</dd>
               <dt>{tr('ord.deliveryDate')}</dt>
               <dd>
-                {dateEdit !== null ? (
-                  <span className="inline-form">
-                    <input type="date" aria-label={tr('ord.deliveryDate')} min={selected.order_date} value={dateEdit} onChange={(e) => setDateEdit(e.target.value)} />
-                    <button className="button secondary" type="button" disabled={busy} onClick={() => void saveDeliveryDate(selected, dateEdit)}>{tr('ord.saveDeliveryDate')}</button>
-                    <button className="button secondary" type="button" onClick={() => setDateEdit(null)}>{tr('inv.cancel')}</button>
-                  </span>
-                ) : (
-                  <>
-                    {selected.delivery_date ?? <span className="muted">{tr('ord.noDeliveryDate')}</span>}
-                    {canCreate && selected.status === 'DRAFT' && (
-                      <> <button className="link" type="button" onClick={() => setDateEdit(selected.delivery_date ?? '')}>{tr('ord.changeDeliveryDate')}</button></>
-                    )}
-                  </>
+                {selected.delivery_date ?? <span className="muted">{tr('ord.noDeliveryDate')}</span>}
+                {canCreate && selected.status === 'DRAFT' && (
+                  <> <button className="link" type="button" onClick={() => setDateEdit(selected.delivery_date ?? '')}>{tr('ord.changeDeliveryDate')}</button></>
+                )}
+                {dateEdit !== null && (
+                  <FormDialog title={tr('ord.changeDeliveryDate')} onClose={() => setDateEdit(null)}>
+                    <form className="form single" onSubmit={(e) => { e.preventDefault(); void saveDeliveryDate(selected, dateEdit); }}>
+                      <div className="field">
+                        <label htmlFor="ord-date-edit">{tr('ord.deliveryDate')}</label>
+                        <input id="ord-date-edit" type="date" min={selected.order_date} value={dateEdit} onChange={(e) => setDateEdit(e.target.value)} />
+                      </div>
+                      <div className="actions">
+                        <button className="button" type="submit" disabled={busy}>{tr('ord.saveDeliveryDate')}</button>
+                        <button className="button secondary" type="button" onClick={() => setDateEdit(null)}>{tr('inv.cancel')}</button>
+                      </div>
+                    </form>
+                  </FormDialog>
                 )}
               </dd>
               <dt>{tr('inv.subtotal')}</dt><dd>{formatAmount(selected.subtotal)} {selected.currency}</dd>
@@ -364,7 +369,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
             )}
             {ending && (
               <div className="actions">
-                {ending === 'cancel' && !confirmEnd && !form && (
+                {ending === 'cancel' && !confirmEnd && (
                   <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('ord.edit')}</button>
                 )}
                 {confirmEnd ? (

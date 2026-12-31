@@ -3,6 +3,9 @@
 import { Archive, ArchiveRestore, Boxes, Download, Hash, Package, Pencil, Plus, Printer, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
 import { errorText, readApiError } from '../../lib/api-error';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { RenameDialog } from '../../components/RenameDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { CsvImportPanel } from '../../components/CsvImportPanel';
 import { EmptyState } from '../../components/EmptyState';
 import { LandedCostsPanel } from '../../components/LandedCostsPanel';
@@ -257,7 +260,7 @@ export default function InventoryPage() {
 
   const shown = (items ?? []).filter((i) => itemMatches(i, query)
     && (!categoryFilter || inCategory(categories ?? [], i.category_id, categoryFilter)));
-  const newButton = mayCreate && !adding && !importing
+  const newButton = mayCreate && !importing
     ? (
       <>
         <button className="button secondary" type="button" disabled={!entityId} onClick={() => { setImporting(true); setMessage(null); }}><Upload size={16} aria-hidden="true" /> {t('jimp.open')}</button>
@@ -285,7 +288,7 @@ export default function InventoryPage() {
           </div>} />
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
+        <ScreenMessage ok={message?.ok} text={message?.text} />
         <section className="kpi-row kpi-3" aria-label={t('stk.figures')}>
           <StatTile label={t('stk.items')} icon={<Package size={16} />} value={items ? String(items.length) : '—'}
             foot={<span className="muted">{items ? t('stk.activeCount', { n: items.filter((i) => i.is_active).length }) : ''}</span>} />
@@ -319,8 +322,7 @@ export default function InventoryPage() {
         )}
 
         {mayCreate && adding && (
-          <section className="panel">
-            <h2>{t('stk.new')}</h2>
+          <FormDialog title={t('stk.new')} onClose={() => setAdding(false)}>
             <form className="form" onSubmit={createItem}>
               <div className="field"><label htmlFor="code">{t('stk.code')}</label><input id="code" name="code" required={!itemSeries} autoFocus
                 placeholder={itemSeries?.next} aria-describedby={itemSeries ? 'code-hint' : undefined} />
@@ -339,7 +341,7 @@ export default function InventoryPage() {
                 <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {editingItem && entityId && (
@@ -380,10 +382,11 @@ export default function InventoryPage() {
                     <tr key={item.id}>
                       <td><span className="account-code">{item.code}</span></td>
                       <td>
-                        {renamingItem?.id === item.id ? (
-                          <input aria-label={t('stk.name')} value={renamingItem.name} maxLength={255} autoFocus
-                            onChange={(e) => setRenamingItem({ id: item.id, name: e.target.value })} />
-                        ) : <><strong className="cell-title">{item.name}</strong>{item.name_ar && <div className="muted" dir="rtl">{item.name_ar}</div>}</>}
+                        <strong className="cell-title">{item.name}</strong>{item.name_ar && <div className="muted" dir="rtl">{item.name_ar}</div>}
+                        {renamingItem?.id === item.id && (
+                          <RenameDialog code={item.code} label={t('stk.name')} name={renamingItem.name} busy={busy} onChange={(name) => setRenamingItem({ id: item.id, name })}
+                            onSave={(name) => void changeItem(item, { name }, 'stk.item.renamed')} onClose={() => setRenamingItem(null)} />
+                        )}
                       </td>
                       <td>{item.category_id ? categoryPath(categories ?? [], item.category_id, locale) : <span className="muted">—</span>}</td>
                       <td>{typeLabel(item.item_type)}{item.production_role && <span className="muted"> · {t(`stk.role.${item.production_role}`)}</span>}</td>
@@ -396,13 +399,6 @@ export default function InventoryPage() {
                       <td><span className={`state ${item.is_active ? 'tone-success' : 'tone-neutral'}`}>{item.is_active ? t('stk.active') : t('stk.inactive')}</span></td>
                       {mayCreate && (
                         <td className="row-actions item-actions">
-                          {renamingItem?.id === item.id ? (
-                            <>
-                              <button className="button" type="button" disabled={busy || !renamingItem.name.trim()}
-                                onClick={() => void changeItem(item, { name: renamingItem.name.trim() }, 'stk.item.renamed')}>{t('stk.wh.saveName')}</button>
-                              <button className="button secondary" type="button" onClick={() => setRenamingItem(null)}>{t('stk.cancel')}</button>
-                            </>
-                          ) : (
                             <>
                               <button className="button secondary" type="button" onClick={() => { setEditingItem(item); setMessage(null); }}>{t('stk.ia.edit')}</button>
                               <span className="nowrap"><button className="icon-button" type="button" disabled={busy} title={t('stk.wh.rename')} aria-label={`${t('stk.wh.rename')} ${item.code}`}
@@ -413,7 +409,6 @@ export default function InventoryPage() {
                                 {item.is_active ? <Archive size={16} aria-hidden="true" /> : <ArchiveRestore size={16} aria-hidden="true" />}
                               </button></span>
                             </>
-                          )}
                         </td>
                       )}
                     </tr>
@@ -666,10 +661,10 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }:
     <section className="panel">
       <h2>{t('stk.acc.title')}</h2>
       <p className="muted">{t('stk.acc.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
       {saved === undefined && !error && <p className="empty">{t('stk.acc.loading')}</p>}
-      {saved === null && !editing && <p className="empty">{t('stk.acc.none')}</p>}
-      {saved && !editing && (
+      {saved === null && <p className="empty">{t('stk.acc.none')}</p>}
+      {saved && (
         <dl className="facts">
           <dt>{t('stk.acc.grni')}</dt><dd>{accounts ? accountLabel(accounts, saved.grniAccountId, locale) : '…'}</dd>
           <dt>{t('stk.acc.adjustment')}</dt><dd>{accounts ? accountLabel(accounts, saved.adjustmentAccountId, locale) : '…'}</dd>
@@ -677,7 +672,7 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }:
           <dd>{saved.priceVarianceAccountId ? (accounts ? accountLabel(accounts, saved.priceVarianceAccountId, locale) : '…') : <span className="muted">{t('stk.acc.varianceNone')}</span>}</dd>
         </dl>
       )}
-      {canEdit && saved !== undefined && !editing && (
+      {canEdit && saved !== undefined && (
         <div className="actions">
           <button className="button secondary" type="button" onClick={() => { setForm(saved ?? EMPTY_ACCOUNTS); setError(''); setEditing(true); }}>
             {saved ? t('stk.acc.change') : t('stk.acc.set')}
@@ -685,36 +680,38 @@ function InventoryAccountsPanel({ token, entityId, accounts, canEdit, onSaved }:
         </div>
       )}
       {editing && (
-        <form className="form" onSubmit={(e) => void save(e)}>
-          <div className="field">
-            <label htmlFor="stock-grni">{t('stk.acc.grni')}</label>
-            <select id="stock-grni" required value={form.grniAccountId} onChange={(e) => setForm({ ...form, grniAccountId: e.target.value })}>
-              <option value="">{t('fx.chooseAccount')}</option>
-              {postableAccounts(grniCandidates, undefined, form.grniAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-            {accounts !== null && grniCandidates.length === 0 && <p className="error">{t('stk.acc.noGrni')}</p>}
-          </div>
-          <div className="field">
-            <label htmlFor="stock-adjustment">{t('stk.acc.adjustment')}</label>
-            <select id="stock-adjustment" required value={form.adjustmentAccountId} onChange={(e) => setForm({ ...form, adjustmentAccountId: e.target.value })}>
-              <option value="">{t('fx.chooseAccount')}</option>
-              {postableAccounts(adjustmentCandidates, undefined, form.adjustmentAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-            {accounts !== null && adjustmentCandidates.length === 0 && <p className="error">{t('stk.acc.noAdjustment')}</p>}
-          </div>
-          <div className="field">
-            <label htmlFor="stock-variance">{t('stk.acc.variance')}</label>
-            <select id="stock-variance" value={form.priceVarianceAccountId ?? ''} onChange={(e) => setForm({ ...form, priceVarianceAccountId: e.target.value || null })}>
-              <option value="">{t('stk.acc.noVarianceOption')}</option>
-              {postableAccounts(varianceCandidates, undefined, form.priceVarianceAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-            {accounts !== null && varianceCandidates.length === 0 && <p className="error">{t('stk.acc.noVariance')}</p>}
-          </div>
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('stk.acc.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setEditing(false)}>{t('fx.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('stk.acc.title')} onClose={() => setEditing(false)}>
+          <form className="form" onSubmit={(e) => void save(e)}>
+            <div className="field">
+              <label htmlFor="stock-grni">{t('stk.acc.grni')}</label>
+              <select id="stock-grni" required value={form.grniAccountId} onChange={(e) => setForm({ ...form, grniAccountId: e.target.value })}>
+                <option value="">{t('fx.chooseAccount')}</option>
+                {postableAccounts(grniCandidates, undefined, form.grniAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+              {accounts !== null && grniCandidates.length === 0 && <p className="error">{t('stk.acc.noGrni')}</p>}
+            </div>
+            <div className="field">
+              <label htmlFor="stock-adjustment">{t('stk.acc.adjustment')}</label>
+              <select id="stock-adjustment" required value={form.adjustmentAccountId} onChange={(e) => setForm({ ...form, adjustmentAccountId: e.target.value })}>
+                <option value="">{t('fx.chooseAccount')}</option>
+                {postableAccounts(adjustmentCandidates, undefined, form.adjustmentAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+              {accounts !== null && adjustmentCandidates.length === 0 && <p className="error">{t('stk.acc.noAdjustment')}</p>}
+            </div>
+            <div className="field">
+              <label htmlFor="stock-variance">{t('stk.acc.variance')}</label>
+              <select id="stock-variance" value={form.priceVarianceAccountId ?? ''} onChange={(e) => setForm({ ...form, priceVarianceAccountId: e.target.value || null })}>
+                <option value="">{t('stk.acc.noVarianceOption')}</option>
+                {postableAccounts(varianceCandidates, undefined, form.priceVarianceAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+              {accounts !== null && varianceCandidates.length === 0 && <p className="error">{t('stk.acc.noVariance')}</p>}
+            </div>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('stk.acc.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setEditing(false)}>{t('fx.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </section>
   );

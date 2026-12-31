@@ -14,6 +14,8 @@ import { localToday } from '../lib/periods';
 import { projectStatementHref } from '../lib/project-statement-print';
 import { isZeroAmount } from '../lib/amounts';
 import { sourceLabel } from '../lib/reports';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { useSession } from './SessionProvider';
@@ -190,7 +192,7 @@ export function ProjectProfitPanel({ token, entityId }: { token: string | null; 
           <button type="button" className="button secondary" disabled={!report} onClick={exportCsv}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
         </div>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
       {report && <>
         <p className="muted">{t('p4.pp.intro')} {t('cash.currency', { currency: report.currency })}</p>
         {report.projects.length === 0 ? <p className="empty">{t('p4.pp.empty')}</p> : (
@@ -255,7 +257,7 @@ function ProjectLinesRow({ token, entityId, projectId, fromDate, toDate, colSpan
   return (
     <tr className="inline-row drill-row">
       <td colSpan={colSpan}>
-        {error && <p className="error" role="alert">{error}</p>}
+        <ScreenMessage text={error} />
         {!data && !error && <p className="muted">{t('rep.loadingLines')}</p>}
         {data && (
           <div className="drill">
@@ -344,11 +346,11 @@ function ProjectTasks({ token, entityId, project, manage, notify }: {
     <div className="project-tasks">
       <div className="panel-head">
         <h3>{t('prj.tasks')}</h3>
-        {manage && project.status === 'ACTIVE' && !adding && <button type="button" className="button secondary" onClick={() => setAdding(true)}>{t('prj.addTask')}</button>}
+        {manage && project.status === 'ACTIVE' && <button type="button" className="button secondary" onClick={() => setAdding(true)}>{t('prj.addTask')}</button>}
       </div>
       {tasks === null && <p className="muted">{t('prj.loadingTasks')}</p>}
       {tasks === 'failed' && <p className="error" role="alert">{t('prj.err.tasks')}</p>}
-      {Array.isArray(tasks) && tasks.length === 0 && !adding && <p className="muted">{t('prj.noTasks')}</p>}
+      {Array.isArray(tasks) && tasks.length === 0 && <p className="muted">{t('prj.noTasks')}</p>}
       {Array.isArray(tasks) && tasks.length > 0 && (
         <table className="project-costs">
           <thead><tr>
@@ -379,16 +381,18 @@ function ProjectTasks({ token, entityId, project, manage, notify }: {
         </table>
       )}
       {adding && (
-        <form className="inline-form" onSubmit={(e) => void add(e)}>
-          <label htmlFor={`${id}-code`}>{t('p4.col.code')}</label>
-          <input id={`${id}-code`} name="code" required maxLength={50} />
-          <label htmlFor={`${id}-name`}>{t('p4.name')}</label>
-          <input id={`${id}-name`} name="name" required maxLength={255} />
-          <label htmlFor={`${id}-budget`}>{t('p4.budget')}</label>
-          <input id={`${id}-budget`} name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" />
-          <button className="button" type="submit" disabled={busy}>{t('prj.saveTask')}</button>
-          <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
-        </form>
+        <FormDialog title={t('prj.addTask')} onClose={() => setAdding(false)}>
+          <form className="inline-form" onSubmit={(e) => void add(e)}>
+            <label htmlFor={`${id}-code`}>{t('p4.col.code')}</label>
+            <input id={`${id}-code`} name="code" required maxLength={50} />
+            <label htmlFor={`${id}-name`}>{t('p4.name')}</label>
+            <input id={`${id}-name`} name="name" required maxLength={255} />
+            <label htmlFor={`${id}-budget`}>{t('p4.budget')}</label>
+            <input id={`${id}-budget`} name="budgetAmount" type="number" min="0" step="0.0001" defaultValue="0" />
+            <button className="button" type="submit" disabled={busy}>{t('prj.saveTask')}</button>
+            <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
+          </form>
+        </FormDialog>
       )}
     </div>
   );

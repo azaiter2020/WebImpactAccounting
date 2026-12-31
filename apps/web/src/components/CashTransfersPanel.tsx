@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { ArrowRightLeft, Paperclip } from 'lucide-react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { LoadProblem } from './LoadProblem';
@@ -95,7 +97,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
     <section className="panel">
       <div className="panel-head">
         <h2>{t('xfer.title')}</h2>
-        {canTransfer && !form && (
+        {canTransfer && (
           <button className="button secondary" type="button" onClick={() => void open()}>
             <ArrowRightLeft size={16} aria-hidden="true" /> {t('xfer.new')}
           </button>
@@ -103,48 +105,50 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
       </div>
       <p className="muted">{t('xfer.intro')}</p>
       <LoadProblem loads={loads} />
-      {message && (message.ok ? <p className="success" role="status">{message.text}</p> : <FormProblem problem={message} form="xfer" className="error" />)}
+      {message && (message.ok ? <ScreenMessage ok text={message.text} /> : <FormProblem problem={message} form="xfer" className="error" />)}
 
       {form && (
-        <form className="form" onSubmit={(e) => void send(e)} noValidate>
-          <div className="field">
-            <label htmlFor="xfer-from">{t('xfer.from')}</label>
-            <select id="xfer-from" value={form.fromAccountId}
-              onChange={(e) => {
-                const next = active.find((a) => a.id === e.target.value);
-                const keep = active.find((a) => a.id === form.toAccountId && a.id !== next?.id && a.currency === next?.currency);
-                edit({ fromAccountId: e.target.value, toAccountId: keep ? keep.id : '' });
-              }}>
-              <option value="">{t('xfer.choose')}</option>
-              {active.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name} ({a.currency})</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="xfer-to">{t('xfer.to')}</label>
-            <select id="xfer-to" value={form.toAccountId} onChange={(e) => edit({ toAccountId: e.target.value })}>
-              <option value="">{t('xfer.choose')}</option>
-              {targets.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name} ({a.currency})</option>)}
-            </select>
-          </div>
-          <div className="field"><label htmlFor="xfer-number">{t('xfer.number')}</label><input id="xfer-number" maxLength={100} value={form.transferNumber} onChange={(e) => edit({ transferNumber: e.target.value })}
-            placeholder={series?.next} aria-describedby={series ? "xfer-number-hint" : undefined} />
-            {series && <span className="muted" id="xfer-number-hint">{t("dseries.leaveEmpty", { next: series.next })}</span>}</div>
-          <div className="field"><label htmlFor="xfer-date">{t('xfer.date')}</label><input id="xfer-date" type="date" value={form.transferDate} onChange={(e) => edit({ transferDate: e.target.value })} /></div>
-          <div className="field">
-            <label htmlFor="xfer-amount">{currency ? t('xfer.amountIn', { currency }) : t('xfer.amount')}</label>
-            <input id="xfer-amount" inputMode="decimal" value={form.amount} onChange={(e) => edit({ amount: e.target.value })} />
-          </div>
-          <RateField id="xfer-rate" token={token} currency={currency} baseCurrency={baseCurrency} date={form.transferDate}
-            value={form.rate} onChange={(rate) => edit({ rate })} required />
-          <div className="field"><label htmlFor="xfer-reference">{t('xfer.reference')}</label><input id="xfer-reference" maxLength={255} value={form.reference} onChange={(e) => edit({ reference: e.target.value })} /></div>
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('xfer.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('stk.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('xfer.new')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void send(e)} noValidate>
+            <div className="field">
+              <label htmlFor="xfer-from">{t('xfer.from')}</label>
+              <select id="xfer-from" value={form.fromAccountId}
+                onChange={(e) => {
+                  const next = active.find((a) => a.id === e.target.value);
+                  const keep = active.find((a) => a.id === form.toAccountId && a.id !== next?.id && a.currency === next?.currency);
+                  edit({ fromAccountId: e.target.value, toAccountId: keep ? keep.id : '' });
+                }}>
+                <option value="">{t('xfer.choose')}</option>
+                {active.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name} ({a.currency})</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="xfer-to">{t('xfer.to')}</label>
+              <select id="xfer-to" value={form.toAccountId} onChange={(e) => edit({ toAccountId: e.target.value })}>
+                <option value="">{t('xfer.choose')}</option>
+                {targets.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name} ({a.currency})</option>)}
+              </select>
+            </div>
+            <div className="field"><label htmlFor="xfer-number">{t('xfer.number')}</label><input id="xfer-number" maxLength={100} value={form.transferNumber} onChange={(e) => edit({ transferNumber: e.target.value })}
+              placeholder={series?.next} aria-describedby={series ? "xfer-number-hint" : undefined} />
+              {series && <span className="muted" id="xfer-number-hint">{t("dseries.leaveEmpty", { next: series.next })}</span>}</div>
+            <div className="field"><label htmlFor="xfer-date">{t('xfer.date')}</label><input id="xfer-date" type="date" value={form.transferDate} onChange={(e) => edit({ transferDate: e.target.value })} /></div>
+            <div className="field">
+              <label htmlFor="xfer-amount">{currency ? t('xfer.amountIn', { currency }) : t('xfer.amount')}</label>
+              <input id="xfer-amount" inputMode="decimal" value={form.amount} onChange={(e) => edit({ amount: e.target.value })} />
+            </div>
+            <RateField id="xfer-rate" token={token} currency={currency} baseCurrency={baseCurrency} date={form.transferDate}
+              value={form.rate} onChange={(rate) => edit({ rate })} required />
+            <div className="field"><label htmlFor="xfer-reference">{t('xfer.reference')}</label><input id="xfer-reference" maxLength={255} value={form.reference} onChange={(e) => edit({ reference: e.target.value })} /></div>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('xfer.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('stk.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
-      {transfers && transfers.length === 0 && !form && <p className="empty">{t('xfer.none')}</p>}
+      {transfers && transfers.length === 0 && <p className="empty">{t('xfer.none')}</p>}
       {transfers && transfers.length > 0 && (
         <div className="table-wrap">
           <table>

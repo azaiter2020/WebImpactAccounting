@@ -15,6 +15,8 @@ import { listCashAccounts, type CashAccount } from '../lib/ar-ap';
 import { localToday } from '../lib/periods';
 import { transferPrintHref } from '../lib/transfer-print';
 import { chequeRegisterHref } from '../lib/cheque-register-print';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { FormProblem } from './FormProblem';
 import { problemIn } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -148,8 +150,8 @@ export function ChequesPanel() {
           <input type="checkbox" checked={outstandingOnly} onChange={(e) => setOutstandingOnly(e.target.checked)} /> {t('chq.outstandingOnly')}
         </label>
       </form>
-      {error && <p className="error" role="alert">{error}</p>}
-      {notice && <p className="success" role="status">{notice}</p>}
+      <ScreenMessage text={error} />
+      <ScreenMessage ok text={notice} />
       {shown && shown.cheques.length === 0 && <p className="empty">{t('chq.none')}</p>}
       {shown && shown.cheques.length > 0 && (
         <div className="table-wrap">
@@ -212,37 +214,38 @@ export function ChequesPanel() {
         </div>
       )}
       {selecting && deposit && holding && (
-        <form className="form" onSubmit={(e) => void makeDeposit(e)} noValidate aria-labelledby="chq-deposit-title">
-          <h3 id="chq-deposit-title" className="full-line">{t('chq.depositTitle', { count: String(picked.length), amount: formatAmount(holding.total), currency: holding.currency })}</h3>
-          <p className="muted full-line">{t('chq.depositText')}</p>
-          <div className="field">
-            <label htmlFor="chq-dep-account">{t('chq.depositInto')}</label>
-            <select id="chq-dep-account" value={deposit.toAccountId} onChange={(e) => setDeposit({ ...deposit, toAccountId: e.target.value })}>
-              <option value="">{t('chq.depositChoose')}</option>
-              {banks.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="chq-dep-date">{t('chq.depositDate')}</label>
-            <input id="chq-dep-date" type="date" value={deposit.date} onChange={(e) => setDeposit({ ...deposit, date: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="chq-dep-number">{t('chq.depositNumber')}</label>
-            <input id="chq-dep-number" maxLength={100} value={deposit.depositNumber} onChange={(e) => setDeposit({ ...deposit, depositNumber: e.target.value })}
-            placeholder={series?.next} aria-describedby={series ? 'chq-dep-number-hint' : undefined} />
-            {series && <span className="muted" id={'chq-dep-number-hint'}>{t('dseries.leaveEmpty', { next: series.next })}</span>}
-          </div>
-          <div className="field">
-            <label htmlFor="chq-dep-reference">{t('chq.depositReference')}</label>
-            <input id="chq-dep-reference" maxLength={255} value={deposit.reference} onChange={(e) => setDeposit({ ...deposit, reference: e.target.value })} />
-          </div>
-          {banks.length === 0 && <p className="muted full-line">{t('chq.depositNoBank', { currency: holding.currency })}</p>}
-          {depositTried && depositIssue && <FormProblem form="chq-dep" problem={problemIn(depositIssue === 'chq.depositNeedsAccount' ? 'account' : depositIssue === 'chq.depositNeedsNumber' ? 'number' : 'date', t(depositIssue))} />}
-          <div className="actions full-line">
-            <button className="button" type="submit" disabled={busy}>{t('chq.depositSave')}</button>
-            <button className="button secondary" type="button" disabled={busy} onClick={() => setDeposit(null)}>{t('inv.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('chq.depositTitle', { count: String(picked.length), amount: formatAmount(holding.total), currency: holding.currency })} onClose={() => setDeposit(null)}>
+          <form className="form" onSubmit={(e) => void makeDeposit(e)} noValidate>
+            <p className="muted full-line">{t('chq.depositText')}</p>
+            <div className="field">
+              <label htmlFor="chq-dep-account">{t('chq.depositInto')}</label>
+              <select id="chq-dep-account" value={deposit.toAccountId} onChange={(e) => setDeposit({ ...deposit, toAccountId: e.target.value })}>
+                <option value="">{t('chq.depositChoose')}</option>
+                {banks.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="chq-dep-date">{t('chq.depositDate')}</label>
+              <input id="chq-dep-date" type="date" value={deposit.date} onChange={(e) => setDeposit({ ...deposit, date: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="chq-dep-number">{t('chq.depositNumber')}</label>
+              <input id="chq-dep-number" maxLength={100} value={deposit.depositNumber} onChange={(e) => setDeposit({ ...deposit, depositNumber: e.target.value })}
+              placeholder={series?.next} aria-describedby={series ? 'chq-dep-number-hint' : undefined} />
+              {series && <span className="muted" id={'chq-dep-number-hint'}>{t('dseries.leaveEmpty', { next: series.next })}</span>}
+            </div>
+            <div className="field">
+              <label htmlFor="chq-dep-reference">{t('chq.depositReference')}</label>
+              <input id="chq-dep-reference" maxLength={255} value={deposit.reference} onChange={(e) => setDeposit({ ...deposit, reference: e.target.value })} />
+            </div>
+            {banks.length === 0 && <p className="muted full-line">{t('chq.depositNoBank', { currency: holding.currency })}</p>}
+            {depositTried && depositIssue && <FormProblem form="chq-dep" problem={problemIn(depositIssue === 'chq.depositNeedsAccount' ? 'account' : depositIssue === 'chq.depositNeedsNumber' ? 'number' : 'date', t(depositIssue))} />}
+            <div className="actions full-line">
+              <button className="button" type="submit" disabled={busy}>{t('chq.depositSave')}</button>
+              <button className="button secondary" type="button" disabled={busy} onClick={() => setDeposit(null)}>{t('inv.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
       {shown && shown.totals.length > 0 && (
         <p className="muted">{shown.totals.map((x) => t('chq.total', { count: String(x.count), amount: formatAmount(x.amount), currency: x.currency })

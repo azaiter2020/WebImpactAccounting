@@ -2,6 +2,7 @@
 
 import { Factory, Layers, PackageCheck, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { EmptyState } from '../../components/EmptyState';
 import { LoadProblem } from '../../components/LoadProblem';
 import { useLocale } from '../../components/LocaleProvider';
@@ -121,7 +122,7 @@ export default function ManufacturingPage() {
   const wipTotal = sumAmounts(active.map((o) => o.wip_value));
   const completed = (orders ?? []).filter((o) => o.status === 'COMPLETED');
   const madeValue = sumAmounts(completed.map((o) => o.finished_value ?? '0'));
-  const newButton = section === 'orders' && may.create && !adding
+  const newButton = section === 'orders' && may.create
     ? <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setOpen(null); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {t('mf.order.new')}</button>
     : undefined;
 
@@ -144,7 +145,7 @@ export default function ManufacturingPage() {
         <PageHeader screen="manufacturing" title="Manufacturing" actions={newButton} />
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
+        <ScreenMessage ok={message?.ok} text={message?.text} />
         {settings === null && section !== 'wip' && (
           <p className="warning-text">{t('mf.acc.missing')} {mayManageAccounts && <button className="link-button" type="button" onClick={() => setSection('wip')}>{t('mf.acc.setUp')}</button>}</p>
         )}

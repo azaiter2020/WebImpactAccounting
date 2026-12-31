@@ -4,6 +4,8 @@ import { FileInput, FileOutput, Paperclip, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { withFileCount } from '../lib/attachments';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { CreditNotesPanel } from './CreditNotesPanel';
 import { ApplyCreditsPanel } from './ApplyCreditsPanel';
@@ -405,7 +407,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             <Link className="button secondary" href={kind === 'ar' ? '/ar' : '/ap'}>{tr(`party.${kind}.list`)}</Link>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/receipts' : '/ap/payments'}>{tr(`inv.${kind}.settlements`)}</Link>
             <Link className="button secondary" href={`/${kind}/recurring`}>{tr(`ri.${kind}.listTitle`)}</Link>
-            {allowed.create && !form && (
+            {allowed.create && (
               <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
                 <Plus size={16} aria-hidden="true" /> {tr('inv.new')}
               </button>
@@ -415,11 +417,10 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         <SessionNotice />
         <LoadProblem loads={loads} />
         <FormProblem problem={error} form="post" className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
         {form && totals && (
-          <section className="panel no-print">
-            <h2>{editingId ? tr('inv.editTitle', { number: form.invoiceNumber }) : tr(`inv.${kind}.newTitle`)}</h2>
+          <FormDialog title={editingId ? tr('inv.editTitle', { number: form.invoiceNumber }) : tr(`inv.${kind}.newTitle`)} onClose={closeForm}>
             {billing && !editingId && (
               <p className="muted">
                 {tr('inv.fromOrder', { order: billing.number })}{billing.inexact ? ` ${tr('inv.fromOrderRounded')}` : ''}
@@ -579,7 +580,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 <button className="button secondary" type="button" onClick={closeForm}>{tr('inv.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {selected && (
@@ -713,7 +714,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 <p className="muted">{tr('inv.ownWork')}</p>
               )
             )}
-            {allowed.create && isEditableInvoice(selected) && !form && (
+            {allowed.create && isEditableInvoice(selected) && (
               <div className="actions">
                 <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('inv.edit')}</button>
                 {confirmDelete ? (
@@ -786,7 +787,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
             ? <p className="empty">{tr('inv.noMatch')}</p>
             : (
               <EmptyState icon={kind === 'ar' ? FileOutput : FileInput} title={tr('inv.none')}
-                action={allowed.create && !form ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> {tr('inv.new')}</button> : undefined}>
+                action={allowed.create ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> {tr('inv.new')}</button> : undefined}>
                 {tr(`inv.${kind}.emptyText`)}
               </EmptyState>
             ))}

@@ -12,6 +12,8 @@ import {
 } from '../lib/project-time';
 import { today } from '../lib/reconciliation';
 import { timesheetPrintHref } from '../lib/timesheet-print';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { ConfirmButton } from './ConfirmButton';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
@@ -127,7 +129,7 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
             <option value="">{t('ptime.allProjects')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.code} {projectName(p, locale)}</option>)}
           </select>
-          {canRecord && open.length > 0 && !form && (
+          {canRecord && open.length > 0 && (
             <button className="button" type="button" onClick={() => { setForm({ id: null, key: crypto.randomUUID(), f: blankTime(today(), projectId && open.some((p) => p.id === projectId) ? projectId : '') }); setProblem(''); }}>
               <Plus size={16} aria-hidden="true" /> {t('ptime.record')}
             </button>
@@ -135,41 +137,42 @@ export function ProjectTimePanel({ token, entityId, projects, userId, canRecord,
         </div>
       </div>
       <p className="muted">{t('ptime.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
 
       {form && (
-        <form className="form" noValidate onSubmit={(e) => void save(e)} aria-label={t(form.id ? 'ptime.changeTitle' : 'ptime.recordTitle')}>
-          <h3 className="full-line">{t(form.id ? 'ptime.changeTitle' : 'ptime.recordTitle')}</h3>
-          <div className="field">
-            <label htmlFor="ptime-f-employee">{t('leave.employee')}</label>
-            <select id="ptime-f-employee" value={form.f.employeeId} onChange={(e) => set({ employeeId: e.target.value })}>
-              <option value="">{t('ptime.chooseEmployee')}</option>
-              {workers.map((w) => <option key={w.id} value={w.id}>{w.number} {name(w)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="ptime-f-project">{t('p4.project')}</label>
-            <select id="ptime-f-project" value={form.f.projectId} onChange={(e) => set({ projectId: e.target.value, taskId: '' })}>
-              <option value="">{t('p4.chooseProject')}</option>
-              {open.map((p) => <option key={p.id} value={p.id}>{p.code} {projectName(p, locale)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="ptime-f-task">{t('ptime.task')}</label>
-            <select id="ptime-f-task" value={form.f.taskId} onChange={(e) => set({ taskId: e.target.value })} disabled={tasks.length === 0}>
-              <option value="">{t('ptime.noTask')}</option>
-              {tasks.map((k) => <option key={k.id} value={k.id}>{k.code} {k.name}</option>)}
-            </select>
-          </div>
-          <div className="field"><label htmlFor="ptime-f-date">{t('ptime.date')}</label><input id="ptime-f-date" type="date" value={form.f.workDate} onChange={(e) => set({ workDate: e.target.value })} /></div>
-          <div className="field"><label htmlFor="ptime-f-hours">{t('ptime.hours')}</label><input id="ptime-f-hours" inputMode="decimal" value={form.f.hours} onChange={(e) => set({ hours: e.target.value })} /></div>
-          <div className="field full-line"><label htmlFor="ptime-f-note">{t('leave.note')}</label><input id="ptime-f-note" maxLength={500} value={form.f.note} onChange={(e) => set({ note: e.target.value })} /></div>
-          <FormProblem problem={problem} form="ptime-f" className="warning-text full-line" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t(form.id ? 'ptime.saveChange' : 'ptime.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t(form.id ? 'ptime.changeTitle' : 'ptime.recordTitle')} onClose={() => setForm(null)}>
+          <form className="form" noValidate onSubmit={(e) => void save(e)} aria-label={t(form.id ? 'ptime.changeTitle' : 'ptime.recordTitle')}>
+            <div className="field">
+              <label htmlFor="ptime-f-employee">{t('leave.employee')}</label>
+              <select id="ptime-f-employee" value={form.f.employeeId} onChange={(e) => set({ employeeId: e.target.value })}>
+                <option value="">{t('ptime.chooseEmployee')}</option>
+                {workers.map((w) => <option key={w.id} value={w.id}>{w.number} {name(w)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="ptime-f-project">{t('p4.project')}</label>
+              <select id="ptime-f-project" value={form.f.projectId} onChange={(e) => set({ projectId: e.target.value, taskId: '' })}>
+                <option value="">{t('p4.chooseProject')}</option>
+                {open.map((p) => <option key={p.id} value={p.id}>{p.code} {projectName(p, locale)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="ptime-f-task">{t('ptime.task')}</label>
+              <select id="ptime-f-task" value={form.f.taskId} onChange={(e) => set({ taskId: e.target.value })} disabled={tasks.length === 0}>
+                <option value="">{t('ptime.noTask')}</option>
+                {tasks.map((k) => <option key={k.id} value={k.id}>{k.code} {k.name}</option>)}
+              </select>
+            </div>
+            <div className="field"><label htmlFor="ptime-f-date">{t('ptime.date')}</label><input id="ptime-f-date" type="date" value={form.f.workDate} onChange={(e) => set({ workDate: e.target.value })} /></div>
+            <div className="field"><label htmlFor="ptime-f-hours">{t('ptime.hours')}</label><input id="ptime-f-hours" inputMode="decimal" value={form.f.hours} onChange={(e) => set({ hours: e.target.value })} /></div>
+            <div className="field full-line"><label htmlFor="ptime-f-note">{t('leave.note')}</label><input id="ptime-f-note" maxLength={500} value={form.f.note} onChange={(e) => set({ note: e.target.value })} /></div>
+            <FormProblem problem={problem} form="ptime-f" className="warning-text full-line" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t(form.id ? 'ptime.saveChange' : 'ptime.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       <div className="panel-head">

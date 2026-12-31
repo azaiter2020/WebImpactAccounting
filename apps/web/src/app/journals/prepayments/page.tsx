@@ -3,6 +3,8 @@
 import { CalendarRange, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
 import { AppLink } from '../../../components/AppLink';
@@ -149,7 +151,7 @@ export default function PrepaymentsPage() {
     }
   }
 
-  const newButton = may.manage && !editor
+  const newButton = may.manage
     ? <button className="button" type="button" disabled={!entityId} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> {t('amz.new')}</button>
     : undefined;
 
@@ -170,12 +172,11 @@ export default function PrepaymentsPage() {
       <main className="main">
         <PageHeader screen="amortization" title="Prepayments & deferrals" actions={newButton} />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {editor && accounts && (
-          <section className="panel">
-            <h2>{editor.kind === 'new' ? t('amz.newTitle') : t('amz.editTitle', { code: editor.s.code })}</h2>
+          <FormDialog title={editor.kind === 'new' ? t('amz.newTitle') : t('amz.editTitle', { code: editor.s.code })} onClose={() => setEditor(null)}>
             <p className="muted">{t('amz.formIntro')}</p>
             <ScheduleFields form={editor.form} accounts={accounts} onChange={(form) => setEditor({ ...editor, form })} />
             <FormProblem problem={submitted && problem} form="amz" className="error" />
@@ -183,10 +184,10 @@ export default function PrepaymentsPage() {
               <button className="button" type="button" disabled={busy} onClick={() => void save()}>{t('amz.save')}</button>
               <button className="button secondary" type="button" onClick={() => setEditor(null)}>{t('amz.close')}</button>
             </div>
-          </section>
+          </FormDialog>
         )}
 
-        {selected && !editor && (
+        {selected && (
           <section ref={recordPanel} className="panel run-view">
             <div className="panel-head">
               <h2>{selected.code} · {selected.description}</h2>

@@ -2,6 +2,8 @@
 
 import { Plus, Printer, Repeat } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { EmptyState } from '../../../components/EmptyState';
 import { JournalEditor } from '../../../components/JournalEditor';
 import { AppLink } from '../../../components/AppLink';
@@ -175,7 +177,7 @@ export default function RecurringJournalsPage() {
   }
 
   const statusLabel = (s: RecurringStatus) => t(`rj.status.${s}` as MessageKey);
-  const newButton = mayManage && !editor
+  const newButton = mayManage
     ? <button className="button" type="button" disabled={!entityId} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> {t('rj.new')}</button>
     : undefined;
 
@@ -199,12 +201,11 @@ export default function RecurringJournalsPage() {
           {newButton}
         </>} />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {editor && currency && accounts && currencies && dimensions && (
-          <section className="panel no-print">
-            <h2>{editor.kind === 'new' ? t('rj.newTitle') : t('rj.editTitle', { code: editor.t.code })}</h2>
+          <FormDialog title={editor.kind === 'new' ? t('rj.newTitle') : t('rj.editTitle', { code: editor.t.code })} onClose={() => setEditor(null)}>
             <p className="muted">{t('rj.formIntro')}</p>
             <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions} parties={parties}
               token={token} busy={busy} locale={locale} t={t}
@@ -216,10 +217,10 @@ export default function RecurringJournalsPage() {
               extraFields={<ScheduleFields schedule={editor.schedule} isNew={editor.kind === 'new'}
                 onChange={(schedule) => setEditor({ ...editor, schedule })} />} />
             <FormProblem problem={submitted && problem} form={scheduling ? 'rj' : 'je'} className="error" />
-          </section>
+          </FormDialog>
         )}
 
-        {selected && !editor && (
+        {selected && (
           <section ref={recordPanel} className="panel run-view">
             <div className="panel-head">
               <h2>{selected.code} · {selected.name}</h2>

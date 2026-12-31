@@ -1,7 +1,10 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import { errorText } from '../../../lib/api-error';
-import { FormEvent, useEffect, useState } from 'react';
+import { Fragment, FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
@@ -31,6 +34,7 @@ export default function PlatformTenantsPage() {
   const [search, setSearch] = useState('');
   const [show, setShow] = useState<TenantStatus | 'all'>('all');
   const [adding, setAdding] = useState<TenantForm>(newTenantForm);
+  const [addOpen, setAddOpen] = useState(false);
   const [addSubmitted, setAddSubmitted] = useState(false);
   const [editing, setEditing] = useState<{ id: string; form: TenantForm; submitted: boolean } | null>(null);
   const [inviting, setInviting] = useState<{ id: string; form: AdministratorForm; submitted: boolean } | null>(null);
@@ -54,7 +58,6 @@ export default function PlatformTenantsPage() {
   const addProblem = tenantFormProblem(adding, locale);
   const editProblem = editing ? tenantFormProblem(editing.form, locale) : null;
   const inviteProblem = inviting ? administratorFormProblem(inviting.form, locale) : null;
-  const open = editing !== null || inviting !== null || moduling !== null;
   const replace = (saved: Tenant) => setTenants((all) => sortTenants([...(all ?? []).filter((x) => x.id !== saved.id), saved]));
   const planLabel = (plan: string) => ((PLANS as readonly string[]).includes(plan) ? t(`ten.plan.${plan}` as 'ten.plan.STARTER') : plan);
   const statusLabel = (status: string) => t(`ten.status.${status}` as 'ten.status.ACTIVE');
@@ -70,6 +73,7 @@ export default function PlatformTenantsPage() {
       const saved = await createTenant(token, adding);
       replace(saved);
       setAdding(newTenantForm());
+      setAddOpen(false);
       setAddSubmitted(false);
       setNotice(t('ten.added', { name: saved.name }));
     } catch (e) {
@@ -165,25 +169,30 @@ export default function PlatformTenantsPage() {
     <div className="shell">
       <Sidebar active="platform-tenants" />
       <main className="main">
-        <PageHeader screen="platform-tenants" title="Tenants" />
+        <PageHeader screen="platform-tenants" title="Tenants"
+          actions={allowed && mayAdd ? (
+            <button type="button" className="button" onClick={() => { setError(''); setNotice(''); setAddOpen(true); }}>
+              <Plus size={16} aria-hidden="true" /> {t('ten.addTitle')}
+            </button>
+          ) : undefined} />
 
         <SessionNotice needsEntity={false} />
         {access && !allowed && <p className="error">{t('plat.operatorsOnly')}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
-        {allowed && mayAdd && (
-          <section className="panel">
-            <h2>{t('ten.addTitle')}</h2>
+        {allowed && mayAdd && addOpen && (
+          <FormDialog title={t('ten.addTitle')} onClose={() => setAddOpen(false)}>
             <p className="muted">{t('ten.intro')}</p>
             <form className="form" onSubmit={(e) => void add(e)}>
               <TenantFields id="add" form={adding} onChange={setAdding} />
               <FormProblem problem={addSubmitted && addProblem} form="add" />
               <div className="actions">
                 <button className="button" type="submit" disabled={!token || busy}>{t('ten.addButton')}</button>
+                <button className="button secondary" type="button" onClick={() => setAddOpen(false)}>{t('ten.cancelEdit')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {allowed && (
@@ -217,10 +226,40 @@ export default function PlatformTenantsPage() {
                     {shown.map((x) => {
                       const own = x.id === ownTenant;
                       const steps = mayChangeStatus ? lifecycleSteps(x.status, own) : [];
-                      if (inviting?.id === x.id) {
-                        return (
-                          <tr key={x.id}>
-                            <td colSpan={6}>
+                      return (
+                        <Fragment key={x.id}>
+                          <tr>
+                            <td><strong>{x.name}</strong>{own && <span className="muted"> {t('ten.yours')}</span>}
+                              {x.legalName && <div className="muted tenant-legal">{x.legalName}</div>}</td>
+                            <td>{planLabel(x.plan)}</td>
+                            <td><span className={`state ${STATUS_TONE[x.status]}`}>{statusLabel(x.status)}</span></td>
+                            <td>{x.members === 0
+                              ? <span className="muted">{t('ten.noUsers')}</span>
+                              : x.awaitingFirstAdministrator ? <span className="muted">{t('ten.awaiting')}</span> : x.members}</td>
+                            <td className="nowrap">{x.createdAt.slice(0, 10)}</td>
+                            <td className="tenant-actions">
+                              <div className="row-actions">
+                                {mayChangeStatus && needsFirstAdministrator(x) && (
+                                  <button className="button" type="button" disabled={busy}
+                                    onClick={() => setInviting({ id: x.id, form: newAdministratorForm(locale), submitted: false })}>
+                                    {t(x.members === 0 ? 'ten.inviteButton' : 'ten.inviteAgain')}
+                                  </button>
+                                )}
+                                {mayEdit && x.status !== 'CANCELLED' && (
+                                  <button className="button secondary" type="button" disabled={busy}
+                                    onClick={() => setEditing({ id: x.id, form: editTenantForm(x), submitted: false })}>{t('ten.edit')}</button>
+                                )}
+                                <button className="button secondary" type="button" disabled={busy}
+                                  onClick={() => void openModules(x)}>{t('ten.modules')}</button>
+                                {steps.map((s) => (
+                                  <button key={s} className={s === 'cancel' ? 'button secondary tone-text-danger' : 'button secondary'} type="button"
+                                    disabled={busy} onClick={() => void step(x, s)}>{t(`ten.step.${s}`)}</button>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                          {inviting?.id === x.id && (
+                            <FormDialog title={`${t('ten.inviteButton')}: ${x.name}`} onClose={() => setInviting(null)}>
                               <form className="form" onSubmit={(e) => void invite(e, x)}>
                                 <p className="muted full-line">{t('ten.inviteIntro', { name: x.name })}</p>
                                 <AdministratorFields id={`invite-${x.id}`} form={inviting.form} onChange={(form) => setInviting({ ...inviting, form })} />
@@ -230,65 +269,28 @@ export default function PlatformTenantsPage() {
                                   <button className="button secondary" type="button" onClick={() => setInviting(null)}>{t('ten.cancelEdit')}</button>
                                 </div>
                               </form>
-                            </td>
-                          </tr>
-                        );
-                      }
-                      if (moduling?.id === x.id) {
-                        return (
-                          <tr key={x.id}>
-                            <td colSpan={6}>
+                            </FormDialog>
+                          )}
+                          {moduling?.id === x.id && (
+                            <FormDialog title={`${t('ten.modules')}: ${x.name}`} onClose={() => setModuling(null)}>
                               <ModulesForm tenant={x} state={moduling} mayEdit={mayEdit && x.status !== 'CANCELLED'} busy={busy}
                                 onChange={(wanted) => setModuling({ ...moduling, wanted })}
                                 onSubmit={(e) => void saveModules(e, x)} onCancel={() => setModuling(null)} />
-                            </td>
-                          </tr>
-                        );
-                      }
-                      return editing?.id === x.id ? (
-                        <tr key={x.id}>
-                          <td colSpan={6}>
-                            <form className="form" onSubmit={(e) => void save(e, x)}>
-                              <TenantFields id={`edit-${x.id}`} form={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
-                              <FormProblem problem={editing.submitted && editProblem} form={`edit-${x.id}`} />
-                              <div className="actions">
-                                <button className="button" type="submit" disabled={busy}>{t('ten.save')}</button>
-                                <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('ten.cancelEdit')}</button>
-                              </div>
-                            </form>
-                          </td>
-                        </tr>
-                      ) : (
-                        <tr key={x.id}>
-                          <td><strong>{x.name}</strong>{own && <span className="muted"> {t('ten.yours')}</span>}
-                            {x.legalName && <div className="muted tenant-legal">{x.legalName}</div>}</td>
-                          <td>{planLabel(x.plan)}</td>
-                          <td><span className={`state ${STATUS_TONE[x.status]}`}>{statusLabel(x.status)}</span></td>
-                          <td>{x.members === 0
-                            ? <span className="muted">{t('ten.noUsers')}</span>
-                            : x.awaitingFirstAdministrator ? <span className="muted">{t('ten.awaiting')}</span> : x.members}</td>
-                          <td className="nowrap">{x.createdAt.slice(0, 10)}</td>
-                          <td className="tenant-actions">
-                            <div className="row-actions">
-                              {mayChangeStatus && needsFirstAdministrator(x) && (
-                                <button className="button" type="button" disabled={busy || open}
-                                  onClick={() => setInviting({ id: x.id, form: newAdministratorForm(locale), submitted: false })}>
-                                  {t(x.members === 0 ? 'ten.inviteButton' : 'ten.inviteAgain')}
-                                </button>
-                              )}
-                              {mayEdit && x.status !== 'CANCELLED' && (
-                                <button className="button secondary" type="button" disabled={busy || open}
-                                  onClick={() => setEditing({ id: x.id, form: editTenantForm(x), submitted: false })}>{t('ten.edit')}</button>
-                              )}
-                              <button className="button secondary" type="button" disabled={busy || open}
-                                onClick={() => void openModules(x)}>{t('ten.modules')}</button>
-                              {steps.map((s) => (
-                                <button key={s} className={s === 'cancel' ? 'button secondary tone-text-danger' : 'button secondary'} type="button"
-                                  disabled={busy || open} onClick={() => void step(x, s)}>{t(`ten.step.${s}`)}</button>
-                              ))}
-                            </div>
-                          </td>
-                        </tr>
+                            </FormDialog>
+                          )}
+                          {editing?.id === x.id && (
+                            <FormDialog title={`${t('ten.edit')}: ${x.name}`} onClose={() => setEditing(null)}>
+                              <form className="form" onSubmit={(e) => void save(e, x)}>
+                                <TenantFields id={`edit-${x.id}`} form={editing.form} onChange={(form) => setEditing({ ...editing, form })} />
+                                <FormProblem problem={editing.submitted && editProblem} form={`edit-${x.id}`} />
+                                <div className="actions">
+                                  <button className="button" type="submit" disabled={busy}>{t('ten.save')}</button>
+                                  <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('ten.cancelEdit')}</button>
+                                </div>
+                              </form>
+                            </FormDialog>
+                          )}
+                        </Fragment>
                       );
                     })}
                   </tbody>

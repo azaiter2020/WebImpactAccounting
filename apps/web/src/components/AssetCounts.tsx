@@ -12,6 +12,8 @@ import {
 } from '../lib/asset-verification';
 import { today } from '../lib/reconciliation';
 import { listStructure, type StructureItem } from '../lib/structure';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { ConfirmButton } from './ConfirmButton';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
@@ -135,32 +137,34 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
     <section className="panel" aria-label={t('acount.title')}>
       <div className="panel-head">
         <h2><ClipboardCheck size={18} aria-hidden /> {t('acount.title')}</h2>
-        {canManage && !making && <button className="button secondary" type="button" onClick={() => void startNew()}><Plus size={16} aria-hidden /> {t('acount.new')}</button>}
+        {canManage && <button className="button secondary" type="button" onClick={() => void startNew()}><Plus size={16} aria-hidden /> {t('acount.new')}</button>}
       </div>
       <p className="muted">{t('acount.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
 
       {making && (
-        <form className="form" onSubmit={(e) => void make(e)} noValidate aria-label={t('acount.new')}>
-          <div className="field"><label htmlFor="acount-number">{t('acount.numberField')}</label>
-            <input id="acount-number" maxLength={50} value={making.number} placeholder={suggested} aria-describedby="acount-number-hint"
-              onChange={(e) => setMaking({ ...making, number: e.target.value })} />
-            <span className="muted" id="acount-number-hint">{t('dseries.leaveEmpty', { next: suggested })}</span></div>
-          <div className="field"><label htmlFor="acount-date">{t('acount.date')}</label>
-            <input id="acount-date" type="date" value={making.date} onChange={(e) => setMaking({ ...making, date: e.target.value })} /></div>
-          <div className="field"><label htmlFor="acount-branch">{t('acount.branch')}</label>
-            <select id="acount-branch" value={making.branchId} onChange={(e) => setMaking({ ...making, branchId: e.target.value })}>
-              <option value="">{t('acount.allBranches')}</option>
-              {branches.filter((b) => b.isActive).map((b) => <option key={b.id} value={b.id}>{(locale === 'ar' && b.nameAr) || b.name}</option>)}
-            </select></div>
-          <div className="field full-line"><label htmlFor="acount-note">{t('acount.note')}</label>
-            <input id="acount-note" maxLength={1000} value={making.note} onChange={(e) => setMaking({ ...making, note: e.target.value })} /></div>
-          <FormProblem problem={problem} form="acount" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('acount.make')}</button>
-            <button className="button secondary" type="button" onClick={() => setMaking(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('acount.new')} onClose={() => setMaking(null)}>
+          <form className="form" onSubmit={(e) => void make(e)} noValidate aria-label={t('acount.new')}>
+            <div className="field"><label htmlFor="acount-number">{t('acount.numberField')}</label>
+              <input id="acount-number" maxLength={50} value={making.number} placeholder={suggested} aria-describedby="acount-number-hint"
+                onChange={(e) => setMaking({ ...making, number: e.target.value })} />
+              <span className="muted" id="acount-number-hint">{t('dseries.leaveEmpty', { next: suggested })}</span></div>
+            <div className="field"><label htmlFor="acount-date">{t('acount.date')}</label>
+              <input id="acount-date" type="date" value={making.date} onChange={(e) => setMaking({ ...making, date: e.target.value })} /></div>
+            <div className="field"><label htmlFor="acount-branch">{t('acount.branch')}</label>
+              <select id="acount-branch" value={making.branchId} onChange={(e) => setMaking({ ...making, branchId: e.target.value })}>
+                <option value="">{t('acount.allBranches')}</option>
+                {branches.filter((b) => b.isActive).map((b) => <option key={b.id} value={b.id}>{(locale === 'ar' && b.nameAr) || b.name}</option>)}
+              </select></div>
+            <div className="field full-line"><label htmlFor="acount-note">{t('acount.note')}</label>
+              <input id="acount-note" maxLength={1000} value={making.note} onChange={(e) => setMaking({ ...making, note: e.target.value })} /></div>
+            <FormProblem problem={problem} form="acount" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('acount.make')}</button>
+              <button className="button secondary" type="button" onClick={() => setMaking(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       {open && (() => {
@@ -232,7 +236,7 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
         );
       })()}
 
-      {list && list.length === 0 && !making && <p className="muted">{t('acount.none')}</p>}
+      {list && list.length === 0 && <p className="muted">{t('acount.none')}</p>}
       {list && list.length > 0 && (
         <div className="table-wrap">
           <table>

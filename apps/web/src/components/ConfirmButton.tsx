@@ -31,7 +31,7 @@ export function ConfirmButton({ question, yes, no, onConfirm, className = 'butto
   }
   return (
     <span className="confirm-inline" role="group" aria-label={question}
-      onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
+      onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <span className="warning-text">{question}</span>
       <button className="button danger small" type="button" disabled={disabled} onClick={() => { close(); onConfirm(); }}>{yes ?? t('mem.removeIt')}</button>
       <button ref={keep} className="button secondary small" type="button" onClick={close}>{no ?? t('mem.keepIt')}</button>

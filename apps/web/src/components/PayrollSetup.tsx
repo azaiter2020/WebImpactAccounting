@@ -1,5 +1,6 @@
 'use client';
 
+import { FormDialog } from './FormDialog';
 import { LebanonIndemnityNote, LebanonNoticeNote } from './LebanonPackPanel';
 import { Landmark, ListPlus, Plus, Printer, Trash2 } from 'lucide-react';
 import Link from 'next/link';
@@ -97,7 +98,7 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
     }
   }
 
-  const addButton = canManage && !form && (
+  const addButton = canManage && (
     <button className="button secondary" type="button" onClick={() => { setForm(blankElement()); setEditingId(null); setProblem(''); }}>
       <Plus size={16} aria-hidden="true" /> {t('pi.add')}
     </button>
@@ -113,84 +114,86 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
       <LoadProblem loads={loads} />
       <p className="muted">{t('pi.intro')}</p>
       {form && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={editingId ? t('pi.editTitle', { code: form.code }) : t('pi.add')}>
-          <div className="field"><label htmlFor="pi-code">{t('pi.code')}</label><input id="pi-code" maxLength={50} value={form.code} disabled={Boolean(editingId)} onChange={(e) => set({ code: e.target.value })} autoFocus /></div>
-          <div className="field"><label htmlFor="pi-name">{t('pi.name')}</label><input id="pi-name" maxLength={200} value={form.name} onChange={(e) => set({ name: e.target.value })} /></div>
-          <div className="field"><label htmlFor="pi-name-ar">{t('pi.nameAr')}</label><input id="pi-name-ar" dir="rtl" maxLength={200} value={form.nameAr} onChange={(e) => set({ nameAr: e.target.value })} /></div>
-          <div className="field">
-            <label htmlFor="pi-kind">{t('pi.kind')}</label>
-            <select id="pi-kind" value={form.kind} disabled={Boolean(editingId)} onChange={(e) => {
-              const kind = e.target.value as ElementForm['kind'];
-              set({ kind, calculation: CALCULATIONS_FOR[kind].includes(form.calculation) ? form.calculation : 'FIXED' });
-            }}>
-              {ELEMENT_KINDS.map((k) => <option key={k} value={k}>{t(`pi.kind.${k}`)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="pi-calc">{t('pi.calculation')}</label>
-            <select id="pi-calc" value={form.calculation} disabled={Boolean(editingId)} onChange={(e) => set({ calculation: e.target.value as ElementForm['calculation'] })}>
-              {CALCULATIONS_FOR[form.kind].map((c) => <option key={c} value={c}>{t(`pi.calc.${c}`)}</option>)}
-            </select>
-          </div>
-          {form.calculation === 'FIXED' && (
-            <div className="field"><label htmlFor="pi-amount">{t('pi.amount')}</label><input id="pi-amount" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
-          )}
-          {form.calculation === 'HOURLY' && (
-            <>
-              <div className="field"><label htmlFor="pi-hours">{t('pi.hoursPerMonth')}</label><input id="pi-hours" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
-              <div className="field"><label htmlFor="pi-premium">{t('pi.premium')}</label><input id="pi-premium" type="number" min="0" max="100" step="0.0001" value={form.rate} onChange={(e) => set({ rate: e.target.value })} /></div>
-              <p className="muted full-line">{t('pi.hourlyHelp')}</p>
-            </>
-          )}
-          {percent && (
-            <>
-              <div className="field"><label htmlFor="pi-rate">{t('pi.rate')}</label><input id="pi-rate" type="number" min="0" max="100" step="0.0001" value={form.rate} onChange={(e) => set({ rate: e.target.value })} /></div>
-              <div className="field"><label htmlFor="pi-ceiling">{t('pi.ceiling')}</label><input id="pi-ceiling" type="number" min="0" step="0.01" value={form.ceiling} onChange={(e) => set({ ceiling: e.target.value })} /></div>
-            </>
-          )}
-          {form.calculation === 'BRACKETS' && (
-            <fieldset className="full-line brackets">
-              <legend>{t('pi.brackets')}</legend>
-              <p className="muted">{t('pi.bracketsHelp')}</p>
-              <div className="field"><label htmlFor="pi-allowance">{t('pi.allowance')}</label><input id="pi-allowance" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
-              <div className="field"><label htmlFor="pi-round-up">{t('pi.roundUpTo')}</label><input id="pi-round-up" type="number" min="0" step="0.01" value={form.roundUpTo} onChange={(e) => set({ roundUpTo: e.target.value })} /></div>
-              {form.brackets.map((b, i) => (
-                <div className="bracket-row" key={i}>
-                  <label htmlFor={`pi-b-up-${i}`}>{t('pi.upTo')}</label>
-                  <input id={`pi-b-up-${i}`} type="number" min="0" step="0.01" placeholder={t('pi.noLimit')} value={b.upTo}
-                    onChange={(e) => set({ brackets: form.brackets.map((x, j) => (j === i ? { ...x, upTo: e.target.value } : x)) })} />
-                  <label htmlFor={`pi-b-rate-${i}`}>{t('pi.rate')}</label>
-                  <input id={`pi-b-rate-${i}`} type="number" min="0" max="100" step="0.0001" value={b.rate}
-                    onChange={(e) => set({ brackets: form.brackets.map((x, j) => (j === i ? { ...x, rate: e.target.value } : x)) })} />
-                  <button className="button secondary small" type="button" disabled={form.brackets.length === 1} aria-label={t('pi.removeBracket', { n: i + 1 })}
-                    onClick={() => set({ brackets: form.brackets.filter((_, j) => j !== i) })}><Trash2 size={14} aria-hidden="true" /></button>
-                </div>
-              ))}
-              <button className="button secondary small" type="button" disabled={form.brackets.length >= 20} onClick={() => set({ brackets: [...form.brackets, { upTo: '', rate: '' }] })}>
-                <ListPlus size={14} aria-hidden="true" /> {t('pi.addBracket')}
-              </button>
-            </fieldset>
-          )}
-          {form.kind === 'DEDUCTION' && form.calculation !== 'BRACKETS' && (
-            <label className="checkbox full-line"><input type="checkbox" checked={form.preTax} onChange={(e) => set({ preTax: e.target.checked })} /> {t('pi.preTax')}</label>
-          )}
-          {form.kind === 'EARNING' && (
-            <>
-              <label className="checkbox full-line"><input type="checkbox" checked={form.taxable} onChange={(e) => set({ taxable: e.target.checked })} /> {t('pi.taxable')}</label>
-              <label className="checkbox full-line"><input type="checkbox" checked={form.inGrossBase} onChange={(e) => set({ inGrossBase: e.target.checked })} /> {t('pi.inGrossBase')}</label>
-            </>
-          )}
-          <label className="checkbox full-line"><input type="checkbox" checked={form.appliesToAll} onChange={(e) => set({ appliesToAll: e.target.checked })} /> {t('pi.appliesToAll')}</label>
-          <div className="field"><label htmlFor="pi-order">{t('pi.order')}</label><input id="pi-order" type="number" min="0" max="9999" step="1" value={form.sortOrder} onChange={(e) => set({ sortOrder: e.target.value })} /></div>
-          {editingId && <label className="checkbox full-line"><input type="checkbox" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} /> {t('pi.active')}</label>}
-          <FormProblem problem={problem} form="pi" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('pi.save')}</button>
-            <button className="button secondary" type="button" onClick={() => { setForm(null); setEditingId(null); }}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={editingId ? t('pi.editTitle', { code: form.code }) : t('pi.add')} onClose={() => { setForm(null); setEditingId(null); }}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={editingId ? t('pi.editTitle', { code: form.code }) : t('pi.add')}>
+            <div className="field"><label htmlFor="pi-code">{t('pi.code')}</label><input id="pi-code" maxLength={50} value={form.code} disabled={Boolean(editingId)} onChange={(e) => set({ code: e.target.value })} autoFocus /></div>
+            <div className="field"><label htmlFor="pi-name">{t('pi.name')}</label><input id="pi-name" maxLength={200} value={form.name} onChange={(e) => set({ name: e.target.value })} /></div>
+            <div className="field"><label htmlFor="pi-name-ar">{t('pi.nameAr')}</label><input id="pi-name-ar" dir="rtl" maxLength={200} value={form.nameAr} onChange={(e) => set({ nameAr: e.target.value })} /></div>
+            <div className="field">
+              <label htmlFor="pi-kind">{t('pi.kind')}</label>
+              <select id="pi-kind" value={form.kind} disabled={Boolean(editingId)} onChange={(e) => {
+                const kind = e.target.value as ElementForm['kind'];
+                set({ kind, calculation: CALCULATIONS_FOR[kind].includes(form.calculation) ? form.calculation : 'FIXED' });
+              }}>
+                {ELEMENT_KINDS.map((k) => <option key={k} value={k}>{t(`pi.kind.${k}`)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="pi-calc">{t('pi.calculation')}</label>
+              <select id="pi-calc" value={form.calculation} disabled={Boolean(editingId)} onChange={(e) => set({ calculation: e.target.value as ElementForm['calculation'] })}>
+                {CALCULATIONS_FOR[form.kind].map((c) => <option key={c} value={c}>{t(`pi.calc.${c}`)}</option>)}
+              </select>
+            </div>
+            {form.calculation === 'FIXED' && (
+              <div className="field"><label htmlFor="pi-amount">{t('pi.amount')}</label><input id="pi-amount" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
+            )}
+            {form.calculation === 'HOURLY' && (
+              <>
+                <div className="field"><label htmlFor="pi-hours">{t('pi.hoursPerMonth')}</label><input id="pi-hours" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
+                <div className="field"><label htmlFor="pi-premium">{t('pi.premium')}</label><input id="pi-premium" type="number" min="0" max="100" step="0.0001" value={form.rate} onChange={(e) => set({ rate: e.target.value })} /></div>
+                <p className="muted full-line">{t('pi.hourlyHelp')}</p>
+              </>
+            )}
+            {percent && (
+              <>
+                <div className="field"><label htmlFor="pi-rate">{t('pi.rate')}</label><input id="pi-rate" type="number" min="0" max="100" step="0.0001" value={form.rate} onChange={(e) => set({ rate: e.target.value })} /></div>
+                <div className="field"><label htmlFor="pi-ceiling">{t('pi.ceiling')}</label><input id="pi-ceiling" type="number" min="0" step="0.01" value={form.ceiling} onChange={(e) => set({ ceiling: e.target.value })} /></div>
+              </>
+            )}
+            {form.calculation === 'BRACKETS' && (
+              <fieldset className="full-line brackets">
+                <legend>{t('pi.brackets')}</legend>
+                <p className="muted">{t('pi.bracketsHelp')}</p>
+                <div className="field"><label htmlFor="pi-allowance">{t('pi.allowance')}</label><input id="pi-allowance" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set({ amount: e.target.value })} /></div>
+                <div className="field"><label htmlFor="pi-round-up">{t('pi.roundUpTo')}</label><input id="pi-round-up" type="number" min="0" step="0.01" value={form.roundUpTo} onChange={(e) => set({ roundUpTo: e.target.value })} /></div>
+                {form.brackets.map((b, i) => (
+                  <div className="bracket-row" key={i}>
+                    <label htmlFor={`pi-b-up-${i}`}>{t('pi.upTo')}</label>
+                    <input id={`pi-b-up-${i}`} type="number" min="0" step="0.01" placeholder={t('pi.noLimit')} value={b.upTo}
+                      onChange={(e) => set({ brackets: form.brackets.map((x, j) => (j === i ? { ...x, upTo: e.target.value } : x)) })} />
+                    <label htmlFor={`pi-b-rate-${i}`}>{t('pi.rate')}</label>
+                    <input id={`pi-b-rate-${i}`} type="number" min="0" max="100" step="0.0001" value={b.rate}
+                      onChange={(e) => set({ brackets: form.brackets.map((x, j) => (j === i ? { ...x, rate: e.target.value } : x)) })} />
+                    <button className="button secondary small" type="button" disabled={form.brackets.length === 1} aria-label={t('pi.removeBracket', { n: i + 1 })}
+                      onClick={() => set({ brackets: form.brackets.filter((_, j) => j !== i) })}><Trash2 size={14} aria-hidden="true" /></button>
+                  </div>
+                ))}
+                <button className="button secondary small" type="button" disabled={form.brackets.length >= 20} onClick={() => set({ brackets: [...form.brackets, { upTo: '', rate: '' }] })}>
+                  <ListPlus size={14} aria-hidden="true" /> {t('pi.addBracket')}
+                </button>
+              </fieldset>
+            )}
+            {form.kind === 'DEDUCTION' && form.calculation !== 'BRACKETS' && (
+              <label className="checkbox full-line"><input type="checkbox" checked={form.preTax} onChange={(e) => set({ preTax: e.target.checked })} /> {t('pi.preTax')}</label>
+            )}
+            {form.kind === 'EARNING' && (
+              <>
+                <label className="checkbox full-line"><input type="checkbox" checked={form.taxable} onChange={(e) => set({ taxable: e.target.checked })} /> {t('pi.taxable')}</label>
+                <label className="checkbox full-line"><input type="checkbox" checked={form.inGrossBase} onChange={(e) => set({ inGrossBase: e.target.checked })} /> {t('pi.inGrossBase')}</label>
+              </>
+            )}
+            <label className="checkbox full-line"><input type="checkbox" checked={form.appliesToAll} onChange={(e) => set({ appliesToAll: e.target.checked })} /> {t('pi.appliesToAll')}</label>
+            <div className="field"><label htmlFor="pi-order">{t('pi.order')}</label><input id="pi-order" type="number" min="0" max="9999" step="1" value={form.sortOrder} onChange={(e) => set({ sortOrder: e.target.value })} /></div>
+            {editingId && <label className="checkbox full-line"><input type="checkbox" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} /> {t('pi.active')}</label>}
+            <FormProblem problem={problem} form="pi" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('pi.save')}</button>
+              <button className="button secondary" type="button" onClick={() => { setForm(null); setEditingId(null); }}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
-      {items && items.length === 0 && !form && <EmptyState icon={ListPlus} title={t('pi.none')} action={addButton || undefined}>{t('pi.noneBody')}</EmptyState>}
+      {items && items.length === 0 && <EmptyState icon={ListPlus} title={t('pi.none')} action={addButton || undefined}>{t('pi.noneBody')}</EmptyState>}
       {items && items.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -231,6 +234,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
 }) {
   const [employee, setEmployee] = useState<EmployeeDetail | null>(null);
   const [elements, setElements] = useState<PayElement[]>([]);
+  const [giving, setGiving] = useState(false);
   const [details, setDetails] = useState<Record<string, string> | null>(null);
   /** The form as it was opened: only what changed since is saved. */
   const [opened, setOpened] = useState<Record<string, string>>({});
@@ -294,7 +298,7 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
       </dl>
       <FormProblem problem={problem} form="pe" className="error" />
       {!active && <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version={employee.contract_end_date ?? ''} />}
-      {canManage && active && !details && !ending && (
+      {canManage && active && (
         <div className="actions">
           <button className="button secondary" type="button" onClick={() => { const form = {
             firstName: employee.first_name, lastName: employee.last_name, nameAr: employee.name_ar ?? '', jobTitle: employee.job_title ?? '',
@@ -305,43 +309,47 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
         </div>
       )}
       {details && (
-        <form className="form" noValidate onSubmit={(e) => {
-          e.preventDefault();
-          void act(() => updateEmployee(token, entityId, employeeId, employeeChanges(opened, details)), t('pe.saved', { number: employee.employee_number })).then((ok) => { if (ok) setDetails(null); });
-        }}>
-          {field('firstName', t('pay.emp.first'), { maxLength: 100 })}
-          {field('lastName', t('pay.emp.last'), { maxLength: 100 })}
-          {field('nameAr', t('pe.nameAr'), { maxLength: 200, dir: 'rtl' })}
-          {field('jobTitle', t('pe.jobTitle'), { maxLength: 200 })}
-          {field('grossSalary', t('pay.emp.salary'), { type: 'number', min: 0, step: '0.01' })}
-          {field('contractEndDate', t('pe.contractEnd'), { type: 'date' })}
-          {field('socialSecurityNumber', t('pe.ssn'), { maxLength: 100 })}
-          {field('bankAccountRef', t('pe.bank'), { maxLength: 100 })}
-          <p className="muted full-line">{t('pe.salaryNote')}</p>
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('pe.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setDetails(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('pe.edit')} onClose={() => setDetails(null)}>
+          <form className="form" noValidate onSubmit={(e) => {
+            e.preventDefault();
+            void act(() => updateEmployee(token, entityId, employeeId, employeeChanges(opened, details)), t('pe.saved', { number: employee.employee_number })).then((ok) => { if (ok) setDetails(null); });
+          }}>
+            {field('firstName', t('pay.emp.first'), { maxLength: 100 })}
+            {field('lastName', t('pay.emp.last'), { maxLength: 100 })}
+            {field('nameAr', t('pe.nameAr'), { maxLength: 200, dir: 'rtl' })}
+            {field('jobTitle', t('pe.jobTitle'), { maxLength: 200 })}
+            {field('grossSalary', t('pay.emp.salary'), { type: 'number', min: 0, step: '0.01' })}
+            {field('contractEndDate', t('pe.contractEnd'), { type: 'date' })}
+            {field('socialSecurityNumber', t('pe.ssn'), { maxLength: 100 })}
+            {field('bankAccountRef', t('pe.bank'), { maxLength: 100 })}
+            <p className="muted full-line">{t('pe.salaryNote')}</p>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('pe.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setDetails(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
       {ending && (
-        <form className="form" noValidate onSubmit={(e) => {
-          e.preventDefault();
-          if (!ending.reason.trim()) { setProblem(problemIn('end-reason', t('pr.reasonNeeded'))); return; }
-          void act(() => terminateEmployee(token, entityId, employeeId, { endDate: ending.endDate, reason: ending.reason.trim() }), t('pe.endedDone', { number: employee.employee_number }))
-            .then((ok) => { if (ok) setEnding(null); });
-        }}>
-          <div className="field"><label htmlFor="pe-end-date">{t('pe.end')}</label><input id="pe-end-date" type="date" value={ending.endDate} onChange={(e) => setEnding({ ...ending, endDate: e.target.value })} /></div>
-          <div className="field"><label htmlFor="pe-end-reason">{t('pe.reason')}</label><input id="pe-end-reason" maxLength={500} value={ending.reason} onChange={(e) => setEnding({ ...ending, reason: e.target.value })} autoFocus /></div>
-          <p className="muted full-line">{t('pe.endNote')}</p>
-          <LebanonNoticeNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} />
-          <LebanonIndemnityNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} monthlyWage={employee.gross_salary} />
-          <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version="ending" />
-          <div className="actions">
-            <button className="button danger" type="submit" disabled={busy}>{t('pe.endContract')}</button>
-            <button className="button secondary" type="button" onClick={() => setEnding(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('pe.endContract')} onClose={() => setEnding(null)}>
+          <form className="form" noValidate onSubmit={(e) => {
+            e.preventDefault();
+            if (!ending.reason.trim()) { setProblem(problemIn('end-reason', t('pr.reasonNeeded'))); return; }
+            void act(() => terminateEmployee(token, entityId, employeeId, { endDate: ending.endDate, reason: ending.reason.trim() }), t('pe.endedDone', { number: employee.employee_number }))
+              .then((ok) => { if (ok) setEnding(null); });
+          }}>
+            <div className="field"><label htmlFor="pe-end-date">{t('pe.end')}</label><input id="pe-end-date" type="date" value={ending.endDate} onChange={(e) => setEnding({ ...ending, endDate: e.target.value })} /></div>
+            <div className="field"><label htmlFor="pe-end-reason">{t('pe.reason')}</label><input id="pe-end-reason" maxLength={500} value={ending.reason} onChange={(e) => setEnding({ ...ending, reason: e.target.value })} autoFocus /></div>
+            <p className="muted full-line">{t('pe.endNote')}</p>
+            <LebanonNoticeNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} />
+            <LebanonIndemnityNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} monthlyWage={employee.gross_salary} />
+            <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version="ending" />
+            <div className="actions">
+              <button className="button danger" type="submit" disabled={busy}>{t('pe.endContract')}</button>
+              <button className="button secondary" type="button" onClick={() => setEnding(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       <h3>{t('pe.items')}</h3>
@@ -371,35 +379,45 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
         </div>
       )}
       {canManageItems && elements.length > 0 && (
-        <form className="form" noValidate onSubmit={(e) => {
-          e.preventDefault();
-          if (!chosen) return;
-          const value = assign.value.trim();
-          const body = assign.excluded ? { excluded: true }
-            : chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' || chosen.calculation === 'HOURLY' ? { amount: value || null }
-            : { rate: value || null };
-          void act(() => setEmployeeItem(token, entityId, employeeId, chosen.id, body), t('pe.itemSaved', { code: chosen.code }))
-            .then((ok) => { if (ok) setAssign({ elementId: '', value: '', excluded: false }); });
-        }}>
-          <div className="field">
-            <label htmlFor="pe-item">{t('pe.giveItem')}</label>
-            <select id="pe-item" value={assign.elementId} onChange={(e) => setAssign({ elementId: e.target.value, value: '', excluded: false })}>
-              <option value="">{t('pe.chooseItem')}</option>
-              {elements.filter((e) => e.isActive).map((e) => <option key={e.id} value={e.id}>{e.code} · {(locale === 'ar' && e.nameAr) || e.name}</option>)}
-            </select>
-          </div>
-          {chosen && !assign.excluded && (
+        <div className="actions">
+          <button className="button secondary" type="button" onClick={() => { setProblem(''); setGiving(true); }}><Plus size={16} aria-hidden="true" /> {t('pe.giveItem')}</button>
+        </div>
+      )}
+      {canManageItems && giving && (
+        <FormDialog title={t('pe.giveItem')} onClose={() => setGiving(false)}>
+          <form className="form" noValidate onSubmit={(e) => {
+            e.preventDefault();
+            if (!chosen) return;
+            const value = assign.value.trim();
+            const body = assign.excluded ? { excluded: true }
+              : chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' || chosen.calculation === 'HOURLY' ? { amount: value || null }
+              : { rate: value || null };
+            void act(() => setEmployeeItem(token, entityId, employeeId, chosen.id, body), t('pe.itemSaved', { code: chosen.code }))
+              .then((ok) => { if (ok) { setAssign({ elementId: '', value: '', excluded: false }); setGiving(false); } });
+          }}>
             <div className="field">
-              <label htmlFor="pe-item-value">{chosen.calculation === 'FIXED' ? t('pe.ownAmount') : chosen.calculation === 'BRACKETS' ? t('pe.ownAllowance') : chosen.calculation === 'HOURLY' ? t('pe.ownHours') : t('pe.ownRate')}</label>
-              <input id="pe-item-value" type="number" min="0" step={chosen.calculation === 'PERCENT_OF_BASIC' || chosen.calculation === 'PERCENT_OF_GROSS' ? '0.0001' : '0.01'} placeholder={chosen.calculation === 'HOURLY' ? String(Number(chosen.amount)) : chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? formatAmount(chosen.amount) : String(Number(chosen.rate))}
-                value={assign.value} onChange={(e) => setAssign({ ...assign, value: e.target.value })} />
+              <label htmlFor="pe-item">{t('pe.giveItem')}</label>
+              <select id="pe-item" value={assign.elementId} onChange={(e) => setAssign({ elementId: e.target.value, value: '', excluded: false })}>
+                <option value="">{t('pe.chooseItem')}</option>
+                {elements.filter((e) => e.isActive).map((e) => <option key={e.id} value={e.id}>{e.code} · {(locale === 'ar' && e.nameAr) || e.name}</option>)}
+              </select>
             </div>
-          )}
-          {chosen?.appliesToAll && (
-            <label className="checkbox full-line"><input type="checkbox" checked={assign.excluded} onChange={(e) => setAssign({ ...assign, excluded: e.target.checked })} /> {t('pe.exclude')}</label>
-          )}
-          <div className="actions"><button className="button secondary" type="submit" disabled={busy || !chosen}>{t('pe.saveItem')}</button></div>
-        </form>
+            {chosen && !assign.excluded && (
+              <div className="field">
+                <label htmlFor="pe-item-value">{chosen.calculation === 'FIXED' ? t('pe.ownAmount') : chosen.calculation === 'BRACKETS' ? t('pe.ownAllowance') : chosen.calculation === 'HOURLY' ? t('pe.ownHours') : t('pe.ownRate')}</label>
+                <input id="pe-item-value" type="number" min="0" step={chosen.calculation === 'PERCENT_OF_BASIC' || chosen.calculation === 'PERCENT_OF_GROSS' ? '0.0001' : '0.01'} placeholder={chosen.calculation === 'HOURLY' ? String(Number(chosen.amount)) : chosen.calculation === 'FIXED' || chosen.calculation === 'BRACKETS' ? formatAmount(chosen.amount) : String(Number(chosen.rate))}
+                  value={assign.value} onChange={(e) => setAssign({ ...assign, value: e.target.value })} />
+              </div>
+            )}
+            {chosen?.appliesToAll && (
+              <label className="checkbox full-line"><input type="checkbox" checked={assign.excluded} onChange={(e) => setAssign({ ...assign, excluded: e.target.checked })} /> {t('pe.exclude')}</label>
+            )}
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy || !chosen}>{t('pe.saveItem')}</button>
+              <button className="button secondary" type="button" onClick={() => setGiving(false)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </section>
   );
@@ -446,7 +464,7 @@ export function RemittancesPanel({ token, entityId, notify, onChanged, chart, ca
     <section className="panel">
       <div className="panel-head">
         <h2>{t('rm.title')}</h2>
-        {canRemit && !form && (
+        {canRemit && (
           <button className="button secondary" type="button" onClick={() => setForm({
             kind: 'DEDUCTIONS', paymentDate: today(), amount: String(Math.max(0, Number(owed('DEDUCTIONS')))), paidFromAccountId: '', reference: '', key: `ui-remit-${Date.now()}`,
           })}>
@@ -463,33 +481,35 @@ export function RemittancesPanel({ token, entityId, notify, onChanged, chart, ca
         </dl>
       )}
       {form && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          <div className="field">
-            <label htmlFor="rm-kind">{t('rm.kind')}</label>
-            <select id="rm-kind" value={form.kind} onChange={(e) => {
-              const kind = e.target.value as 'DEDUCTIONS' | 'CONTRIBUTIONS';
-              setForm({ ...form, kind, amount: String(Math.max(0, Number(owed(kind)))) });
-            }}>
-              <option value="DEDUCTIONS">{t('rm.kind.DEDUCTIONS')}</option>
-              <option value="CONTRIBUTIONS">{t('rm.kind.CONTRIBUTIONS')}</option>
-            </select>
-          </div>
-          <div className="field"><label htmlFor="rm-date">{t('pay.pay.date')}</label><input id="rm-date" type="date" value={form.paymentDate} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} /></div>
-          <div className="field"><label htmlFor="rm-amount">{t('cash.col.amount')}</label><input id="rm-amount" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div>
-          <div className="field">
-            <label htmlFor="rm-from">{t('pay.pay.from')}</label>
-            <select id="rm-from" value={form.paidFromAccountId} onChange={(e) => setForm({ ...form, paidFromAccountId: e.target.value })}>
-              <option value="">{t('fx.chooseAccount')}</option>
-              {postableAccounts((chart ?? []).filter((a) => a.accountType === 'ASSET'), form.paymentDate, form.paidFromAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-          </div>
-          <div className="field"><label htmlFor="rm-ref">{t('rm.reference')}</label><input id="rm-ref" maxLength={200} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></div>
-          <FormProblem problem={problem} form="rm" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('rm.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('rm.add')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate>
+            <div className="field">
+              <label htmlFor="rm-kind">{t('rm.kind')}</label>
+              <select id="rm-kind" value={form.kind} onChange={(e) => {
+                const kind = e.target.value as 'DEDUCTIONS' | 'CONTRIBUTIONS';
+                setForm({ ...form, kind, amount: String(Math.max(0, Number(owed(kind)))) });
+              }}>
+                <option value="DEDUCTIONS">{t('rm.kind.DEDUCTIONS')}</option>
+                <option value="CONTRIBUTIONS">{t('rm.kind.CONTRIBUTIONS')}</option>
+              </select>
+            </div>
+            <div className="field"><label htmlFor="rm-date">{t('pay.pay.date')}</label><input id="rm-date" type="date" value={form.paymentDate} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} /></div>
+            <div className="field"><label htmlFor="rm-amount">{t('cash.col.amount')}</label><input id="rm-amount" type="number" min="0" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div>
+            <div className="field">
+              <label htmlFor="rm-from">{t('pay.pay.from')}</label>
+              <select id="rm-from" value={form.paidFromAccountId} onChange={(e) => setForm({ ...form, paidFromAccountId: e.target.value })}>
+                <option value="">{t('fx.chooseAccount')}</option>
+                {postableAccounts((chart ?? []).filter((a) => a.accountType === 'ASSET'), form.paymentDate, form.paidFromAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+            </div>
+            <div className="field"><label htmlFor="rm-ref">{t('rm.reference')}</label><input id="rm-ref" maxLength={200} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></div>
+            <FormProblem problem={problem} form="rm" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('rm.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
       {data && data.remittances.length > 0 && (
         <div className="table-wrap">

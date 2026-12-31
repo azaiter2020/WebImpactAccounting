@@ -15,6 +15,9 @@ import { movementPrintHref } from '../lib/movement-print';
 import { slowStockPrintHref } from '../lib/slow-stock-print';
 import { valuationPrintHref } from '../lib/valuation-print';
 import { today } from '../lib/reconciliation';
+import { FormDialog } from './FormDialog';
+import { RenameDialog } from './RenameDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { ListLimit } from './ListLimit';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
@@ -76,11 +79,11 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
     <section className="panel">
       <div className="panel-head">
         <h2>{t('stk.wh.title')} {warehouses && <span className="tab-count">{warehouses.length}</span>}</h2>
-        {canManage && !adding && (
+        {canManage && (
           <button className="button secondary" type="button" onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" /> {t('stk.wh.add')}</button>
         )}
       </div>
-      {warehouses && warehouses.length === 0 && !adding && <p className="empty">{t('stk.wh.none')}</p>}
+      {warehouses && warehouses.length === 0 && <p className="empty">{t('stk.wh.none')}</p>}
       {warehouses && warehouses.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -92,20 +95,15 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
                 <tr key={w.id}>
                   <td className="nowrap"><span className="account-code">{w.code}</span></td>
                   <td>
-                    {renaming?.id === w.id ? (
-                      <input aria-label={t('stk.wh.name')} value={renaming.name} maxLength={255} autoFocus
-                        onChange={(e) => setRenaming({ id: w.id, name: e.target.value })} />
-                    ) : w.name}
+                    {w.name}
+                    {renaming?.id === w.id && (
+                      <RenameDialog code={w.code} label={t('stk.wh.name')} name={renaming.name} busy={busy} onChange={(name) => setRenaming({ id: w.id, name })}
+                        onSave={(name) => void change(w, { name }, 'stk.wh.renamed')} onClose={() => setRenaming(null)} />
+                    )}
                   </td>
                   <td><span className={`state ${w.is_active ? 'tone-success' : 'tone-neutral'}`}>{t(w.is_active ? 'stk.wh.active' : 'stk.wh.retired')}</span></td>
                   {canManage && (
                     <td className="row-actions">
-                      {renaming?.id === w.id ? (
-                        <>
-                          <button className="button" type="button" disabled={busy || !renaming.name.trim()} onClick={() => void change(w, { name: renaming.name.trim() }, 'stk.wh.renamed')}>{t('stk.wh.saveName')}</button>
-                          <button className="button secondary" type="button" onClick={() => setRenaming(null)}>{t('stk.cancel')}</button>
-                        </>
-                      ) : (
                         <>
                           <button className="button secondary" type="button" disabled={busy} onClick={() => setRenaming({ id: w.id, name: w.name })}>{t('stk.wh.rename')}</button>
                           <button className="button secondary" type="button" disabled={busy}
@@ -113,7 +111,6 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
                             {t(w.is_active ? 'stk.wh.retire' : 'stk.wh.restore')}
                           </button>
                         </>
-                      )}
                     </td>
                   )}
                 </tr>
@@ -123,14 +120,16 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
         </div>
       )}
       {adding && (
-        <form className="form" onSubmit={(e) => void add(e)}>
-          <div className="field"><label htmlFor="wh-code">{t('stk.wh.code')}</label><input id="wh-code" name="code" required maxLength={50} autoFocus /></div>
-          <div className="field"><label htmlFor="wh-name">{t('stk.wh.name')}</label><input id="wh-name" name="name" required maxLength={255} /></div>
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('stk.wh.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('stk.wh.add')} onClose={() => setAdding(false)}>
+          <form className="form" onSubmit={(e) => void add(e)}>
+            <div className="field"><label htmlFor="wh-code">{t('stk.wh.code')}</label><input id="wh-code" name="code" required maxLength={50} autoFocus /></div>
+            <div className="field"><label htmlFor="wh-name">{t('stk.wh.name')}</label><input id="wh-name" name="name" required maxLength={255} /></div>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('stk.wh.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </section>
   );
@@ -219,129 +218,131 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
     <section className="panel">
       <div className="panel-head">
         <h2>{t('stk.mv.title')}</h2>
-        {canRecord && !open && (
+        {canRecord && (
           <button className="button" type="button" disabled={activeWarehouses.length === 0} onClick={() => { setOpen(true); setProblem(''); }}>
             <ArrowRightLeft size={16} aria-hidden="true" /> {t('stk.mv.record')}
           </button>
         )}
       </div>
       {open && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          <div className="field">
-            <label htmlFor="mv-type">{t('stk.mv.type')}</label>
-            <select id="mv-type" value={form.movementType} onChange={(e) => set({ movementType: e.target.value as MovementForm['movementType'], orderLineId: '', issueTo: '' })}>
-              {MOVEMENT_TYPES.map((type) => <option key={type} value={type}>{t(`stk.mv.type.${type}`)}</option>)}
-            </select>
-          </div>
-          {receiving && (
+        <FormDialog title={t('stk.mv.record')} onClose={() => setOpen(false)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate>
             <div className="field">
-              <label htmlFor="mv-order">{t('stk.mv.against')}</label>
-              <select id="mv-order" value={form.orderLineId} onChange={(e) => setForm((f) => receiveOrderLine(f, orderLines.find((l) => l.id === e.target.value) ?? null, baseCurrency))}>
-                <option value="">{t('stk.mv.noOrder')}</option>
-                {orderLines.map((l) => <option key={l.id} value={l.id}>{lineLabel(l)}</option>)}
+              <label htmlFor="mv-type">{t('stk.mv.type')}</label>
+              <select id="mv-type" value={form.movementType} onChange={(e) => set({ movementType: e.target.value as MovementForm['movementType'], orderLineId: '', issueTo: '' })}>
+                {MOVEMENT_TYPES.map((type) => <option key={type} value={type}>{t(`stk.mv.type.${type}`)}</option>)}
               </select>
             </div>
-          )}
-          {form.movementType === 'RETURN' && (
+            {receiving && (
+              <div className="field">
+                <label htmlFor="mv-order">{t('stk.mv.against')}</label>
+                <select id="mv-order" value={form.orderLineId} onChange={(e) => setForm((f) => receiveOrderLine(f, orderLines.find((l) => l.id === e.target.value) ?? null, baseCurrency))}>
+                  <option value="">{t('stk.mv.noOrder')}</option>
+                  {orderLines.map((l) => <option key={l.id} value={l.id}>{lineLabel(l)}</option>)}
+                </select>
+              </div>
+            )}
+            {form.movementType === 'RETURN' && (
+              <div className="field">
+                <label htmlFor="mv-return-line">{t('stk.mv.returnsFrom')}</label>
+                <select id="mv-return-line" value={form.orderLineId} onChange={(e) => setForm((f) => returnOrderLine(f, returnLines.find((l) => l.id === e.target.value) ?? null))}>
+                  <option value="">{t('stk.mv.chooseReturnLine')}</option>
+                  {returnLines.map((l) => <option key={l.id} value={l.id}>{returnLabel(l)}</option>)}
+                </select>
+                {returnLines.length === 0 && <p className="muted">{t('stk.mv.noReturnLines')}</p>}
+              </div>
+            )}
+            {form.movementType === 'SUPPLIER_RETURN' && (
+              <div className="field">
+                <label htmlFor="mv-receipt">{t('stk.mv.sendsBack')}</label>
+                <select id="mv-receipt" value={form.orderLineId} onChange={(e) => setForm((f) => returnToSupplier(f, returnableReceipts.find((r) => r.id === e.target.value) ?? null))}>
+                  <option value="">{t('stk.mv.chooseReceipt')}</option>
+                  {returnableReceipts.map((r) => <option key={r.id} value={r.id}>{receiptLabel(r)}</option>)}
+                </select>
+                {returnableReceipts.length === 0 && <p className="muted">{t('stk.mv.noReturnableReceipts')}</p>}
+              </div>
+            )}
+            {delivering && (
+              <div className="field">
+                <label htmlFor="mv-sales-order">{t('stk.mv.delivers')}</label>
+                <select id="mv-sales-order" value={form.orderLineId} onChange={(e) => setForm((f) => deliverOrderLine(f, deliveryLines.find((l) => l.id === e.target.value) ?? null))}>
+                  <option value="">{t('stk.mv.noSalesOrder')}</option>
+                  {deliveryLines.map((l) => <option key={l.id} value={l.id}>{deliveryLabel(l)}</option>)}
+                </select>
+              </div>
+            )}
+            {form.movementType === 'ISSUE' && !form.orderLineId && (
+              <div className="field">
+                <label htmlFor="mv-issue-to">{t('stk.mv.issueTo')}</label>
+                <select id="mv-issue-to" value={form.issueTo} onChange={(e) => set({ issueTo: e.target.value })}>
+                  <option value="">{t('stk.mv.chooseIssueTo')}</option>
+                  <option value={INTERNAL_USE}>{t('stk.mv.internalUse')}</option>
+                  {issueCustomers.map((c) => <option key={c.id} value={c.id}>{customerLabel(c)}</option>)}
+                </select>
+                {heldReason !== null && <p className="error">{t('hold.ar.formWarn', { reason: heldReason })}</p>}
+              </div>
+            )}
             <div className="field">
-              <label htmlFor="mv-return-line">{t('stk.mv.returnsFrom')}</label>
-              <select id="mv-return-line" value={form.orderLineId} onChange={(e) => setForm((f) => returnOrderLine(f, returnLines.find((l) => l.id === e.target.value) ?? null))}>
-                <option value="">{t('stk.mv.chooseReturnLine')}</option>
-                {returnLines.map((l) => <option key={l.id} value={l.id}>{returnLabel(l)}</option>)}
+              <label htmlFor="mv-item">{t('stk.mv.item')}</label>
+              <select id="mv-item" value={form.itemId} disabled={!!orderLine} onChange={(e) => set({ itemId: e.target.value })}>
+                <option value="">{t('stk.mv.chooseItem')}</option>
+                {movable.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
+                {orderLine && !movable.some((i) => i.id === orderLine.item_id) && <option value={orderLine.item_id}>{orderLine.item_code} · {orderLine.item_name}</option>}
               </select>
-              {returnLines.length === 0 && <p className="muted">{t('stk.mv.noReturnLines')}</p>}
+              {items && movable.length === 0 && <p className="error">{t('stk.mv.noItems')}</p>}
             </div>
-          )}
-          {form.movementType === 'SUPPLIER_RETURN' && (
+            <p className="muted full-line">{t(`stk.mv.help.${form.movementType}`)}</p>
+            <div className="field"><label htmlFor="mv-number">{t('stk.mv.number')}</label><input id="mv-number" value={form.movementNumber} maxLength={100} onChange={(e) => set({ movementNumber: e.target.value })}
+              placeholder={series?.next} aria-describedby={series ? "mv-number-hint" : undefined} />
+              {series && <span className="muted" id="mv-number-hint">{t("dseries.leaveEmpty", { next: series.next })}</span>}</div>
+            <div className="field"><label htmlFor="mv-date">{t('stk.mv.date')}</label><input id="mv-date" type="date" value={form.movementDate} onChange={(e) => set({ movementDate: e.target.value })} /></div>
             <div className="field">
-              <label htmlFor="mv-receipt">{t('stk.mv.sendsBack')}</label>
-              <select id="mv-receipt" value={form.orderLineId} onChange={(e) => setForm((f) => returnToSupplier(f, returnableReceipts.find((r) => r.id === e.target.value) ?? null))}>
-                <option value="">{t('stk.mv.chooseReceipt')}</option>
-                {returnableReceipts.map((r) => <option key={r.id} value={r.id}>{receiptLabel(r)}</option>)}
-              </select>
-              {returnableReceipts.length === 0 && <p className="muted">{t('stk.mv.noReturnableReceipts')}</p>}
-            </div>
-          )}
-          {delivering && (
-            <div className="field">
-              <label htmlFor="mv-sales-order">{t('stk.mv.delivers')}</label>
-              <select id="mv-sales-order" value={form.orderLineId} onChange={(e) => setForm((f) => deliverOrderLine(f, deliveryLines.find((l) => l.id === e.target.value) ?? null))}>
-                <option value="">{t('stk.mv.noSalesOrder')}</option>
-                {deliveryLines.map((l) => <option key={l.id} value={l.id}>{deliveryLabel(l)}</option>)}
-              </select>
-            </div>
-          )}
-          {form.movementType === 'ISSUE' && !form.orderLineId && (
-            <div className="field">
-              <label htmlFor="mv-issue-to">{t('stk.mv.issueTo')}</label>
-              <select id="mv-issue-to" value={form.issueTo} onChange={(e) => set({ issueTo: e.target.value })}>
-                <option value="">{t('stk.mv.chooseIssueTo')}</option>
-                <option value={INTERNAL_USE}>{t('stk.mv.internalUse')}</option>
-                {issueCustomers.map((c) => <option key={c.id} value={c.id}>{customerLabel(c)}</option>)}
-              </select>
-              {heldReason !== null && <p className="error">{t('hold.ar.formWarn', { reason: heldReason })}</p>}
-            </div>
-          )}
-          <div className="field">
-            <label htmlFor="mv-item">{t('stk.mv.item')}</label>
-            <select id="mv-item" value={form.itemId} disabled={!!orderLine} onChange={(e) => set({ itemId: e.target.value })}>
-              <option value="">{t('stk.mv.chooseItem')}</option>
-              {movable.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
-              {orderLine && !movable.some((i) => i.id === orderLine.item_id) && <option value={orderLine.item_id}>{orderLine.item_code} · {orderLine.item_name}</option>}
-            </select>
-            {items && movable.length === 0 && <p className="error">{t('stk.mv.noItems')}</p>}
-          </div>
-          <p className="muted full-line">{t(`stk.mv.help.${form.movementType}`)}</p>
-          <div className="field"><label htmlFor="mv-number">{t('stk.mv.number')}</label><input id="mv-number" value={form.movementNumber} maxLength={100} onChange={(e) => set({ movementNumber: e.target.value })}
-            placeholder={series?.next} aria-describedby={series ? "mv-number-hint" : undefined} />
-            {series && <span className="muted" id="mv-number-hint">{t("dseries.leaveEmpty", { next: series.next })}</span>}</div>
-          <div className="field"><label htmlFor="mv-date">{t('stk.mv.date')}</label><input id="mv-date" type="date" value={form.movementDate} onChange={(e) => set({ movementDate: e.target.value })} /></div>
-          <div className="field">
-            <label htmlFor="mv-warehouse">{form.movementType === 'TRANSFER' ? t('stk.mv.from') : t('stk.mv.warehouse')}</label>
-            <select id="mv-warehouse" value={form.warehouseId} onChange={(e) => set({ warehouseId: e.target.value })}>
-              <option value="">{t('stk.mv.chooseWarehouse')}</option>
-              {activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}
-            </select>
-          </div>
-          {form.movementType === 'TRANSFER' && (
-            <div className="field">
-              <label htmlFor="mv-to">{t('stk.mv.to')}</label>
-              <select id="mv-to" value={form.toWarehouseId} onChange={(e) => set({ toWarehouseId: e.target.value })}>
+              <label htmlFor="mv-warehouse">{form.movementType === 'TRANSFER' ? t('stk.mv.from') : t('stk.mv.warehouse')}</label>
+              <select id="mv-warehouse" value={form.warehouseId} onChange={(e) => set({ warehouseId: e.target.value })}>
                 <option value="">{t('stk.mv.chooseWarehouse')}</option>
-                {activeWarehouses.filter((w) => w.id !== form.warehouseId).map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}
+                {activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}
               </select>
             </div>
-          )}
-          {form.movementType === 'ADJUSTMENT' && (
+            {form.movementType === 'TRANSFER' && (
+              <div className="field">
+                <label htmlFor="mv-to">{t('stk.mv.to')}</label>
+                <select id="mv-to" value={form.toWarehouseId} onChange={(e) => set({ toWarehouseId: e.target.value })}>
+                  <option value="">{t('stk.mv.chooseWarehouse')}</option>
+                  {activeWarehouses.filter((w) => w.id !== form.warehouseId).map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}
+                </select>
+              </div>
+            )}
+            {form.movementType === 'ADJUSTMENT' && (
+              <div className="field">
+                <label htmlFor="mv-direction">{t('stk.mv.direction')}</label>
+                <select id="mv-direction" value={form.direction} onChange={(e) => set({ direction: e.target.value as MovementForm['direction'] })}>
+                  <option value="INCREASE">{t('stk.mv.increase')}</option>
+                  <option value="DECREASE">{t('stk.mv.decrease')}</option>
+                </select>
+              </div>
+            )}
             <div className="field">
-              <label htmlFor="mv-direction">{t('stk.mv.direction')}</label>
-              <select id="mv-direction" value={form.direction} onChange={(e) => set({ direction: e.target.value as MovementForm['direction'] })}>
-                <option value="INCREASE">{t('stk.mv.increase')}</option>
-                <option value="DECREASE">{t('stk.mv.decrease')}</option>
-              </select>
+              <label htmlFor="mv-quantity">{form.movementType === 'COUNT' ? t('stk.mv.counted') : revaluesStock(form.movementType) ? t('stk.mv.onHand') : t('stk.mv.quantity')}</label>
+              <input id="mv-quantity" type="number" min="0" step="any" inputMode="decimal" value={form.quantity} onChange={(e) => set({ quantity: e.target.value })} />
             </div>
-          )}
-          <div className="field">
-            <label htmlFor="mv-quantity">{form.movementType === 'COUNT' ? t('stk.mv.counted') : revaluesStock(form.movementType) ? t('stk.mv.onHand') : t('stk.mv.quantity')}</label>
-            <input id="mv-quantity" type="number" min="0" step="any" inputMode="decimal" value={form.quantity} onChange={(e) => set({ quantity: e.target.value })} />
-          </div>
-          {cost !== 'none' && (
-            <div className="field">
-              <label htmlFor="mv-cost">{revaluesStock(form.movementType) ? t('stk.mv.realisableValue') : cost === 'required' ? t('stk.mv.unitCost') : t('stk.mv.unitCostOptional')}</label>
-              <input id="mv-cost" type="number" min="0" step="any" inputMode="decimal" value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
+            {cost !== 'none' && (
+              <div className="field">
+                <label htmlFor="mv-cost">{revaluesStock(form.movementType) ? t('stk.mv.realisableValue') : cost === 'required' ? t('stk.mv.unitCost') : t('stk.mv.unitCostOptional')}</label>
+                <input id="mv-cost" type="number" min="0" step="any" inputMode="decimal" value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
+              </div>
+            )}
+            {orderLine && 'currency' in orderLine && orderLine.currency !== baseCurrency && (
+              <p className="muted full-line">{t('stk.mv.orderCurrency', { currency: orderLine.currency, price: formatAmount(orderLine.unit_price), base: baseCurrency })}</p>
+            )}
+            <FormProblem problem={problem} form="mv" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('stk.mv.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setOpen(false)}>{t('stk.cancel')}</button>
             </div>
-          )}
-          {orderLine && 'currency' in orderLine && orderLine.currency !== baseCurrency && (
-            <p className="muted full-line">{t('stk.mv.orderCurrency', { currency: orderLine.currency, price: formatAmount(orderLine.unit_price), base: baseCurrency })}</p>
-          )}
-          <FormProblem problem={problem} form="mv" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('stk.mv.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setOpen(false)}>{t('stk.cancel')}</button>
-          </div>
-        </form>
+          </form>
+        </FormDialog>
       )}
-      {movements && movements.length === 0 && !open && <p className="empty">{t('stk.mv.none')}</p>}
+      {movements && movements.length === 0 && <p className="empty">{t('stk.mv.none')}</p>}
       {movements && movements.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -530,8 +531,7 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, categories
   }
 
   return (
-    <section className="panel">
-      <h2>{t('stk.ia.title', { code: item.code })}</h2>
+    <FormDialog title={t('stk.ia.title', { code: item.code })} onClose={() => void onDone(false)}>
       <p className="muted">{t('stk.ia.intro')}</p>
       <form className="form" onSubmit={(e) => void save(e)}>
         <ItemAccountFields accounts={accounts} value={value} onChange={setValue} lockInventory={Boolean(item.has_movements)} idPrefix="ia" />
@@ -543,7 +543,7 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, categories
           <button className="button secondary" type="button" onClick={() => void onDone(false)}>{t('stk.cancel')}</button>
         </div>
       </form>
-    </section>
+    </FormDialog>
   );
 }
 
@@ -597,7 +597,7 @@ export function StockValuationPanel({ token, entityId }: { token: string | null;
           )}
         </div>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
       {valuation && <>
         <p className="muted">{t('stk.val.intro')} {t('cash.currency', { currency: valuation.currency })}</p>
         {valuation.accounts.length === 0 ? <p className="empty">{t('stk.val.empty')}</p> : (
@@ -708,7 +708,7 @@ export function SlowStockPanel({ token, entityId }: { token: string | null; enti
         </div>
       </div>
       {dayCount === null && <p className="error" role="alert">{t('stk.slow.badDays')}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
       {slow && <>
         <p className="muted">{t('stk.slow.intro', { days: String(slow.days) })} {t('cash.currency', { currency: slow.currency })}</p>
         {slow.lines.length === 0 ? <p className="empty">{t('stk.slow.empty')}</p> : (

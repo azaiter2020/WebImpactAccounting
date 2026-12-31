@@ -4,6 +4,8 @@ import { HandCoins, Landmark, Paperclip, Plus, Printer, Wallet } from 'lucide-re
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { withFileCount } from '../lib/attachments';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { RecordHistory } from './RecordHistory';
 import { RefundPanel } from './RefundPanel';
@@ -226,7 +228,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
         <PageHeader screen={kind === 'ar' ? 'ar-receipts' : 'ap-payments'} title={t.settlements}
           actions={<>
             <Link className="button secondary" href={kind === 'ar' ? '/ar/invoices' : '/ap/invoices'}>{tr(`set.${kind}.invoices`)}</Link>
-            {allowCreate && !form && (
+            {allowCreate && (
               <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
                 <Plus size={16} aria-hidden="true" /> {tr(`set.${kind}.new`)}
               </button>
@@ -241,12 +243,11 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
             {missingAccounts && <p>{tr('set.missingBefore')} <Link href="/fx-revaluation">{screenLabel('fx-revaluation', 'FX revaluation', locale)}</Link> {tr('set.missingAfter')}</p>}
           </div>
         )}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
         {backToBank && <p><Link className="button secondary" href={backToBank}><Landmark size={16} aria-hidden="true" /> {tr('set.backToBank')}</Link></p>}
 
         {form && (
-          <section className="panel">
-            <h2>{tr(`set.${kind}.new`)}</h2>
+          <FormDialog title={tr(`set.${kind}.new`)} onClose={() => setForm(null)}>
             <p className="muted">{tr(`set.${kind}.intro`)}</p>
             {fromLine !== null && (
               <p className="warning-text" role="note"><Landmark size={16} aria-hidden="true" /> {tr('set.fromBank', { line: fromLine })}
@@ -371,7 +372,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
                 <button className="button secondary" type="button" onClick={() => setForm(null)}>{tr('set.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {selected && (
@@ -466,7 +467,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
           {settlements && settlements.length === 0 && files && <p className="empty">{tr('set.noMatch')}</p>}
           {settlements && settlements.length === 0 && !files && (
             <EmptyState icon={kind === 'ar' ? HandCoins : Wallet} title={tr(`set.${kind}.none`)}
-              action={allowCreate && !form ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> {tr(`set.${kind}.new`)}</button> : undefined}>
+              action={allowCreate ? <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}><Plus size={16} aria-hidden="true" /> {tr(`set.${kind}.new`)}</button> : undefined}>
               {tr(`set.${kind}.noneText`)}
             </EmptyState>
           )}

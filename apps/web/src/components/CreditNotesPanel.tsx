@@ -1,6 +1,8 @@
 'use client';
 
 import { Ban, Paperclip, Plus, Printer, Trash2 } from 'lucide-react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { useSession } from './SessionProvider';
 import { can } from '../lib/access';
@@ -163,8 +165,8 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
   return (
     <section className="credit-notes" aria-labelledby={`cn-${invoice.id}`}>
       <h3 id={`cn-${invoice.id}`}>{t('cn.title')}</h3>
-      {error && <p className="error" role="alert">{error}</p>}
-      {notice && <p className="success" role="status">{notice}</p>}
+      <ScreenMessage text={error} />
+      <ScreenMessage ok text={notice} />
       {notes && notes.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -220,7 +222,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
           onRefunded={async () => { setReloads((k) => k + 1); await onChanged(); }} />
       ))}
 
-      {((canCreate && creditable) || writeOffAllowed) && !form && !writingOff && (
+      {((canCreate && creditable) || writeOffAllowed) && (
         <div className="actions">
           {canCreate && creditable && (
             <button className="button secondary" type="button" onClick={() => { setForm(newCreditNoteForm(invoice, localToday(new Date()))); setSubmitted(false); }}>
@@ -241,112 +243,114 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
       )}
 
       {form && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          <p className="muted full-line">{t('cn.intro', { creditable: formatAmount(creditableLeft), open: formatAmount(invoice.open), currency: invoice.currency })}</p>
-          <div className="field">
-            <label htmlFor="cn-number">{t('cn.number')}</label>
-            <input id="cn-number" value={form.creditNumber} onChange={(e) => setForm({ ...form, creditNumber: e.target.value })} required={series === null}
-              placeholder={series?.next} aria-describedby={series ? 'cn-number-hint' : undefined} />
-            {series && <span className="muted" id="cn-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
-          </div>
-          <div className="field">
-            <label htmlFor="cn-date">{t('cn.date')}</label>
-            <input id="cn-date" type="date" value={form.creditDate} min={invoice.invoiceDate} onChange={(e) => setForm({ ...form, creditDate: e.target.value })} required />
-          </div>
-          {kind === 'ap' && (
+        <FormDialog title={t('cn.new')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate>
+            <p className="muted full-line">{t('cn.intro', { creditable: formatAmount(creditableLeft), open: formatAmount(invoice.open), currency: invoice.currency })}</p>
             <div className="field">
-              <label htmlFor="cn-ref">{t('cn.supplierRef')}</label>
-              <input id="cn-ref" value={form.supplierReference} onChange={(e) => setForm({ ...form, supplierReference: e.target.value })} />
+              <label htmlFor="cn-number">{t('cn.number')}</label>
+              <input id="cn-number" value={form.creditNumber} onChange={(e) => setForm({ ...form, creditNumber: e.target.value })} required={series === null}
+                placeholder={series?.next} aria-describedby={series ? 'cn-number-hint' : undefined} />
+              {series && <span className="muted" id="cn-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
             </div>
-          )}
-          <div className="field">
-            <label htmlFor="cn-reason">{t('cn.reason')}</label>
-            <textarea id="cn-reason" maxLength={2000} rows={2} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} required />
-          </div>
-          {kind === 'ap' && toCredit.grniAccountId && toCredit.returns.length > 0 && (
-            <div className="full-line">
-              <p className="muted">{t('cn.returnsIntro')}</p>
-              <ul>
-                {toCredit.returns.map((r) => (
-                  <li key={r.id}>
-                    {t('cn.returnRow', { movement: r.movement_number, date: r.movement_date, item: r.item_code, quantity: formatAmount(r.quantity, 0), receipt: r.receipt_number })}{' '}
-                    <button className="button secondary small" type="button" disabled={form.lines.some((l) => l.goodsReturnId === r.id)}
-                      onClick={() => setForm({
-                        ...form,
-                        // Replaces the untouched blank line the form starts with.
-                        lines: [...form.lines.filter((l) => l.goodsReturnId || l.unitPrice.trim() !== '' || l.description.trim() !== ''), returnCreditLine(r, toCredit.grniAccountId!)],
-                      })}>
-                      <Plus size={14} aria-hidden="true" /> {t('cn.creditReturn', { movement: r.movement_number })}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            <div className="field">
+              <label htmlFor="cn-date">{t('cn.date')}</label>
+              <input id="cn-date" type="date" value={form.creditDate} min={invoice.invoiceDate} onChange={(e) => setForm({ ...form, creditDate: e.target.value })} required />
             </div>
-          )}
-          <div className="table-wrap full-line">
-            <table>
-              <thead>
-                <tr>{naming && <th>{t('inv.item')}</th>}<th>{t('inv.description')}</th><th>{t('inv.account')}</th>{tagging && <th>{t('jr.dim.projects')}</th>}<th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th><th><span className="visually-hidden">{t('cn.actions')}</span></th></tr>
-              </thead>
-              <tbody>
-                {form.lines.map((l, i) => (
-                  <tr key={i}>
-                    {naming && (
+            {kind === 'ap' && (
+              <div className="field">
+                <label htmlFor="cn-ref">{t('cn.supplierRef')}</label>
+                <input id="cn-ref" value={form.supplierReference} onChange={(e) => setForm({ ...form, supplierReference: e.target.value })} />
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="cn-reason">{t('cn.reason')}</label>
+              <textarea id="cn-reason" maxLength={2000} rows={2} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} required />
+            </div>
+            {kind === 'ap' && toCredit.grniAccountId && toCredit.returns.length > 0 && (
+              <div className="full-line">
+                <p className="muted">{t('cn.returnsIntro')}</p>
+                <ul>
+                  {toCredit.returns.map((r) => (
+                    <li key={r.id}>
+                      {t('cn.returnRow', { movement: r.movement_number, date: r.movement_date, item: r.item_code, quantity: formatAmount(r.quantity, 0), receipt: r.receipt_number })}{' '}
+                      <button className="button secondary small" type="button" disabled={form.lines.some((l) => l.goodsReturnId === r.id)}
+                        onClick={() => setForm({
+                          ...form,
+                          // Replaces the untouched blank line the form starts with.
+                          lines: [...form.lines.filter((l) => l.goodsReturnId || l.unitPrice.trim() !== '' || l.description.trim() !== ''), returnCreditLine(r, toCredit.grniAccountId!)],
+                        })}>
+                        <Plus size={14} aria-hidden="true" /> {t('cn.creditReturn', { movement: r.movement_number })}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="table-wrap full-line">
+              <table>
+                <thead>
+                  <tr>{naming && <th>{t('inv.item')}</th>}<th>{t('inv.description')}</th><th>{t('inv.account')}</th>{tagging && <th>{t('jr.dim.projects')}</th>}<th className="number">{t('inv.quantity')}</th><th className="number">{t('inv.price')}</th><th className="number">{t('inv.tax')}</th><th><span className="visually-hidden">{t('cn.actions')}</span></th></tr>
+                </thead>
+                <tbody>
+                  {form.lines.map((l, i) => (
+                    <tr key={i}>
+                      {naming && (
+                        <td>
+                          {l.goodsReturnId ? <span className="muted">{t('inv.itemLinked')}</span> : (
+                            <select aria-label={t('inv.lineField', { n: i + 1, field: t('inv.item') })} value={l.itemId ?? ''} onChange={(e) => setLine(i, { itemId: e.target.value })}>
+                              <option value="">—</option>
+                              {itemChoices.map((c) => <option key={c.id} value={c.id}>{c.code}</option>)}
+                            </select>
+                          )}
+                        </td>
+                      )}
+                      <td><input aria-label={t('cn.lineDescription', { n: String(i + 1) })} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
                       <td>
-                        {l.goodsReturnId ? <span className="muted">{t('inv.itemLinked')}</span> : (
-                          <select aria-label={t('inv.lineField', { n: i + 1, field: t('inv.item') })} value={l.itemId ?? ''} onChange={(e) => setLine(i, { itemId: e.target.value })}>
-                            <option value="">—</option>
-                            {itemChoices.map((c) => <option key={c.id} value={c.id}>{c.code}</option>)}
-                          </select>
-                        )}
-                      </td>
-                    )}
-                    <td><input aria-label={t('cn.lineDescription', { n: String(i + 1) })} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} /></td>
-                    <td>
-                      {l.goodsReturnNumber && <div className="muted">{t('cn.creditsReturn', { movement: l.goodsReturnNumber })}</div>}
-                      <select id={`cn-line-${i + 1}-account`} aria-label={t('cn.lineAccount', { n: String(i + 1) })} value={l.accountId} disabled={!!l.goodsReturnId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
-                        <option value="">{t('cn.chooseAccount')}</option>
-                        {l.accountId && !accounts.some((a) => a.id === l.accountId) && <option value={l.accountId}>{accountName(l.accountId)}</option>}
-                        {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
-                      </select>
-                    </td>
-                    {tagging && (
-                      <td>
-                        <select aria-label={t('inv.lineField', { n: i + 1, field: t('jr.dim.projects') })} value={l.projectId ?? ''} onChange={(e) => setLine(i, { projectId: e.target.value })}>
-                          <option value="">—</option>
-                          {activeChoices(projects, l.projectId ?? '').map((p) => <option key={p.id} value={p.id}>{itemLabel(p, locale)}{p.isActive ? '' : ` (${t('jr.dim.retired')})`}</option>)}
+                        {l.goodsReturnNumber && <div className="muted">{t('cn.creditsReturn', { movement: l.goodsReturnNumber })}</div>}
+                        <select id={`cn-line-${i + 1}-account`} aria-label={t('cn.lineAccount', { n: String(i + 1) })} value={l.accountId} disabled={!!l.goodsReturnId} onChange={(e) => setLine(i, { accountId: e.target.value })}>
+                          <option value="">{t('cn.chooseAccount')}</option>
+                          {l.accountId && !accounts.some((a) => a.id === l.accountId) && <option value={l.accountId}>{accountName(l.accountId)}</option>}
+                          {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                         </select>
                       </td>
-                    )}
-                    <td><input id={`cn-line-${i + 1}-quantity`} className="number" inputMode="decimal" aria-label={t('cn.lineQuantity', { n: String(i + 1) })} value={l.quantity} readOnly={!!l.goodsReturnId} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
-                    <td><input id={`cn-line-${i + 1}-price`} className="number" inputMode="decimal" aria-label={t('cn.linePrice', { n: String(i + 1) })} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
-                    <td><input id={`cn-line-${i + 1}-tax`} className="number" inputMode="decimal" aria-label={t('cn.lineTax', { n: String(i + 1) })} value={l.taxAmount} onChange={(e) => setLine(i, { taxAmount: e.target.value })} /></td>
-                    <td>
-                      {form.lines.length > 1 && (
-                        <button className="button secondary small" type="button" aria-label={t('cn.removeLine', { n: String(i + 1) })}
-                          onClick={() => setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) })}><Trash2 size={14} aria-hidden="true" /></button>
+                      {tagging && (
+                        <td>
+                          <select aria-label={t('inv.lineField', { n: i + 1, field: t('jr.dim.projects') })} value={l.projectId ?? ''} onChange={(e) => setLine(i, { projectId: e.target.value })}>
+                            <option value="">—</option>
+                            {activeChoices(projects, l.projectId ?? '').map((p) => <option key={p.id} value={p.id}>{itemLabel(p, locale)}{p.isActive ? '' : ` (${t('jr.dim.retired')})`}</option>)}
+                          </select>
+                        </td>
                       )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="actions full-line">
-            <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, emptyCreditLine(form.lines[0]?.accountId ?? '', form.lines[0]?.projectId ?? '', form.lines[0]?.goodsReturnId ? '' : form.lines[0]?.itemId ?? '')] })}>
-              <Plus size={16} aria-hidden="true" /> {t('cn.addLine')}
-            </button>
-            <span className="muted">{t('cn.formTotal', { amount: total === null ? '—' : formatAmount(amountString(total)), currency: invoice.currency })}</span>
-            {split && split.leftOnAccount > BigInt(0) && !problem && (
-              <span className="muted">{t('cn.splitHint', { applied: formatAmount(amountString(split.applied)), left: formatAmount(amountString(split.leftOnAccount)), currency: invoice.currency })}</span>
-            )}
-          </div>
-          {submitted && problem && <FormProblem form="cn" problem={problemIn(problem.field, t(problem.key, problem.params))} />}
-          <div className="actions full-line">
-            <button className="button" type="submit" disabled={busy}>{t('cn.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>
-          </div>
-        </form>
+                      <td><input id={`cn-line-${i + 1}-quantity`} className="number" inputMode="decimal" aria-label={t('cn.lineQuantity', { n: String(i + 1) })} value={l.quantity} readOnly={!!l.goodsReturnId} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
+                      <td><input id={`cn-line-${i + 1}-price`} className="number" inputMode="decimal" aria-label={t('cn.linePrice', { n: String(i + 1) })} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
+                      <td><input id={`cn-line-${i + 1}-tax`} className="number" inputMode="decimal" aria-label={t('cn.lineTax', { n: String(i + 1) })} value={l.taxAmount} onChange={(e) => setLine(i, { taxAmount: e.target.value })} /></td>
+                      <td>
+                        {form.lines.length > 1 && (
+                          <button className="button secondary small" type="button" aria-label={t('cn.removeLine', { n: String(i + 1) })}
+                            onClick={() => setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) })}><Trash2 size={14} aria-hidden="true" /></button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="actions full-line">
+              <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, emptyCreditLine(form.lines[0]?.accountId ?? '', form.lines[0]?.projectId ?? '', form.lines[0]?.goodsReturnId ? '' : form.lines[0]?.itemId ?? '')] })}>
+                <Plus size={16} aria-hidden="true" /> {t('cn.addLine')}
+              </button>
+              <span className="muted">{t('cn.formTotal', { amount: total === null ? '—' : formatAmount(amountString(total)), currency: invoice.currency })}</span>
+              {split && split.leftOnAccount > BigInt(0) && !problem && (
+                <span className="muted">{t('cn.splitHint', { applied: formatAmount(amountString(split.applied)), left: formatAmount(amountString(split.leftOnAccount)), currency: invoice.currency })}</span>
+              )}
+            </div>
+            {submitted && problem && <FormProblem form="cn" problem={problemIn(problem.field, t(problem.key, problem.params))} />}
+            <div className="actions full-line">
+              <button className="button" type="submit" disabled={busy}>{t('cn.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </section>
   );

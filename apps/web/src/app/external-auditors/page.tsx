@@ -1,8 +1,10 @@
 'use client';
 
-import { Printer } from 'lucide-react';
+import { Plus, Printer } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -34,6 +36,7 @@ export default function ExternalAuditorsPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [row, setRow] = useState<Row | null>(null);
+  const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ userId: '', endDate: defaultEndDate(today) });
 
   async function reload() {
@@ -77,6 +80,7 @@ export default function ExternalAuditorsPage() {
     void run(async () => {
       const created = await engage(token, form.userId, form.endDate);
       setForm({ userId: '', endDate: defaultEndDate(today) });
+      setAdding(false);
       return t('ea.engagedThrough', { name: displayName(created.user), date: created.endDate });
     }, t('ea.err.engage'));
   }
@@ -111,14 +115,18 @@ export default function ExternalAuditorsPage() {
               <Printer size={16} aria-hidden="true" /> {t('report.print')}
             </button>
             <AppLink className="button secondary" href="/periods">{t('ea.periods')}</AppLink>
+            {mayEngage && (
+              <button type="button" className="button" onClick={() => { setError(''); setNotice(''); setAdding(true); }}>
+                <Plus size={16} aria-hidden="true" /> {t('ea.engageTitle')}
+              </button>
+            )}
           </>} />
 
         <SessionNotice needsEntity={false} />
         <FormProblem problem={error} form="renew" className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
-        {mayEngage && <section className="panel no-print">
-          <h2>{t('ea.engageTitle')}</h2>
+        {mayEngage && adding && <FormDialog title={t('ea.engageTitle')} onClose={() => setAdding(false)}>
           <p className="explain">{t('ea.explain')}</p>
           <form className="form" onSubmit={submitNew}>
             <div className="field">
@@ -146,9 +154,10 @@ export default function ExternalAuditorsPage() {
             </div>
             <div className="actions">
               <button className="button" type="submit" disabled={!token || busy || !form.userId || Boolean(formProblem)}>{t('ea.engage')}</button>
+              <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('ea.cancel')}</button>
             </div>
           </form>
-        </section>}
+        </FormDialog>}
 
         <section className="panel">
           <h2>{t('ea.engagements')}</h2>

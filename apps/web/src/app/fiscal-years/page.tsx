@@ -1,8 +1,10 @@
 'use client';
 
-import { Printer } from 'lucide-react';
+import { Plus, Printer } from 'lucide-react';
 import { errorText } from '../../lib/api-error';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -36,6 +38,7 @@ export default function FiscalYearsPage() {
   const [busy, setBusy] = useState(false);
   const [row, setRow] = useState<Row | null>(null);
   // The new-year form. Until the user edits it, year and start follow the latest fiscal year.
+  const [adding, setAdding] = useState(false);
   const [touched, setTouched] = useState(false);
   const [form, setForm] = useState({ year: '', name: '', startDate: '', endDate: '', plan: 'MONTHLY' as PeriodPlan });
 
@@ -91,6 +94,7 @@ export default function FiscalYearsPage() {
       setNotice(t('fy.created', { name: created.name, n: created.periodCount }));
       setTouched(false);
       setForm({ year: '', name: '', startDate: '', endDate: '', plan: 'MONTHLY' });
+      setAdding(false);
       await reload();
     } catch (e) {
       setError(errorText(e, t, t('fy.err.create')));
@@ -211,14 +215,18 @@ export default function FiscalYearsPage() {
               <Printer size={16} aria-hidden="true" /> {t('report.print')}
             </button>
             <AppLink className="button secondary" href="/periods">{t('fy.periods')}</AppLink>
+            {allowed.manage && (
+              <button type="button" className="button" onClick={() => { setError(''); setNotice(''); setAdding(true); }}>
+                <Plus size={16} aria-hidden="true" /> {t('fy.new')}
+              </button>
+            )}
           </>} />
 
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
-        {allowed.manage && <section className="panel no-print">
-          <h2>{t('fy.new')}</h2>
+        {allowed.manage && adding && <FormDialog title={t('fy.new')} onClose={() => setAdding(false)}>
           <form className="form" onSubmit={create}>
             <div className="field">
               <label htmlFor="fy-year">{t('fy.year')}</label>
@@ -265,9 +273,10 @@ export default function FiscalYearsPage() {
             </div>
             <div className="actions">
               <button className="button" type="submit" disabled={!token || !entityId || busy || !preview?.ok}>{t('fy.create')}</button>
+              <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('fy.cancel')}</button>
             </div>
           </form>
-        </section>}
+        </FormDialog>}
 
         <section className="panel">
           <h2>{t('fy.list')}</h2>
@@ -333,10 +342,8 @@ export default function FiscalYearsPage() {
                         </td></tr>
                       )}
                       {row?.id === year.id && row.kind === 'add-period' && (
-                        <tr className="inline-row no-print"><td colSpan={4}>
                           <AddPeriodForm year={year} detail={row.detail} busy={busy}
                             onSubmit={(event) => void submitPeriod(year, event)} onCancel={() => setRow(null)} />
-                        </td></tr>
                       )}
                     </Fragment>
                   ))}
@@ -370,18 +377,22 @@ function AddPeriodForm({ year, detail, busy, onSubmit, onCancel }: {
   }
   // key: fresh defaults after each period added.
   return (
-    <form className="inline-form" onSubmit={onSubmit} key={`${next.periodNumber}-${next.startDate}`}>
-      <label htmlFor={`pn-${year.id}`}>{t('fy.number')}</label>
-      <input id={`pn-${year.id}`} name="periodNumber" type="number" min={1} max={13} required defaultValue={next.periodNumber} className="narrow" />
-      <label htmlFor={`pname-${year.id}`}>{t('fy.name')}</label>
-      <input id={`pname-${year.id}`} name="name" maxLength={100} placeholder={t('per.periodN', { n: next.periodNumber })} />
-      <label htmlFor={`ps-${year.id}`}>{t('fy.from')}</label>
-      <input id={`ps-${year.id}`} name="startDate" type="date" required min={year.startDate} max={year.endDate} defaultValue={next.startDate} />
-      <label htmlFor={`pe-${year.id}`}>{t('fy.to')}</label>
-      <input id={`pe-${year.id}`} name="endDate" type="date" required min={year.startDate} max={year.endDate} defaultValue={next.endDate} />
-      <button className="button" type="submit" disabled={busy}>{t('fy.addPeriod')}</button>
-      <button className="button secondary" type="button" onClick={onCancel}>{t('fy.cancel')}</button>
+    <FormDialog title={`${t('fy.addPeriod')}: ${year.name}`} onClose={onCancel}>
+    <form className="form" onSubmit={onSubmit} key={`${next.periodNumber}-${next.startDate}`}>
+      <div className="field"><label htmlFor={`pn-${year.id}`}>{t('fy.number')}</label>
+      <input id={`pn-${year.id}`} name="periodNumber" type="number" min={1} max={13} required defaultValue={next.periodNumber} /></div>
+      <div className="field"><label htmlFor={`pname-${year.id}`}>{t('fy.name')}</label>
+      <input id={`pname-${year.id}`} name="name" maxLength={100} placeholder={t('per.periodN', { n: next.periodNumber })} /></div>
+      <div className="field"><label htmlFor={`ps-${year.id}`}>{t('fy.from')}</label>
+      <input id={`ps-${year.id}`} name="startDate" type="date" required min={year.startDate} max={year.endDate} defaultValue={next.startDate} /></div>
+      <div className="field"><label htmlFor={`pe-${year.id}`}>{t('fy.to')}</label>
+      <input id={`pe-${year.id}`} name="endDate" type="date" required min={year.startDate} max={year.endDate} defaultValue={next.endDate} /></div>
+      <div className="actions">
+        <button className="button" type="submit" disabled={busy}>{t('fy.addPeriod')}</button>
+        <button className="button secondary" type="button" onClick={onCancel}>{t('fy.cancel')}</button>
+      </div>
     </form>
+    </FormDialog>
   );
 }
 

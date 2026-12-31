@@ -1,9 +1,11 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { Printer } from 'lucide-react';
+import { Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { Sidebar } from '../../components/Sidebar';
@@ -31,6 +33,7 @@ export default function ExchangeRatesPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [form, setForm] = useState<RateForm>(() => newRateForm('', ''));
   const [previous, setPrevious] = useState<ExchangeRate | null>(null);
+  const [adding, setAdding] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -110,6 +113,7 @@ export default function ExchangeRatesPage() {
       setSubmitted(false);
       setConfirmed(false);
       setPrevious(saved);
+      setAdding(false);
       await reload();
     } catch (e) {
       setError(errorText(e, t, t('xr.err.record')));
@@ -154,19 +158,23 @@ export default function ExchangeRatesPage() {
     <div className="shell">
       <Sidebar active="exchange-rates" />
       <main className="main">
-        <PageHeader screen="exchange-rates" title="Exchange rates" actionsClassName="no-print" actions={
-          <button type="button" className="button secondary" disabled={!rates || rates.length === 0} onClick={() => globalThis.print()}>
-            <Printer size={16} aria-hidden="true" /> {t('report.print')}
-          </button>
-        } />
+        <PageHeader screen="exchange-rates" title="Exchange rates" actionsClassName="no-print" actions={<>
+            <button type="button" className="button secondary" disabled={!rates || rates.length === 0} onClick={() => globalThis.print()}>
+              <Printer size={16} aria-hidden="true" /> {t('report.print')}
+            </button>
+            {allowed.create && (
+              <button type="button" className="button" onClick={() => { setError(''); setNotice(''); setSubmitted(false); setAdding(true); }}>
+                <Plus size={16} aria-hidden="true" /> {t('xr.record')}
+              </button>
+            )}
+          </>} />
 
         <SessionNotice needsEntity={false} />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
-        {allowed.create && (
-          <section className="panel no-print">
-            <h2>{t('xr.record')}</h2>
+        {allowed.create && adding && (
+          <FormDialog title={t('xr.record')} onClose={() => setAdding(false)}>
             <p className="muted">{t('xr.explain')}</p>
             {currencies && currencies.length < 2 && (
               <p className="warning-text">
@@ -241,9 +249,10 @@ export default function ExchangeRatesPage() {
               {submitted && !problem && move !== null && !confirmed && <p className="error full-line" role="alert">{t('xr.confirm')}</p>}
               <div className="actions">
                 <button className="button" type="submit" disabled={!token || busy}>{t('xr.recordButton')}</button>
+                <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         <section className="panel">

@@ -12,6 +12,7 @@ import {
   type Employee, type EmployeeForm, type PayrollAccounts, type PayrollReconciliation, type PayrollRun, type RunForm, type RunProblem,
 } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
+import { FormDialog } from './FormDialog';
 import { EmptyState } from './EmptyState';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
@@ -64,31 +65,34 @@ export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart
     <section className="panel">
       <div className="panel-head">
         <h2>{t('pay.acc.title')}</h2>
-        {canManage && !form && current !== undefined && (
+        {canManage && current !== undefined && (
           <button className="button secondary" type="button" onClick={() => { setForm(current ? { ...current } : blankPayrollAccounts()); setProblem(''); }}>
             {current ? t('pay.acc.change') : t('pay.acc.set')}
           </button>
         )}
       </div>
       <p className="muted">{t('pay.acc.intro')}</p>
-      {form ? (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          {PAYROLL_ACCOUNT_FIELDS.map(({ field, type }) => (
-            <div className="field" key={field}>
-              <label htmlFor={`pay-${field}`}>{t(`pay.acc.${field}`)}</label>
-              <select id={`pay-${field}`} value={form[field]} onChange={(e) => setForm((f) => (f ? { ...f, [field]: e.target.value } : f))}>
-                <option value="">{t('fx.chooseAccount')}</option>
-                {usable(chart, type, form[field]).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-              </select>
+      {form && (
+        <FormDialog title={t('pay.acc.title')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate>
+            {PAYROLL_ACCOUNT_FIELDS.map(({ field, type }) => (
+              <div className="field" key={field}>
+                <label htmlFor={`pay-${field}`}>{t(`pay.acc.${field}`)}</label>
+                <select id={`pay-${field}`} value={form[field]} onChange={(e) => setForm((f) => (f ? { ...f, [field]: e.target.value } : f))}>
+                  <option value="">{t('fx.chooseAccount')}</option>
+                  {usable(chart, type, form[field]).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+                </select>
+              </div>
+            ))}
+            <FormProblem problem={problem} form="pay" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('pay.acc.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
             </div>
-          ))}
-          <FormProblem problem={problem} form="pay" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('pay.acc.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
-      ) : current === null ? (
+          </form>
+        </FormDialog>
+      )}
+      {current === null ? (
         <p className="state tone-warning">{t('pay.acc.none')}</p>
       ) : current && (
         <div className="table-wrap">
@@ -139,7 +143,7 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
     }
   }
 
-  const addButton = canManage && !form && (
+  const addButton = canManage && (
     <button className="button secondary" type="button" onClick={() => { setForm(blankEmployee()); setProblem(''); }}>
       <Plus size={16} aria-hidden="true" /> {t('pay.emp.add')}
     </button>
@@ -152,24 +156,26 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
         {employees && employees.length > 0 && addButton}
       </div>
       {form && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          <div className="field"><label htmlFor="emp-number">{t('pay.emp.number')}</label><input id="emp-number" maxLength={100} value={form.employeeNumber} onChange={(e) => set({ employeeNumber: e.target.value })} autoFocus
-            placeholder={series?.next} aria-describedby={series ? 'emp-number-hint' : undefined} />
-            {series && <span className="muted" id="emp-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
-          <div className="field"><label htmlFor="emp-first">{t('pay.emp.first')}</label><input id="emp-first" maxLength={100} value={form.firstName} onChange={(e) => set({ firstName: e.target.value })} /></div>
-          <div className="field"><label htmlFor="emp-last">{t('pay.emp.last')}</label><input id="emp-last" maxLength={100} value={form.lastName} onChange={(e) => set({ lastName: e.target.value })} /></div>
-          <div className="field"><label htmlFor="emp-name-ar">{t('pe.nameAr')}</label><input id="emp-name-ar" dir="rtl" maxLength={200} value={form.nameAr ?? ''} onChange={(e) => set({ nameAr: e.target.value })} /></div>
-          <div className="field"><label htmlFor="emp-job">{t('pe.jobTitle')}</label><input id="emp-job" maxLength={200} value={form.jobTitle ?? ''} onChange={(e) => set({ jobTitle: e.target.value })} /></div>
-          <div className="field"><label htmlFor="emp-start">{t('pay.emp.start')}</label><input id="emp-start" type="date" value={form.contractStartDate} onChange={(e) => set({ contractStartDate: e.target.value })} /></div>
-          <div className="field"><label htmlFor="emp-salary">{t('pay.emp.salary')}</label><input id="emp-salary" type="number" min="0" step="0.01" value={form.grossSalary} onChange={(e) => set({ grossSalary: e.target.value })} /></div>
-          <FormProblem problem={problem} form="emp" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('pay.emp.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('pay.emp.add')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate>
+            <div className="field"><label htmlFor="emp-number">{t('pay.emp.number')}</label><input id="emp-number" maxLength={100} value={form.employeeNumber} onChange={(e) => set({ employeeNumber: e.target.value })} autoFocus
+              placeholder={series?.next} aria-describedby={series ? 'emp-number-hint' : undefined} />
+              {series && <span className="muted" id="emp-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
+            <div className="field"><label htmlFor="emp-first">{t('pay.emp.first')}</label><input id="emp-first" maxLength={100} value={form.firstName} onChange={(e) => set({ firstName: e.target.value })} /></div>
+            <div className="field"><label htmlFor="emp-last">{t('pay.emp.last')}</label><input id="emp-last" maxLength={100} value={form.lastName} onChange={(e) => set({ lastName: e.target.value })} /></div>
+            <div className="field"><label htmlFor="emp-name-ar">{t('pe.nameAr')}</label><input id="emp-name-ar" dir="rtl" maxLength={200} value={form.nameAr ?? ''} onChange={(e) => set({ nameAr: e.target.value })} /></div>
+            <div className="field"><label htmlFor="emp-job">{t('pe.jobTitle')}</label><input id="emp-job" maxLength={200} value={form.jobTitle ?? ''} onChange={(e) => set({ jobTitle: e.target.value })} /></div>
+            <div className="field"><label htmlFor="emp-start">{t('pay.emp.start')}</label><input id="emp-start" type="date" value={form.contractStartDate} onChange={(e) => set({ contractStartDate: e.target.value })} /></div>
+            <div className="field"><label htmlFor="emp-salary">{t('pay.emp.salary')}</label><input id="emp-salary" type="number" min="0" step="0.01" value={form.grossSalary} onChange={(e) => set({ grossSalary: e.target.value })} /></div>
+            <FormProblem problem={problem} form="emp" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('pay.emp.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
-      {employees && employees.length === 0 && !form && (
+      {employees && employees.length === 0 && (
         <EmptyState icon={Users} title={t('pay.emp.none')} action={addButton || undefined}>{t('pay.emp.noneBody')}</EmptyState>
       )}
       {employees && employees.length > 0 && (
@@ -224,22 +230,24 @@ function PayForm({ token, entityId, notify, onChanged, run, chart, onClose }: Co
   }
 
   return (
-    <form className="form" onSubmit={(e) => void save(e)} noValidate>
-      <p className="muted full-line">{t('pay.pay.intro', { number: run.run_number, amount: formatAmount(run.net_total) })}</p>
-      <div className="field"><label htmlFor="pay-date">{t('pay.pay.date')}</label><input id="pay-date" type="date" min={run.payroll_date} value={date} onChange={(e) => setDate(e.target.value)} /></div>
-      <div className="field">
-        <label htmlFor="pay-from">{t('pay.pay.from')}</label>
-        <select id="pay-from" value={from} onChange={(e) => setFrom(e.target.value)} autoFocus>
-          <option value="">{t('fx.chooseAccount')}</option>
-          {usable(chart, 'ASSET', from, date).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-        </select>
-      </div>
-      <FormProblem problem={problem} form="pay" />
-      <div className="actions">
-        <button className="button" type="submit" disabled={busy}>{t('pay.pay.button')}</button>
-        <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={t('pay.pay.button')} onClose={onClose}>
+      <form className="form" onSubmit={(e) => void save(e)} noValidate>
+        <p className="muted full-line">{t('pay.pay.intro', { number: run.run_number, amount: formatAmount(run.net_total) })}</p>
+        <div className="field"><label htmlFor="pay-date">{t('pay.pay.date')}</label><input id="pay-date" type="date" min={run.payroll_date} value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="field">
+          <label htmlFor="pay-from">{t('pay.pay.from')}</label>
+          <select id="pay-from" value={from} onChange={(e) => setFrom(e.target.value)} autoFocus>
+            <option value="">{t('fx.chooseAccount')}</option>
+            {usable(chart, 'ASSET', from, date).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+          </select>
+        </div>
+        <FormProblem problem={problem} form="pay" />
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{t('pay.pay.button')}</button>
+          <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }
 
@@ -290,56 +298,58 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
   }
 
   return (
-    <form className="form" onSubmit={(e) => void save(e)} noValidate>
-      <div className="field"><label htmlFor="run-number">{t('pay.run.number')}</label><input id="run-number" maxLength={100} value={form.runNumber} onChange={(e) => setForm({ ...form, runNumber: e.target.value })} autoFocus
-        placeholder={series?.next} aria-describedby={series ? 'run-number-hint' : undefined} />
-        {series && <span className="muted" id="run-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
-      <div className="field"><label htmlFor="run-date">{t('pay.run.date')}</label><input id="run-date" type="date" value={form.payrollDate} onChange={(e) => setForm({ ...form, payrollDate: e.target.value })} /></div>
-      <div className="table-wrap full-line">
-        <table>
-          <thead>
-            <tr>
-              <th>{t('pay.run.include')}</th><th>{t('pay.emp.name')}</th><th className="number">{t('pay.run.gross')}</th>
-              <th className="number">{t('pay.run.deductions')}</th><th className="number">{t('pay.run.contributions')}</th><th className="number">{t('pay.run.net')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {form.lines.map((line, index) => {
-              const employee = byId.get(line.employeeId);
-              const name = employee ? `${employee.employee_number} · ${fullName(employee)}` : line.employeeId;
-              const gross = typedScaled(line.grossPay), deductions = typedScaled(line.deductions);
-              return (
-                <tr key={line.employeeId}>
-                  <td><input type="checkbox" checked={line.include} aria-label={t('pay.run.includeOne', { name })} onChange={(e) => setLine(index, { include: e.target.checked })} /></td>
-                  <td>{name}</td>
-                  {(['grossPay', 'deductions', 'contributions'] as const).map((field) => (
-                    <td className="number" key={field}>
-                      <input id={`run-line-${index + 1}-${field}`} className="amount-input" type="number" min="0" step="0.01" inputMode="decimal" disabled={!line.include}
-                        aria-label={`${t(`pay.run.${field === 'grossPay' ? 'gross' : field}`)}: ${name}`}
-                        value={line[field]} onChange={(e) => setLine(index, { [field]: e.target.value })} />
-                    </td>
-                  ))}
-                  <td className="number">{line.include && gross !== null && deductions !== null ? formatAmount(amountString(gross - deductions)) : ''}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th colSpan={2} scope="row">{t('pay.run.total')}</th>
-              <td className="number">{formatAmount(totals.gross)}</td><td className="number">{formatAmount(totals.deductions)}</td>
-              <td className="number">{formatAmount(totals.contributions)}</td><td className="number"><strong>{formatAmount(totals.net)}</strong></td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-      <p className="muted full-line">{t('pr.typedIntro')}</p>
-      <FormProblem problem={problem} form="run" />
-      <div className="actions">
-        <button className="button" type="submit" disabled={busy}>{t('pr.prepare')}</button>
-        <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={t('pr.newTyped')} onClose={onClose}>
+      <form className="form" onSubmit={(e) => void save(e)} noValidate>
+        <div className="field"><label htmlFor="run-number">{t('pay.run.number')}</label><input id="run-number" maxLength={100} value={form.runNumber} onChange={(e) => setForm({ ...form, runNumber: e.target.value })} autoFocus
+          placeholder={series?.next} aria-describedby={series ? 'run-number-hint' : undefined} />
+          {series && <span className="muted" id="run-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
+        <div className="field"><label htmlFor="run-date">{t('pay.run.date')}</label><input id="run-date" type="date" value={form.payrollDate} onChange={(e) => setForm({ ...form, payrollDate: e.target.value })} /></div>
+        <div className="table-wrap full-line">
+          <table>
+            <thead>
+              <tr>
+                <th>{t('pay.run.include')}</th><th>{t('pay.emp.name')}</th><th className="number">{t('pay.run.gross')}</th>
+                <th className="number">{t('pay.run.deductions')}</th><th className="number">{t('pay.run.contributions')}</th><th className="number">{t('pay.run.net')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {form.lines.map((line, index) => {
+                const employee = byId.get(line.employeeId);
+                const name = employee ? `${employee.employee_number} · ${fullName(employee)}` : line.employeeId;
+                const gross = typedScaled(line.grossPay), deductions = typedScaled(line.deductions);
+                return (
+                  <tr key={line.employeeId}>
+                    <td><input type="checkbox" checked={line.include} aria-label={t('pay.run.includeOne', { name })} onChange={(e) => setLine(index, { include: e.target.checked })} /></td>
+                    <td>{name}</td>
+                    {(['grossPay', 'deductions', 'contributions'] as const).map((field) => (
+                      <td className="number" key={field}>
+                        <input id={`run-line-${index + 1}-${field}`} className="amount-input" type="number" min="0" step="0.01" inputMode="decimal" disabled={!line.include}
+                          aria-label={`${t(`pay.run.${field === 'grossPay' ? 'gross' : field}`)}: ${name}`}
+                          value={line[field]} onChange={(e) => setLine(index, { [field]: e.target.value })} />
+                      </td>
+                    ))}
+                    <td className="number">{line.include && gross !== null && deductions !== null ? formatAmount(amountString(gross - deductions)) : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th colSpan={2} scope="row">{t('pay.run.total')}</th>
+                <td className="number">{formatAmount(totals.gross)}</td><td className="number">{formatAmount(totals.deductions)}</td>
+                <td className="number">{formatAmount(totals.contributions)}</td><td className="number"><strong>{formatAmount(totals.net)}</strong></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <p className="muted full-line">{t('pr.typedIntro')}</p>
+        <FormProblem problem={problem} form="run" />
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{t('pr.prepare')}</button>
+          <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }
 
@@ -356,12 +366,11 @@ export function RunsPanel(props: Common & {
   const [paying, setPaying] = useState<string | null>(null);
   useEffect(() => { if (openRunId) setViewing(openRunId); }, [openRunId]);
   const { t } = useLocale();
-  const editing = creating !== null;
   const all = employees ?? [];
   const active = all.filter((e) => e.employment_status === 'ACTIVE');
   const ready = accountsSet && active.length > 0;
   const opened = (runId: string) => { setCreating(null); setViewing(runId); };
-  const runButton = canRun && !editing && (
+  const runButton = canRun && (
     <span className="row-actions">
       <button className="button" type="button" disabled={!ready} onClick={() => { setCreating('calculated'); setPaying(null); setViewing(null); }}>
         <Plus size={16} aria-hidden="true" /> {t('pay.run.new')}
@@ -383,11 +392,11 @@ export function RunsPanel(props: Common & {
       {creating === 'calculated' && <NewCalculatedRun {...props} employees={all} onCreated={opened} onClose={() => setCreating(null)} />}
       {creating === 'typed' && <RunEditor {...props} employees={active} onCreated={opened} onClose={() => setCreating(null)} />}
       {payingRun && <PayForm {...props} run={payingRun} chart={chart} onClose={() => setPaying(null)} />}
-      {viewing && !editing && (
+      {viewing && (
         <RunView key={viewing} {...props} runId={viewing} employees={all} userId={userId} canRun={canRun} canApprove={canApprove} canPay={canPay}
           onPay={(id) => setPaying(id)} onClose={() => setViewing(null)} />
       )}
-      {runs && runs.length === 0 && !editing && <EmptyState icon={Banknote} title={t('pay.run.none')}>{t('pay.run.noneBody')}</EmptyState>}
+      {runs && runs.length === 0 && <EmptyState icon={Banknote} title={t('pay.run.none')}>{t('pay.run.noneBody')}</EmptyState>}
       {runs && runs.length > 0 && (
         <div className="table-wrap">
           <table>

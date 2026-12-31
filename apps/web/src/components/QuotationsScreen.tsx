@@ -3,6 +3,8 @@
 import { FileSignature, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
@@ -204,7 +206,7 @@ export function QuotationsScreen() {
   const actions = selected && canCreate ? quotationActions(selected) : null;
   const detailDiscounts = !!selected?.lines.some((l) => Number(l.discount_amount) !== 0);
   const detailWarehouses = !!selected?.lines.some((l) => l.warehouse_id);
-  const newButton = canCreate && !form && (
+  const newButton = canCreate && (
     <button className="button" type="button" disabled={!entityId || !baseCurrency} onClick={startNew}>
       <Plus size={16} aria-hidden="true" /> {tr('quo.new')}
     </button>
@@ -225,12 +227,11 @@ export function QuotationsScreen() {
 
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {form && (
-          <section className="panel no-print">
-            <h2>{editing ? tr('quo.editTitle', { number: editing.quotation_number }) : tr('quo.new')}</h2>
+          <FormDialog title={editing ? tr('quo.editTitle', { number: editing.quotation_number }) : tr('quo.new')} onClose={() => { setForm(null); setEditing(null); }}>
             <p className="muted">{tr('quo.intro')}</p>
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
@@ -275,7 +276,7 @@ export function QuotationsScreen() {
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setEditing(null); }}>{tr('inv.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {selected && (
@@ -324,27 +325,29 @@ export function QuotationsScreen() {
             </div>
 
             {accepting && (
-              <form className="form" onSubmit={(e) => void accept(e)}>
-                <p className="muted full-line">{tr('quo.acceptNote')}</p>
-                <div className="field">
-                  <label htmlFor="quo-order-number">{tr('quo.orderNumber')}</label>
-                  <input id="quo-order-number" required={!orderSeries} maxLength={100} value={accepting.orderNumber} onChange={(e) => setAccepting({ ...accepting, orderNumber: e.target.value })}
-                    placeholder={orderSeries?.next} aria-describedby={orderSeries ? 'quo-order-number-hint' : undefined} />
-                  {orderSeries && <span className="muted" id="quo-order-number-hint">{tr('dseries.leaveEmpty', { next: orderSeries.next })}</span>}
-                </div>
-                <div className="field">
-                  <label htmlFor="quo-order-date">{tr('quo.orderDate')}</label>
-                  <input id="quo-order-date" type="date" required max={selected.valid_until} value={accepting.orderDate} onChange={(e) => setAccepting({ ...accepting, orderDate: e.target.value })} />
-                </div>
-                <FormProblem problem={accepting.tried && !accepting.orderNumber.trim() && !orderSeries && problemIn('order-number', tr('quo.problem.orderNumber'))} form="quo" />
-                <div className="actions full-line">
-                  <button className="button" type="submit" disabled={busy}>{tr('quo.acceptIt')}</button>
-                  <button className="button secondary" type="button" onClick={() => setAccepting(null)}>{tr('inv.cancel')}</button>
-                </div>
-              </form>
+              <FormDialog title={tr('quo.accept')} onClose={() => setAccepting(null)}>
+                <form className="form" onSubmit={(e) => void accept(e)}>
+                  <p className="muted full-line">{tr('quo.acceptNote')}</p>
+                  <div className="field">
+                    <label htmlFor="quo-order-number">{tr('quo.orderNumber')}</label>
+                    <input id="quo-order-number" required={!orderSeries} maxLength={100} value={accepting.orderNumber} onChange={(e) => setAccepting({ ...accepting, orderNumber: e.target.value })}
+                      placeholder={orderSeries?.next} aria-describedby={orderSeries ? 'quo-order-number-hint' : undefined} />
+                    {orderSeries && <span className="muted" id="quo-order-number-hint">{tr('dseries.leaveEmpty', { next: orderSeries.next })}</span>}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="quo-order-date">{tr('quo.orderDate')}</label>
+                    <input id="quo-order-date" type="date" required max={selected.valid_until} value={accepting.orderDate} onChange={(e) => setAccepting({ ...accepting, orderDate: e.target.value })} />
+                  </div>
+                  <FormProblem problem={accepting.tried && !accepting.orderNumber.trim() && !orderSeries && problemIn('order-number', tr('quo.problem.orderNumber'))} form="quo" />
+                  <div className="actions full-line">
+                    <button className="button" type="submit" disabled={busy}>{tr('quo.acceptIt')}</button>
+                    <button className="button secondary" type="button" onClick={() => setAccepting(null)}>{tr('inv.cancel')}</button>
+                  </div>
+                </form>
+              </FormDialog>
             )}
 
-            {actions && !accepting && !form && (
+            {actions && (
               <div className="actions">
                 {confirm ? (
                   <>

@@ -1,7 +1,9 @@
 'use client';
 
-import { Copy, KeyRound, ListChecks, Plus, Power, RotateCcw, Send, Trash2, Webhook as WebhookIcon, X } from 'lucide-react';
+import { Copy, KeyRound, ListChecks, Plus, Power, RotateCcw, Send, Trash2, Webhook as WebhookIcon } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { EmptyState } from '../../../components/EmptyState';
 import { FormProblem } from '../../../components/FormProblem';
 import { problemIn, type Problem } from '../../../lib/form-problem';
@@ -152,7 +154,7 @@ export default function WebhooksPage() {
 
         <SessionNotice />
         <FormProblem problem={error} form="hook" className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
         {secret && (
           <section className="panel narrow-panel recovery-panel" aria-labelledby="hook-secret">
@@ -169,11 +171,7 @@ export default function WebhooksPage() {
         )}
 
         {adding && (
-          <section className="panel" aria-labelledby="hook-form-title">
-            <div className="panel-head">
-              <h2 id="hook-form-title">{t('hook.add')}</h2>
-              <button type="button" className="icon-button" aria-label={t('hook.close')} onClick={() => setAdding(false)}><X size={18} aria-hidden="true" /></button>
-            </div>
+          <FormDialog title={t('hook.add')} onClose={() => setAdding(false)}>
             <form className="form" method="post" onSubmit={add}>
               <div className="field full">
                 <label htmlFor="hook-url">{t('hook.url')}</label>
@@ -200,7 +198,7 @@ export default function WebhooksPage() {
                 <button type="submit" className="button" disabled={busy}>{t('hook.save')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         <section className="panel">

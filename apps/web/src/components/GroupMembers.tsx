@@ -7,6 +7,8 @@ import {
 } from '../lib/consolidation';
 import { errorText } from '../lib/api-error';
 import type { Entity } from '../lib/session';
+import { ScreenMessage } from './ScreenMessage';
+import { FormDialog } from './FormDialog';
 import { useLocale } from './LocaleProvider';
 import { FormProblem } from './FormProblem';
 
@@ -114,10 +116,10 @@ export function GroupMembers({ token, group, entities, canManage, onClose }: {
         <h2>{t('mem.title', { name: group.name })}</h2>
         <button className="button secondary" type="button" onClick={onClose}>{t('mem.close')}</button>
       </div>
-      {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      <ScreenMessage ok={message?.ok} text={message?.text} />
       {!active && <p className="muted">{t('mem.groupInactive')}</p>}
 
-      {canManage && active && !adding && !editing && (
+      {canManage && active && (
         <div className="actions">
           <button className="button" type="button" disabled={candidates.length === 0} onClick={() => { setMessage(null); setAdding(newMemberForm()); }}>{t('mem.add')}</button>
           {members && candidates.length === 0 && <span className="muted">{t('mem.allMembers')}</span>}
@@ -125,31 +127,34 @@ export function GroupMembers({ token, group, entities, canManage, onClose }: {
       )}
 
       {adding && (
-        <form className="form" onSubmit={(e) => void add(e)}>
-          <div className="field">
-            <label htmlFor="member-entity">{t('mem.entity')}</label>
-            <select id="member-entity" value={adding.legalEntityId} onChange={(e) => change('legalEntityId', e.target.value)} required>
-              <option value="">{t('mem.chooseEntity')}</option>
-              {candidates.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </select>
-          </div>
-          {fields}
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy || problem !== null}>{t('mem.addButton')}</button>
-            <button className="button secondary" type="button" onClick={() => setAdding(null)}>{t('grp.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('mem.add')} onClose={() => setAdding(null)}>
+          <form className="form" onSubmit={(e) => void add(e)}>
+            <div className="field">
+              <label htmlFor="member-entity">{t('mem.entity')}</label>
+              <select id="member-entity" value={adding.legalEntityId} onChange={(e) => change('legalEntityId', e.target.value)} required>
+                <option value="">{t('mem.chooseEntity')}</option>
+                {candidates.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+              </select>
+            </div>
+            {fields}
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy || problem !== null}>{t('mem.addButton')}</button>
+              <button className="button secondary" type="button" onClick={() => setAdding(null)}>{t('grp.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       {editing && (
-        <form className="form" onSubmit={(e) => void save(e)}>
-          <p className="full-line"><strong>{editing.member.entity_name}</strong></p>
-          {fields}
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy || problem !== null}>{t('grp.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('grp.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={`${t('grp.editAction')}: ${editing.member.entity_name}`} onClose={() => setEditing(null)}>
+          <form className="form" onSubmit={(e) => void save(e)}>
+            {fields}
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy || problem !== null}>{t('grp.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('grp.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       {!members && !message && <p className="empty">{t('mem.loading')}</p>}

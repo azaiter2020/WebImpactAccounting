@@ -350,6 +350,32 @@ kbd {
 .menu-popover .danger-item:hover { background: var(--danger-50); color: var(--danger-700); }
 .menu-popover .danger-item:hover svg { color: var(--danger-600); }
 
+/* ── Form window: adding or changing a record ──────────────── */
+.form-dialog {
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); margin: auto; padding: 0;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text);
+  box-shadow: 0 24px 64px -12px rgba(16, 24, 40, 0.35); overflow: hidden;
+}
+/* Forms with lines need the room. */
+.form-dialog:has(.form-dialog-body table) { width: min(1240px, calc(100vw - 32px)); }
+.form-dialog[open] { display: flex; flex-direction: column; animation: pop-in 0.14s ease-out; }
+.form-dialog::backdrop { background: rgba(16, 24, 40, 0.45); backdrop-filter: blur(2px); }
+.form-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 14px; padding-inline: 22px 16px; border-bottom: 1px solid var(--border); }
+.form-dialog-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.form-dialog-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 22px; border-bottom: 1px solid var(--border); background: var(--gray-50); }
+.form-dialog-ask .warning-text { flex: 1 1 200px; margin: 0; }
+.form-dialog-messages > * { margin: 14px 22px 0; }
+.form-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 22px; }
+/* A wide table scrolls by itself instead of stretching the form, and long codes wrap. */
+.form-dialog-body fieldset { min-width: 0; }
+.form-dialog-body .check-label { white-space: normal; }
+.form-dialog-body .check-label code { overflow-wrap: anywhere; }
+.form-dialog-body > :first-child { margin-top: 0; }
+.form-dialog-body > section.panel { border: 0; padding: 0; box-shadow: none; }
+@media (max-width: 600px) {
+  .form-dialog, .form-dialog:has(.form-dialog-body table) { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+}
+
 /* ── Command menu (Ctrl+K) ─────────────────────────────────── */
 .command-menu {
   width: min(620px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 120px)); margin: 12vh auto auto; padding: 0;
@@ -407,7 +433,7 @@ kbd {
 /* ── Forms ─────────────────────────────────────────────────── */
 .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .form.single { grid-template-columns: 1fr; }
-.field { display: grid; gap: 6px; align-content: start; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; }
 /* A field label with a link at the other end ("Forgot your password?"). */
 .label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .label-row a { font-size: 13px; font-weight: 500; }

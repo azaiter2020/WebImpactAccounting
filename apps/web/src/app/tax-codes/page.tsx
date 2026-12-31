@@ -1,8 +1,10 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { Pencil, Plus, Printer, TrendingUp, X } from 'lucide-react';
+import { Pencil, Plus, Printer, TrendingUp } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -156,15 +158,11 @@ export default function TaxCodesPage() {
 
         <SessionNotice />
         <FormProblem problem={error} form={newRate ? 'nr' : 'tc'} className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
         {canCreate && entityId && <LebanonPackPanel token={token} entityId={entityId} part="taxCodes" onLoaded={load} />}
 
         {editor && (
-          <section className="panel no-print" aria-labelledby="tax-form-title">
-            <div className="panel-head">
-              <h2 id="tax-form-title">{editor.editing ? t('tax.edit', { code: editor.editing.code }) : t('tax.new')}</h2>
-              <button type="button" className="icon-button" aria-label={t('tax.close')} onClick={() => setEditor(null)}><X size={18} aria-hidden="true" /></button>
-            </div>
+          <FormDialog title={editor.editing ? t('tax.edit', { code: editor.editing.code }) : t('tax.new')} onClose={() => setEditor(null)}>
             {locked && <p className="note">{t('tax.lockedNote')}</p>}
             <form className="form" onSubmit={save}>
               <div className="field">
@@ -224,15 +222,11 @@ export default function TaxCodesPage() {
                 <button type="submit" className="button" disabled={busy}>{busy ? t('tax.saving') : editor.editing ? t('tax.save') : t('tax.add')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {newRate && (
-          <section className="panel no-print" aria-labelledby="tax-rate-title">
-            <div className="panel-head">
-              <h2 id="tax-rate-title">{t('tax.nr.title', { code: newRate.current.code })}</h2>
-              <button type="button" className="icon-button" aria-label={t('tax.close')} onClick={() => setNewRate(null)}><X size={18} aria-hidden="true" /></button>
-            </div>
+          <FormDialog title={t('tax.nr.title', { code: newRate.current.code })} onClose={() => setNewRate(null)}>
             <p className="note">{newRate.current.effectiveTo
               ? t('tax.nr.explainEnded', { date: newRate.current.effectiveTo })
               : t('tax.nr.explain', { rate: formatRate(newRate.current.rate) })}</p>
@@ -259,7 +253,7 @@ export default function TaxCodesPage() {
                 <button type="submit" className="button" disabled={busy}>{busy ? t('tax.saving') : t('tax.nr.save')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         <section className="panel">

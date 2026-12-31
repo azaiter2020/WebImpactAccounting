@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Printer } from 'lucide-react';
 import { fxRunPrintHref } from '../../lib/fx-run-print';
 import { FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { LoadProblem } from '../../components/LoadProblem';
 import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
@@ -137,7 +139,7 @@ export default function FxRevaluationPage() {
             )}
           </div>
         )}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
         <section className="panel">
           <h2>{t('fx.policy')}</h2>
@@ -145,8 +147,8 @@ export default function FxRevaluationPage() {
           {policy === null && (
             <p className="empty">{t('fx.noPolicy')}</p>
           )}
-          {policy && !editing && <PolicySummary policy={policy} accounts={accounts ?? []} />}
-          {allowed.policy && policy !== undefined && !editing && (
+          {policy && <PolicySummary policy={policy} accounts={accounts ?? []} />}
+          {allowed.policy && policy !== undefined && (
             <div className="actions">
               <button className="button secondary" type="button" disabled={!token || busy}
                 onClick={() => { setError(''); setNotice(''); setEditing(true); }}>
@@ -277,68 +279,70 @@ function PolicyEditor({ policy, accounts, busy, onSave, onCancel }: {
   }
 
   return (
-    <form className="form" onSubmit={(event) => { event.preventDefault(); setSubmitted(true); if (!problem) onSave(form); }}>
-      <div className="field">
-        <label htmlFor="fx-rate-type">{t('fx.rateType')}</label>
-        <select id="fx-rate-type" value={form.rateType} onChange={(e) => set('rateType', e.target.value as RateType)}>
-          {RATE_TYPES.map((type) => <option key={type} value={type}>{rateTypeLabel(type, locale)}</option>)}
-        </select>
-      </div>
-      <div className="field">
-        <label htmlFor="fx-rate-source">{t('fx.rateSource')}</label>
-        <input id="fx-rate-source" maxLength={50} placeholder={t('fx.anySource')} value={form.rateSource}
-          onChange={(e) => set('rateSource', e.target.value)} />
-      </div>
-      <fieldset className="field full choice">
-        <legend>{t('fx.col.rates')}</legend>
-        <label>
-          <input type="checkbox" checked={form.officialRatesOnly} onChange={(e) => set('officialRatesOnly', e.target.checked)} />
-          {' '}{t('fx.officialOnlyCheck')}
-        </label>
-      </fieldset>
-      <div className="field">
-        <label htmlFor="fx-gain">{t('fx.gainAccount')}</label>
-        <select id="fx-gain" required value={form.unrealizedGainAccountId} onChange={(e) => set('unrealizedGainAccountId', e.target.value)}>
-          <option value="">{t('fx.chooseAccount')}</option>
-          {postableAccounts(accounts, undefined, form.unrealizedGainAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-        </select>
-      </div>
-      <div className="field">
-        <label htmlFor="fx-loss">{t('fx.lossAccount')}</label>
-        <select id="fx-loss" required value={form.unrealizedLossAccountId} onChange={(e) => set('unrealizedLossAccountId', e.target.value)}>
-          <option value="">{t('fx.chooseAccount')}</option>
-          {postableAccounts(accounts, undefined, form.unrealizedLossAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-        </select>
-      </div>
-      <fieldset className="field full">
-        <legend>{t('fx.toRevalue')}</legend>
-        {candidates.length === 0
-          ? <p className="empty">{t('fx.noCandidates')}</p>
-          : (
-            <div className="account-checklist">
-              {candidates.map((a) => (
-                <label key={a.id}>
-                  <input type="checkbox" checked={form.accountIds.includes(a.id)}
-                    disabled={a.id === form.unrealizedGainAccountId || a.id === form.unrealizedLossAccountId}
-                    onChange={(e) => toggle(a.id, e.target.checked)} />
-                  {' '}{accountName(a, locale)} <span className="muted">{a.accountType === 'ASSET' ? t('fx.asset') : t('fx.liability')}</span>
-                </label>
-              ))}
-            </div>
-          )}
-        <p className="muted">{t('fx.selected', { n: form.accountIds.length })}</p>
-      </fieldset>
-      <div className="field full">
-        <label htmlFor="fx-approval">{t('fx.approvalRef')}</label>
-        <input id="fx-approval" required maxLength={500} placeholder={t('fx.approvalPlaceholder')}
-          value={form.approvalReference} onChange={(e) => set('approvalReference', e.target.value)} />
-      </div>
-      <FormProblem problem={submitted && problem} form="fx" />
-      <div className="actions">
-        <button className="button" type="submit" disabled={busy}>{t('fx.savePolicy')}</button>
-        <button className="button secondary" type="button" onClick={onCancel}>{t('fx.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={policy ? t('fx.changePolicy') : t('fx.recordPolicy')} onClose={onCancel}>
+      <form className="form" onSubmit={(event) => { event.preventDefault(); setSubmitted(true); if (!problem) onSave(form); }}>
+        <div className="field">
+          <label htmlFor="fx-rate-type">{t('fx.rateType')}</label>
+          <select id="fx-rate-type" value={form.rateType} onChange={(e) => set('rateType', e.target.value as RateType)}>
+            {RATE_TYPES.map((type) => <option key={type} value={type}>{rateTypeLabel(type, locale)}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="fx-rate-source">{t('fx.rateSource')}</label>
+          <input id="fx-rate-source" maxLength={50} placeholder={t('fx.anySource')} value={form.rateSource}
+            onChange={(e) => set('rateSource', e.target.value)} />
+        </div>
+        <fieldset className="field full choice">
+          <legend>{t('fx.col.rates')}</legend>
+          <label>
+            <input type="checkbox" checked={form.officialRatesOnly} onChange={(e) => set('officialRatesOnly', e.target.checked)} />
+            {' '}{t('fx.officialOnlyCheck')}
+          </label>
+        </fieldset>
+        <div className="field">
+          <label htmlFor="fx-gain">{t('fx.gainAccount')}</label>
+          <select id="fx-gain" required value={form.unrealizedGainAccountId} onChange={(e) => set('unrealizedGainAccountId', e.target.value)}>
+            <option value="">{t('fx.chooseAccount')}</option>
+            {postableAccounts(accounts, undefined, form.unrealizedGainAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="fx-loss">{t('fx.lossAccount')}</label>
+          <select id="fx-loss" required value={form.unrealizedLossAccountId} onChange={(e) => set('unrealizedLossAccountId', e.target.value)}>
+            <option value="">{t('fx.chooseAccount')}</option>
+            {postableAccounts(accounts, undefined, form.unrealizedLossAccountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+          </select>
+        </div>
+        <fieldset className="field full">
+          <legend>{t('fx.toRevalue')}</legend>
+          {candidates.length === 0
+            ? <p className="empty">{t('fx.noCandidates')}</p>
+            : (
+              <div className="account-checklist">
+                {candidates.map((a) => (
+                  <label key={a.id}>
+                    <input type="checkbox" checked={form.accountIds.includes(a.id)}
+                      disabled={a.id === form.unrealizedGainAccountId || a.id === form.unrealizedLossAccountId}
+                      onChange={(e) => toggle(a.id, e.target.checked)} />
+                    {' '}{accountName(a, locale)} <span className="muted">{a.accountType === 'ASSET' ? t('fx.asset') : t('fx.liability')}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          <p className="muted">{t('fx.selected', { n: form.accountIds.length })}</p>
+        </fieldset>
+        <div className="field full">
+          <label htmlFor="fx-approval">{t('fx.approvalRef')}</label>
+          <input id="fx-approval" required maxLength={500} placeholder={t('fx.approvalPlaceholder')}
+            value={form.approvalReference} onChange={(e) => set('approvalReference', e.target.value)} />
+        </div>
+        <FormProblem problem={submitted && problem} form="fx" />
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{t('fx.savePolicy')}</button>
+          <button className="button secondary" type="button" onClick={onCancel}>{t('fx.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }
 
@@ -412,16 +416,16 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
     <section className="panel">
       <h2>{t('fx.r.title')}</h2>
       <p className="muted">{t('fx.r.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
       {saved === undefined && !error && <p className="empty">{t('fx.r.loading')}</p>}
-      {saved === null && !editing && <p className="empty">{t('fx.r.none')}</p>}
-      {saved && !editing && (
+      {saved === null && <p className="empty">{t('fx.r.none')}</p>}
+      {saved && (
         <dl className="facts">
           <dt>{t('fx.r.gain')}</dt><dd>{accountLabel(accounts ?? [], saved.gainAccountId, locale)}</dd>
           <dt>{t('fx.r.loss')}</dt><dd>{accountLabel(accounts ?? [], saved.lossAccountId, locale)}</dd>
         </dl>
       )}
-      {canEdit && saved !== undefined && !editing && (
+      {canEdit && saved !== undefined && (
         <div className="actions">
           <button className="button secondary" type="button" onClick={() => { setForm(saved ?? { gainAccountId: '', lossAccountId: '' }); setEditing(true); }}>
             {saved ? t('fx.r.change') : t('fx.r.set')}
@@ -429,28 +433,30 @@ function RealizedFxPanel({ token, entityId, accounts, canEdit }: { token: string
         </div>
       )}
       {editing && (
-        <form className="form" onSubmit={(e) => void save(e)}>
-          <div className="field">
-            <label htmlFor="fx-realized-gain">{t('fx.r.gainAccount')}</label>
-            <select id="fx-realized-gain" required value={form.gainAccountId} onChange={(e) => setForm({ ...form, gainAccountId: e.target.value })}>
-              <option value="">{t('fx.chooseAccount')}</option>
-              {candidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="fx-realized-loss">{t('fx.r.lossAccount')}</label>
-            <select id="fx-realized-loss" required value={form.lossAccountId} onChange={(e) => setForm({ ...form, lossAccountId: e.target.value })}>
-              <option value="">{t('fx.chooseAccount')}</option>
-              {candidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-          </div>
-          {accounts !== null && candidates.length === 0 && <p className="error full-line">{t('fx.r.noCandidates')}</p>}
-          <FormProblem problem={submitted && problem} form="fx-realized" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('fx.r.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setEditing(false)}>{t('fx.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={saved ? t('fx.r.change') : t('fx.r.set')} onClose={() => setEditing(false)}>
+          <form className="form" onSubmit={(e) => void save(e)}>
+            <div className="field">
+              <label htmlFor="fx-realized-gain">{t('fx.r.gainAccount')}</label>
+              <select id="fx-realized-gain" required value={form.gainAccountId} onChange={(e) => setForm({ ...form, gainAccountId: e.target.value })}>
+                <option value="">{t('fx.chooseAccount')}</option>
+                {candidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="fx-realized-loss">{t('fx.r.lossAccount')}</label>
+              <select id="fx-realized-loss" required value={form.lossAccountId} onChange={(e) => setForm({ ...form, lossAccountId: e.target.value })}>
+                <option value="">{t('fx.chooseAccount')}</option>
+                {candidates.map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+              </select>
+            </div>
+            {accounts !== null && candidates.length === 0 && <p className="error full-line">{t('fx.r.noCandidates')}</p>}
+            <FormProblem problem={submitted && problem} form="fx-realized" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('fx.r.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setEditing(false)}>{t('fx.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </section>
   );

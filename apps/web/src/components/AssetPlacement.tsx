@@ -10,6 +10,7 @@ import {
 import { listEmployees, type Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { listStructure, type StructureItem } from '../lib/structure';
+import { FormDialog } from './FormDialog';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -102,7 +103,7 @@ export function AssetPlacementPanel({ token, entityId, assetId, disposed, canMov
     <>
       <div className="topbar">
         <h3><MapPin size={16} aria-hidden /> {t('aplace.title')}</h3>
-        {canMove && !disposed && !form && (
+        {canMove && !disposed && (
           <button className="button secondary" type="button" onClick={() => void open()}>{now ? t('aplace.move') : t('aplace.place')}</button>
         )}
       </div>
@@ -112,33 +113,35 @@ export function AssetPlacementPanel({ token, entityId, assetId, disposed, canMov
       </dl>
       <p className="muted">{t('aplace.intro')}</p>
       {form && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('aplace.formTitle')}>
-          <div className="field">
-            <label htmlFor="apl-date">{t('aplace.date')}</label>
-            <input id="apl-date" type="date" value={form.effectiveDate} onChange={(e) => change({ ...form, effectiveDate: e.target.value })} />
-          </div>
-          {field('branchId', choices?.branches ?? [], t('aplace.branch'))}
-          {field('departmentId', choices?.departments ?? [], t('aplace.department'))}
-          {field('costCenterId', choices?.costCenters ?? [], t('aplace.costCenter'))}
-          <div className="field">
-            <label htmlFor="apl-custodian">{t('aplace.custodian')}</label>
-            <select id="apl-custodian" value={form.custodianId} onChange={(e) => change({ ...form, custodianId: e.target.value })}>
-              <option value="">{t('aplace.noCustodian')}</option>
-              {(choices?.employees ?? []).filter((e) => e.employment_status === 'ACTIVE' || e.id === form.custodianId).map((e) => (
-                <option key={e.id} value={e.id}>{e.employee_number} {(locale === 'ar' && e.name_ar) || `${e.first_name} ${e.last_name}`}</option>
-              ))}
-            </select>
-          </div>
-          <div className="field full-line">
-            <label htmlFor="apl-note">{t('aplace.note')}</label>
-            <input id="apl-note" maxLength={500} value={form.note} onChange={(e) => change({ ...form, note: e.target.value })} />
-          </div>
-          <FormProblem problem={problem} form="apl" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('aplace.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('aplace.formTitle')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('aplace.formTitle')}>
+            <div className="field">
+              <label htmlFor="apl-date">{t('aplace.date')}</label>
+              <input id="apl-date" type="date" value={form.effectiveDate} onChange={(e) => change({ ...form, effectiveDate: e.target.value })} />
+            </div>
+            {field('branchId', choices?.branches ?? [], t('aplace.branch'))}
+            {field('departmentId', choices?.departments ?? [], t('aplace.department'))}
+            {field('costCenterId', choices?.costCenters ?? [], t('aplace.costCenter'))}
+            <div className="field">
+              <label htmlFor="apl-custodian">{t('aplace.custodian')}</label>
+              <select id="apl-custodian" value={form.custodianId} onChange={(e) => change({ ...form, custodianId: e.target.value })}>
+                <option value="">{t('aplace.noCustodian')}</option>
+                {(choices?.employees ?? []).filter((e) => e.employment_status === 'ACTIVE' || e.id === form.custodianId).map((e) => (
+                  <option key={e.id} value={e.id}>{e.employee_number} {(locale === 'ar' && e.name_ar) || `${e.first_name} ${e.last_name}`}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field full-line">
+              <label htmlFor="apl-note">{t('aplace.note')}</label>
+              <input id="apl-note" maxLength={500} value={form.note} onChange={(e) => change({ ...form, note: e.target.value })} />
+            </div>
+            <FormProblem problem={problem} form="apl" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('aplace.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
       {rows.length > 0 && (
         <div className="table-wrap">

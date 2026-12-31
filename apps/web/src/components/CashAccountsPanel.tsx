@@ -2,6 +2,9 @@
 
 import { Archive, ArchiveRestore, List, Pencil, Plus } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { RenameDialog } from './RenameDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { LoadProblem } from './LoadProblem';
 import { FormProblem } from './FormProblem';
 import { useLocale } from './LocaleProvider';
@@ -92,7 +95,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
     <section className="panel">
       <div className="panel-head">
         <h2>{t('cashacc.title')} {accounts && <span className="tab-count">{accounts.length}</span>}</h2>
-        {canManage && !form && (
+        {canManage && (
           <button className="button secondary" type="button" onClick={() => { setForm(blank(currencies.some((c) => c.code === baseCurrency) ? baseCurrency : currencies[0]?.code ?? '')); setMessage(null); }}>
             <Plus size={16} aria-hidden="true" /> {t('cashacc.add')}
           </button>
@@ -100,46 +103,48 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
       </div>
       <p className="muted">{t('cashacc.intro')}</p>
       <LoadProblem loads={loads} />
-      {message && (message.ok ? <p className="success" role="status">{message.text}</p> : <FormProblem problem={message} form="ca" className="error" />)}
+      {message && (message.ok ? <ScreenMessage ok text={message.text} /> : <FormProblem problem={message} form="ca" className="error" />)}
 
       {form && (
-        <form className="form" onSubmit={(e) => void add(e)} noValidate>
-          <div className="field"><label htmlFor="ca-code">{t('cashacc.code')}</label><input id="ca-code" maxLength={50} value={form.code} onChange={(e) => edit({ code: e.target.value })} /></div>
-          <div className="field"><label htmlFor="ca-name">{t('cashacc.name')}</label><input id="ca-name" maxLength={255} value={form.name} onChange={(e) => edit({ name: e.target.value })} /></div>
-          <div className="field">
-            <label htmlFor="ca-type">{t('cashacc.type')}</label>
-            <select id="ca-type" value={form.accountType} onChange={(e) => edit({ accountType: e.target.value as CashAccountForm['accountType'] })}>
-              <option value="BANK">{t('cashacc.type.BANK')}</option>
-              <option value="CASH">{t('cashacc.type.CASH')}</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="ca-currency">{t('cashacc.currency')}</label>
-            <select id="ca-currency" value={form.currency} onChange={(e) => edit({ currency: e.target.value })}>
-              {currencies.map((c) => <option key={c.code} value={c.code}>{c.code} {c.nameEn}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="ca-ledger">{t('cashacc.ledger')}</label>
-            <select id="ca-ledger" value={form.glAccountId} onChange={(e) => edit({ glAccountId: e.target.value })}>
-              <option value="">{t('cashacc.chooseLedger')}</option>
-              {assets.map((a) => <option key={a.id} value={a.id}>{accountLabel(ledger, a.id, locale)}</option>)}
-            </select>
-          </div>
-          {form.accountType === 'BANK' && (
-            <>
-              <div className="field"><label htmlFor="ca-bank">{t('cashacc.bank')}</label><input id="ca-bank" maxLength={255} value={form.bankName} onChange={(e) => edit({ bankName: e.target.value })} /></div>
-              <div className="field"><label htmlFor="ca-iban">{t('cashacc.iban')}</label><input id="ca-iban" maxLength={100} dir="ltr" value={form.iban} onChange={(e) => edit({ iban: e.target.value })} /></div>
-            </>
-          )}
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('cashacc.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('stk.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('cashacc.add')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void add(e)} noValidate>
+            <div className="field"><label htmlFor="ca-code">{t('cashacc.code')}</label><input id="ca-code" maxLength={50} value={form.code} onChange={(e) => edit({ code: e.target.value })} /></div>
+            <div className="field"><label htmlFor="ca-name">{t('cashacc.name')}</label><input id="ca-name" maxLength={255} value={form.name} onChange={(e) => edit({ name: e.target.value })} /></div>
+            <div className="field">
+              <label htmlFor="ca-type">{t('cashacc.type')}</label>
+              <select id="ca-type" value={form.accountType} onChange={(e) => edit({ accountType: e.target.value as CashAccountForm['accountType'] })}>
+                <option value="BANK">{t('cashacc.type.BANK')}</option>
+                <option value="CASH">{t('cashacc.type.CASH')}</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="ca-currency">{t('cashacc.currency')}</label>
+              <select id="ca-currency" value={form.currency} onChange={(e) => edit({ currency: e.target.value })}>
+                {currencies.map((c) => <option key={c.code} value={c.code}>{c.code} {c.nameEn}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="ca-ledger">{t('cashacc.ledger')}</label>
+              <select id="ca-ledger" value={form.glAccountId} onChange={(e) => edit({ glAccountId: e.target.value })}>
+                <option value="">{t('cashacc.chooseLedger')}</option>
+                {assets.map((a) => <option key={a.id} value={a.id}>{accountLabel(ledger, a.id, locale)}</option>)}
+              </select>
+            </div>
+            {form.accountType === 'BANK' && (
+              <>
+                <div className="field"><label htmlFor="ca-bank">{t('cashacc.bank')}</label><input id="ca-bank" maxLength={255} value={form.bankName} onChange={(e) => edit({ bankName: e.target.value })} /></div>
+                <div className="field"><label htmlFor="ca-iban">{t('cashacc.iban')}</label><input id="ca-iban" maxLength={100} dir="ltr" value={form.iban} onChange={(e) => edit({ iban: e.target.value })} /></div>
+              </>
+            )}
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('cashacc.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('stk.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
-      {accounts && accounts.length === 0 && !form && <p className="empty">{t('cashacc.none')}</p>}
+      {accounts && accounts.length === 0 && <p className="empty">{t('cashacc.none')}</p>}
       {accounts && accounts.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -154,9 +159,11 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
                 <tr key={a.id}>
                   <td className="nowrap"><span className="account-code">{a.code}</span></td>
                   <td>
-                    {renaming?.id === a.id ? (
-                      <input aria-label={t('cashacc.name')} value={renaming.name} maxLength={255} autoFocus onChange={(e) => setRenaming({ id: a.id, name: e.target.value })} />
-                    ) : a.name}
+                    {a.name}
+                    {renaming?.id === a.id && (
+                      <RenameDialog code={a.code} label={t('cashacc.name')} name={renaming.name} busy={busy} onChange={(name) => setRenaming({ id: a.id, name })}
+                        onSave={(name) => void change(a, { name }, 'cashacc.renamed')} onClose={() => setRenaming(null)} />
+                    )}
                   </td>
                   <td>{t(a.accountType === 'CASH' ? 'cashacc.type.CASH' : 'cashacc.type.BANK')}</td>
                   <td>{a.currency}</td>
@@ -166,12 +173,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
                   <td className="row-actions">
                     <button className="icon-button" type="button" title={t('cashact.open')} aria-label={`${t('cashact.open')} ${a.code}`}
                       aria-pressed={viewing?.id === a.id} onClick={() => setViewing(viewing?.id === a.id ? null : a)}><List size={16} aria-hidden="true" /></button>
-                    {canManage && (renaming?.id === a.id ? (
-                        <>
-                          <button className="button" type="button" disabled={busy || !renaming.name.trim()} onClick={() => void change(a, { name: renaming.name.trim() }, 'cashacc.renamed')}>{t('stk.wh.saveName')}</button>
-                          <button className="button secondary" type="button" onClick={() => setRenaming(null)}>{t('stk.cancel')}</button>
-                        </>
-                      ) : (
+                    {canManage && (
                         <>
                           <button className="icon-button" type="button" disabled={busy} title={t('stk.wh.rename')} aria-label={`${t('stk.wh.rename')} ${a.code}`}
                             onClick={() => setRenaming({ id: a.id, name: a.name })}><Pencil size={16} aria-hidden="true" /></button>
@@ -181,7 +183,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
                             {a.isActive ? <Archive size={16} aria-hidden="true" /> : <ArchiveRestore size={16} aria-hidden="true" />}
                           </button>
                         </>
-                      ))}
+                    )}
                   </td>
                 </tr>
               ))}

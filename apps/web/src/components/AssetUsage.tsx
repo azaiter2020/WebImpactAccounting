@@ -9,6 +9,7 @@ import { listDepreciationRuns } from '../lib/depreciation';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { listPeriods, periodLabel, type Period } from '../lib/periods';
 import { today } from '../lib/reconciliation';
+import { FormDialog } from './FormDialog';
 import { FormProblem } from './FormProblem';
 import { useLocale } from './LocaleProvider';
 
@@ -83,7 +84,7 @@ export function AssetUsagePanel({ token, entityId, assetId, disposed, canRecord 
     <>
       <div className="topbar">
         <h3><Gauge size={16} aria-hidden /> {t('usage.title')}</h3>
-        {canRecord && !disposed && !form && (
+        {canRecord && !disposed && (
           <button className="button secondary" type="button" disabled={busy} onClick={() => void open()}>{t('usage.record')}</button>
         )}
       </div>
@@ -95,27 +96,29 @@ export function AssetUsagePanel({ token, entityId, assetId, disposed, canRecord 
       <p className="muted">{t('usage.intro')}</p>
       {form && periods.length === 0 && <p className="muted" role="status">{t('usage.noPeriod')}</p>}
       {form && periods.length > 0 && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('usage.record')}>
-          <div className="field">
-            <label htmlFor="usage-period">{t('dep.col.period')}</label>
-            <select id="usage-period" value={form.periodId} onChange={(e) => { setForm(formFor(e.target.value)); setProblem(''); }}>
-              {periods.map((p) => <option key={p.id} value={p.id}>{periodLabel(p, locale)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="usage-units">{t('usage.units')}</label>
-            <input id="usage-units" type="number" min="0" step="any" value={form.units} onChange={(e) => { setForm({ ...form, units: e.target.value }); setProblem(''); }} />
-          </div>
-          <div className="field full-line">
-            <label htmlFor="usage-note">{t('aplace.note')}</label>
-            <input id="usage-note" maxLength={1000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-          </div>
-          <FormProblem problem={problem} form="usage" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('usage.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('usage.record')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('usage.record')}>
+            <div className="field">
+              <label htmlFor="usage-period">{t('dep.col.period')}</label>
+              <select id="usage-period" value={form.periodId} onChange={(e) => { setForm(formFor(e.target.value)); setProblem(''); }}>
+                {periods.map((p) => <option key={p.id} value={p.id}>{periodLabel(p, locale)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="usage-units">{t('usage.units')}</label>
+              <input id="usage-units" type="number" min="0" step="any" value={form.units} onChange={(e) => { setForm({ ...form, units: e.target.value }); setProblem(''); }} />
+            </div>
+            <div className="field full-line">
+              <label htmlFor="usage-note">{t('aplace.note')}</label>
+              <input id="usage-note" maxLength={1000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            </div>
+            <FormProblem problem={problem} form="usage" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('usage.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
       {usage.usage.length > 0 && (
         <div className="table-wrap">

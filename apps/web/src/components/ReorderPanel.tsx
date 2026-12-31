@@ -14,6 +14,8 @@ import {
   type LevelForm, type OrderChoice, type ReorderLine,
 } from '../lib/reorder';
 import { reorderPrintHref } from '../lib/reorder-print';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -152,7 +154,7 @@ export function ReorderPanel({ token, entityId, items, warehouses, baseCurrency,
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> {t('rord.showAll')}
           </label>
           <Link className="button secondary" href={reorderPrintHref(all)}><Printer size={16} aria-hidden="true" /> {t('rordprint.print')}</Link>
-          {canManage && !form && (
+          {canManage && (
             <button className="button secondary" type="button" onClick={() => void openForm(emptyLevelForm())}>
               <PackagePlus size={16} aria-hidden="true" /> {t('rord.set')}
             </button>
@@ -160,45 +162,47 @@ export function ReorderPanel({ token, entityId, items, warehouses, baseCurrency,
         </div>
       </div>
       <p className="muted">{t('rord.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
 
       {form && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate>
-          <div className="field">
-            <label htmlFor="reo-item">{t('stk.mv.item')}</label>
-            <select id="reo-item" value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })}>
-              <option value="">{t('rord.choose')}</option>
-              {stockItems.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="reo-warehouse">{t('stk.mv.warehouse')}</label>
-            <select id="reo-warehouse" value={form.warehouseId} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })}>
-              <option value="">{t('rord.choose')}</option>
-              {openWarehouses.map((w) => <option key={w.id} value={w.id}>{name(w.code, w.name, w.name_ar ?? null)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="reo-point">{t('rord.point')}</label>
-            <input id="reo-point" inputMode="decimal" value={form.reorderPoint} onChange={(e) => setForm({ ...form, reorderPoint: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="reo-quantity">{t('rord.quantity')}</label>
-            <input id="reo-quantity" inputMode="decimal" value={form.reorderQuantity} onChange={(e) => setForm({ ...form, reorderQuantity: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="reo-supplier">{t('rord.supplier')}</label>
-            <select id="reo-supplier" value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}>
-              <option value="">{t('rord.noSupplier')}</option>
-              {suppliers.filter((s) => s.is_active || s.id === form.supplierId).map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
-            </select>
-          </div>
-          <FormProblem problem={formProblem} form="reo" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('rord.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('rord.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t('rord.set')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate>
+            <div className="field">
+              <label htmlFor="reo-item">{t('stk.mv.item')}</label>
+              <select id="reo-item" value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })}>
+                <option value="">{t('rord.choose')}</option>
+                {stockItems.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="reo-warehouse">{t('stk.mv.warehouse')}</label>
+              <select id="reo-warehouse" value={form.warehouseId} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })}>
+                <option value="">{t('rord.choose')}</option>
+                {openWarehouses.map((w) => <option key={w.id} value={w.id}>{name(w.code, w.name, w.name_ar ?? null)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="reo-point">{t('rord.point')}</label>
+              <input id="reo-point" inputMode="decimal" value={form.reorderPoint} onChange={(e) => setForm({ ...form, reorderPoint: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="reo-quantity">{t('rord.quantity')}</label>
+              <input id="reo-quantity" inputMode="decimal" value={form.reorderQuantity} onChange={(e) => setForm({ ...form, reorderQuantity: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="reo-supplier">{t('rord.supplier')}</label>
+              <select id="reo-supplier" value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}>
+                <option value="">{t('rord.noSupplier')}</option>
+                {suppliers.filter((s) => s.is_active || s.id === form.supplierId).map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
+              </select>
+            </div>
+            <FormProblem problem={formProblem} form="reo" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('rord.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('rord.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       {made.length > 0 && (

@@ -1,7 +1,10 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import { errorText } from '../../../lib/api-error';
-import { FormEvent, useEffect, useState } from 'react';
+import { Fragment, FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { useLocale } from '../../../components/LocaleProvider';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
@@ -25,6 +28,7 @@ export default function PlatformCurrenciesPage() {
   const [search, setSearch] = useState('');
   const [show, setShow] = useState<'all' | 'active' | 'inactive'>('all');
   const [adding, setAdding] = useState<CurrencyForm>(newCurrencyForm);
+  const [addOpen, setAddOpen] = useState(false);
   const [addSubmitted, setAddSubmitted] = useState(false);
   const [editing, setEditing] = useState<{ code: string; form: CurrencyForm; submitted: boolean } | null>(null);
   const [error, setError] = useState('');
@@ -61,6 +65,7 @@ export default function PlatformCurrenciesPage() {
       const saved = await addCurrency(token, adding);
       replace(saved);
       setAdding(newCurrencyForm());
+      setAddOpen(false);
       setAddSubmitted(false);
       setNotice(t(saved.isActive ? 'pcur.addedActive' : 'pcur.addedInactive', { code: saved.code, name: locale === 'ar' && saved.nameAr ? saved.nameAr : saved.nameEn }));
     } catch (e) {
@@ -98,25 +103,30 @@ export default function PlatformCurrenciesPage() {
     <div className="shell">
       <Sidebar active="platform-currencies" />
       <main className="main">
-        <PageHeader screen="platform-currencies" title="Currency catalogue" />
+        <PageHeader screen="platform-currencies" title="Currency catalogue"
+          actions={allowed ? (
+            <button type="button" className="button" onClick={() => { setError(''); setNotice(''); setAddOpen(true); }}>
+              <Plus size={16} aria-hidden="true" /> {t('pcur.addTitle')}
+            </button>
+          ) : undefined} />
 
         <SessionNotice needsEntity={false} />
         {access && !allowed && <p className="error">{t('plat.operatorsOnly')}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
-        {allowed && (
-          <section className="panel">
-            <h2>{t('pcur.addTitle')}</h2>
+        {allowed && addOpen && (
+          <FormDialog title={t('pcur.addTitle')} onClose={() => setAddOpen(false)}>
             <p className="muted">{t('pcur.intro')}</p>
             <form className="form" onSubmit={(e) => void add(e)}>
               <CurrencyFields id="add" form={adding} onChange={setAdding} codeEditable />
               <FormProblem problem={addSubmitted && addProblem} form="add" />
               <div className="actions">
                 <button className="button" type="submit" disabled={!token || busy}>{t('pcur.addButton')}</button>
+                <button className="button secondary" type="button" onClick={() => setAddOpen(false)}>{t('pcur.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {allowed && (
@@ -145,9 +155,24 @@ export default function PlatformCurrenciesPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {shown.map((c) => (editing?.code === c.code ? (
-                      <tr key={c.code}>
-                        <td colSpan={9}>
+                    {shown.map((c) => (
+                      <Fragment key={c.code}>
+                        <tr>
+                          <td><strong>{c.code}</strong></td>
+                          <td>{c.nameEn}{c.nameAr && <span className="muted" lang="ar" dir="rtl"> {c.nameAr}</span>}</td>
+                          <td>{c.symbol ?? ''}</td>
+                          <td className="number">{c.minorUnits}</td>
+                          <td className="number">{c.precision}</td>
+                          <td className="number">{c.companies}</td>
+                          <td className="number">{c.entities}</td>
+                          <td>{c.isActive ? t('pcur.active') : <span className="status">{t('pcur.inactive')}</span>}</td>
+                          <td className="row-actions">
+                            <button className="button secondary" type="button" disabled={busy}
+                              onClick={() => setEditing({ code: c.code, form: editForm(c), submitted: false })}>{t('pcur.edit')}</button>
+                          </td>
+                        </tr>
+                        {editing?.code === c.code && (
+                        <FormDialog title={`${t('pcur.edit')} ${c.code}`} onClose={() => setEditing(null)}>
                           <form className="form" onSubmit={(e) => void save(e)}>
                             <CurrencyFields
                               id={`edit-${c.code}`}
@@ -167,24 +192,10 @@ export default function PlatformCurrenciesPage() {
                               <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('pcur.cancel')}</button>
                             </div>
                           </form>
-                        </td>
-                      </tr>
-                    ) : (
-                      <tr key={c.code}>
-                        <td><strong>{c.code}</strong></td>
-                        <td>{c.nameEn}{c.nameAr && <span className="muted" lang="ar" dir="rtl"> {c.nameAr}</span>}</td>
-                        <td>{c.symbol ?? ''}</td>
-                        <td className="number">{c.minorUnits}</td>
-                        <td className="number">{c.precision}</td>
-                        <td className="number">{c.companies}</td>
-                        <td className="number">{c.entities}</td>
-                        <td>{c.isActive ? t('pcur.active') : <span className="status">{t('pcur.inactive')}</span>}</td>
-                        <td className="row-actions">
-                          <button className="button secondary" type="button" disabled={busy || editing !== null}
-                            onClick={() => setEditing({ code: c.code, form: editForm(c), submitted: false })}>{t('pcur.edit')}</button>
-                        </td>
-                      </tr>
-                    )))}
+                        </FormDialog>
+                        )}
+                      </Fragment>
+                    ))}
                   </tbody>
                 </table>
               </div>

@@ -12,6 +12,8 @@ import {
 import type { Employee } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
 import { leavePrintHref } from '../lib/leave-print';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { LebanonLeavePanel, LebanonMaternityNote, LebanonSickLeaveNote } from './LebanonPackPanel';
 import { ConfirmButton } from './ConfirmButton';
 import { FormProblem } from './FormProblem';
@@ -134,7 +136,7 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
         <div className="inline-form">
           <label htmlFor="leave-year">{t('leave.year')}</label>
           <input id="leave-year" className="narrow" type="number" min={2000} max={2100} value={year} onChange={(e) => { const y = Number(e.target.value); if (y >= 2000 && y <= 2100) setYear(y); }} />
-          {canManage && !form && (
+          {canManage && (
             <button className="button secondary" type="button" onClick={() => { setForm({ id: null, key: globalThis.crypto.randomUUID(), f: blankLeave(today()) }); setProblem(''); }}>
               <Plus size={16} aria-hidden="true" /> {t('leave.record')}
             </button>
@@ -142,46 +144,47 @@ export function LeavePanel({ token, entityId, employees, canManage, canApprove, 
         </div>
       </div>
       <p className="muted">{t('leave.intro')}</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
 
       {form && (
-        <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t(form.id ? 'leave.changeTitle' : 'leave.recordTitle')}>
-          <h3 className="full-line">{t(form.id ? 'leave.changeTitle' : 'leave.recordTitle')}</h3>
-          <div className="field"><label htmlFor="leave-employee">{t('leave.employee')}</label>
-            <select id="leave-employee" value={form.f.employeeId} disabled={Boolean(form.id)} onChange={(e) => set({ employeeId: e.target.value })}>
-              <option value="">{t('leave.chooseEmployee')}</option>
-              {active.map((e) => <option key={e.id} value={e.id}>{e.employee_number} {e.first_name} {e.last_name}</option>)}
-            </select></div>
-          <div className="field"><label htmlFor="leave-type">{t('leave.type')}</label>
-            <select id="leave-type" value={form.f.leaveType} onChange={(e) => set({ leaveType: e.target.value as LeaveForm['leaveType'] })}>
-              {LEAVE_TYPES.map((k) => <option key={k} value={k}>{t(`leave.type.${k}`)}</option>)}
-            </select></div>
-          <div className="field"><label htmlFor="leave-from">{t('leave.from')}</label>
-            <input id="leave-from" type="date" value={form.f.startDate} onChange={(e) => set({ startDate: e.target.value })} /></div>
-          <div className="field"><label htmlFor="leave-to">{t('leave.to')}</label>
-            <input id="leave-to" type="date" value={form.f.endDate} onChange={(e) => set({ endDate: e.target.value })} /></div>
-          <div className="field"><label htmlFor="leave-days">{t('leave.days')}</label>
-            <input id="leave-days" inputMode="decimal" value={form.f.days} onChange={(e) => set({ days: e.target.value })} aria-describedby="leave-days-hint" />
-            <span id="leave-days-hint" className="muted">{t('leave.daysHint')}</span></div>
-          {form.f.leaveType === 'ANNUAL' && (() => {
-            const b = byEmployee.get(form.f.employeeId);
-            return b && b.annualLeft !== null ? <p className="muted full-line">{t('leave.leftNow', { days: dayCount(b.annualLeft) })}</p> : null;
-          })()}
-          {form.f.leaveType === 'MATERNITY' && <LebanonMaternityNote token={token} entityId={entityId} />}
-          {form.f.leaveType === 'SICK' && (() => {
-            const e = active.find((x) => x.id === form.f.employeeId);
-            const b = byEmployee.get(form.f.employeeId);
-            return e ? <LebanonSickLeaveNote token={token} entityId={entityId} startDate={e.contract_start_date} onDate={form.f.startDate}
-              sickTaken={b ? dayCount(b.sick) : null} /> : null;
-          })()}
-          <div className="field full-line"><label htmlFor="leave-note">{t('leave.note')}</label>
-            <input id="leave-note" maxLength={500} value={form.f.note} onChange={(e) => set({ note: e.target.value })} /></div>
-          <FormProblem problem={problem} form="leave" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t(form.id ? 'leave.saveChange' : 'leave.save')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={t(form.id ? 'leave.changeTitle' : 'leave.recordTitle')} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t(form.id ? 'leave.changeTitle' : 'leave.recordTitle')}>
+            <div className="field"><label htmlFor="leave-employee">{t('leave.employee')}</label>
+              <select id="leave-employee" value={form.f.employeeId} disabled={Boolean(form.id)} onChange={(e) => set({ employeeId: e.target.value })}>
+                <option value="">{t('leave.chooseEmployee')}</option>
+                {active.map((e) => <option key={e.id} value={e.id}>{e.employee_number} {e.first_name} {e.last_name}</option>)}
+              </select></div>
+            <div className="field"><label htmlFor="leave-type">{t('leave.type')}</label>
+              <select id="leave-type" value={form.f.leaveType} onChange={(e) => set({ leaveType: e.target.value as LeaveForm['leaveType'] })}>
+                {LEAVE_TYPES.map((k) => <option key={k} value={k}>{t(`leave.type.${k}`)}</option>)}
+              </select></div>
+            <div className="field"><label htmlFor="leave-from">{t('leave.from')}</label>
+              <input id="leave-from" type="date" value={form.f.startDate} onChange={(e) => set({ startDate: e.target.value })} /></div>
+            <div className="field"><label htmlFor="leave-to">{t('leave.to')}</label>
+              <input id="leave-to" type="date" value={form.f.endDate} onChange={(e) => set({ endDate: e.target.value })} /></div>
+            <div className="field"><label htmlFor="leave-days">{t('leave.days')}</label>
+              <input id="leave-days" inputMode="decimal" value={form.f.days} onChange={(e) => set({ days: e.target.value })} aria-describedby="leave-days-hint" />
+              <span id="leave-days-hint" className="muted">{t('leave.daysHint')}</span></div>
+            {form.f.leaveType === 'ANNUAL' && (() => {
+              const b = byEmployee.get(form.f.employeeId);
+              return b && b.annualLeft !== null ? <p className="muted full-line">{t('leave.leftNow', { days: dayCount(b.annualLeft) })}</p> : null;
+            })()}
+            {form.f.leaveType === 'MATERNITY' && <LebanonMaternityNote token={token} entityId={entityId} />}
+            {form.f.leaveType === 'SICK' && (() => {
+              const e = active.find((x) => x.id === form.f.employeeId);
+              const b = byEmployee.get(form.f.employeeId);
+              return e ? <LebanonSickLeaveNote token={token} entityId={entityId} startDate={e.contract_start_date} onDate={form.f.startDate}
+                sickTaken={b ? dayCount(b.sick) : null} /> : null;
+            })()}
+            <div className="field full-line"><label htmlFor="leave-note">{t('leave.note')}</label>
+              <input id="leave-note" maxLength={500} value={form.f.note} onChange={(e) => set({ note: e.target.value })} /></div>
+            <FormProblem problem={problem} form="leave" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t(form.id ? 'leave.saveChange' : 'leave.save')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       <div className="panel-head">
