@@ -44,7 +44,7 @@ The administrator does this, in this order. The user guide explains each screen.
 | **4. Chart of accounts** | **Questions**: the Lebanese chart, another template, or the company's own file |
 | **5. Currencies** and **Exchange rates** | **Questions**: other currencies, with their rates on the opening date |
 | **6. Tax codes** | The VAT rates the company charges, if it is registered |
-| **7. Document numbering** | **Questions**: choose **Number them automatically** and set the next invoice number |
+| **7. Document numbering** | **Questions**: on the line **Customer invoices**, choose **Edit** and set the next invoice number |
 | **8. Cash** | **Bank and cash**: add each account. Leave the balances for later |
 | **9. Users** | **People**: leave the password empty, and each person gets an email to choose one |
 | **10. Customers** | Choose **Import** and load **Customers**. Pick the receivable account for rows that name none: 411 in the Lebanese chart |
