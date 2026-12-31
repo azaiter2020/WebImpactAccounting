@@ -9,6 +9,7 @@ import { refusal } from '../../utils/refusal.js';
 import { OrderRefused, PriceListCustomerOut, PriceListDetailOut, PriceListOut, PriceListsOut, PriceLookupOut, PricesSavedOut } from './order-schemas.js';
 import { referenceProblem } from './orders.js';
 import { businessToday } from '../../utils/business-day.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 /**
  * Sales price lists: each item's price in one currency, from a date on. The
@@ -21,7 +22,8 @@ import { businessToday } from '../../utils/business-day.js';
 
 const dateSchema = isoDate;
 const ListSchema = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(255),
   currency: z.string().length(3).transform((c) => c.toUpperCase()),
 });
@@ -74,11 +76,15 @@ export async function priceListRoutes(fastify: FastifyInstance) {
     const problem = await referenceProblem(fastify.pg, tenantId, entityId, 'sales', null, body.currency, []);
     if (problem) return reply.code(problem.status).send(problem.body);
     try {
-      const row = (await fastify.pg.query(
-        `INSERT INTO price_list (tenant_id, legal_entity_id, code, name, currency, created_by) VALUES ($1,$2,$3,$4,$5,$6)
-         RETURNING id, code, name, trim(currency) AS currency, is_active`,
-        [tenantId, entityId, body.code, body.name, body.currency, userId]
-      )).rows[0];
+      const row = await fastify.pg.transaction(async (client) => {
+        const code = body.code || await takeSeriesNumber(client, entityId, 'PRICE_LIST');
+        return code ? (await client.query(
+          `INSERT INTO price_list (tenant_id, legal_entity_id, code, name, currency, created_by) VALUES ($1,$2,$3,$4,$5,$6)
+           RETURNING id, code, name, trim(currency) AS currency, is_active`,
+          [tenantId, entityId, code, body.name, body.currency, userId]
+        )).rows[0] : null;
+      });
+      if (!row) return reply.code(400).send(refusal('price_list_code_needed', 'Give the price list a code: its numbering series is stopped'));
       return reply.code(201).send(row);
     } catch (error) {
       const e = error as { code?: string; constraint?: string };

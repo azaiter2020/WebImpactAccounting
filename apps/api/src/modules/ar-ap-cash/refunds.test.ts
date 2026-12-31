@@ -279,6 +279,7 @@ describe.skipIf(!integrationEnabled)('refunding credit left on the account', () 
     const owed = await invoice('ar', '2026-12-20', 'USD', 10);
     const receipt = await settle('ar', '2026-12-21', 'USD', 30, [{ invoiceId: owed, amount: 10 }]);
     const body = { sourceType: 'SETTLEMENT', sourceId: receipt, cashAccountId: banks.USD, refundNumber: '', date: '2026-12-22', amount: 5 };
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/REFUND`, { token: preparer });
     expect((await refund('ar', body)).body.code).toBe('refund_number_needed');
     expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/REFUND`, { token: preparer, body: { prefix: 'RF-', nextNumber: 1, digits: 3 } })).status).toBe(200);
     const key = randomUUID();

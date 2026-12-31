@@ -1,5 +1,7 @@
 'use client';
 
+import { SeriesHint } from './SeriesHint';
+import { useSeries } from './useSeries';
 import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { errorText } from '../lib/api-error';
@@ -34,18 +36,19 @@ export function ItemCategoriesPanel({ token, entityId, categories, canManage, on
 }) {
   const { t, locale } = useLocale();
   const [adding, setAdding] = useState(false);
+  const series = useSeries(token, entityId, 'ITEM_CATEGORY', canManage, adding);
   const [editing, setEditing] = useState<{ id: string; name: string; nameAr: string; parentId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const list = categories ?? [];
   const sorted = [...list].sort((a, b) => categoryPath(list, a.id).localeCompare(categoryPath(list, b.id)));
 
-  async function run(work: () => Promise<unknown>, done: string) {
+  async function run<T>(work: () => Promise<T>, done: string | ((made: T) => string)) {
     setBusy(true);
     setError('');
     try {
-      await work();
-      notify(done, true);
+      const made = await work();
+      notify(typeof done === 'string' ? done : done(made), true);
       await onChanged();
       return true;
     } catch (e) {
@@ -65,7 +68,7 @@ export function ItemCategoriesPanel({ token, entityId, categories, canManage, on
     const parentId = String(form.get('parentId') ?? '');
     const ok = await run(() => createCategory(token, entityId, {
       code, name: String(form.get('name') ?? '').trim(), ...(nameAr ? { nameAr } : {}), ...(parentId ? { parentId } : {}),
-    }), t('icat.added', { code }));
+    }), (made) => t('icat.added', { code: made.code }));
     if (ok) { formElement.reset(); setAdding(false); }
   }
 
@@ -92,7 +95,8 @@ export function ItemCategoriesPanel({ token, entityId, categories, canManage, on
       {canManage && adding && (
         <FormDialog title={t('icat.new')} onClose={() => setAdding(false)}>
           <form className="form" onSubmit={(e) => void add(e)}>
-            <div className="field"><label htmlFor="icat-code">{t('icat.code')}</label><input id="icat-code" name="code" required maxLength={30} autoFocus /></div>
+            <div className="field"><label htmlFor="icat-code">{t('icat.code')}</label><input id="icat-code" name="code" required={!series} maxLength={30} autoFocus placeholder={series?.next} aria-describedby={series ? 'icat-code-hint' : undefined} />
+              <SeriesHint id="icat-code-hint" series={series} /></div>
             <div className="field"><label htmlFor="icat-name">{t('icat.name')}</label><input id="icat-name" name="name" required maxLength={255} /></div>
             <div className="field"><label htmlFor="icat-name-ar">{t('icat.nameAr')}</label><input id="icat-name-ar" name="nameAr" maxLength={255} dir="rtl" /></div>
             <div className="field">

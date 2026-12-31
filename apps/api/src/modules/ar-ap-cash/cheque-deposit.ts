@@ -116,7 +116,7 @@ export async function chequeDepositRoutes(fastify: FastifyInstance) {
           const func = Money.toString(Money.sum(rows.map((r) => r.func)));
           const rate = rateText(new D(func).div(amount));
           const numbers = rows.map((r) => r.cheque_number).join(', ');
-          number = body.depositNumber || await takeSeriesNumber(client, entityId, 'CASH_TRANSFER') || '';
+          number = body.depositNumber || await takeSeriesNumber(client, entityId, 'CASH_TRANSFER', body.date) || '';
           if (!number) throw new Refusal(400, refusal('transfer_number_needed', 'Give the deposit a number: the company has no numbering series for transfers'));
           const created = (await client.query(
             `INSERT INTO cash_transaction (

@@ -149,7 +149,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
         const existing = (await client.query('SELECT id, requisition_number, status FROM purchase_requisition WHERE legal_entity_id = $1 AND idempotency_key = $2',
           [entityId, body.idempotencyKey])).rows[0];
         if (existing) return existing;
-        const number = body.requisitionNumber || await takeSeriesNumber(client, entityId, 'PURCHASE_REQUISITION');
+        const number = body.requisitionNumber || await takeSeriesNumber(client, entityId, 'PURCHASE_REQUISITION', body.requestDate);
         if (!number) throw new Refusal(400, refusal('requisition_number_needed', 'Give the requisition a number: the company has no numbering series for requisitions'));
         const header = (await client.query(
           `INSERT INTO purchase_requisition (tenant_id, legal_entity_id, requisition_number, request_date, needed_by, purpose, suggested_supplier_id, currency,
@@ -284,7 +284,7 @@ export async function purchaseRequisitionRoutes(fastify: FastifyInstance) {
         if (problem) return { status: problem.status, body: problem.body };
         const { lineAmounts, subtotal, taxAmount, total } = orderTotals(orderLines);
         await lockIdempotencyKey(client, 'purchase_order', entityId, body.idempotencyKey);
-        const orderNumber = body.orderNumber || await takeSeriesNumber(client, entityId, 'PURCHASE_ORDER');
+        const orderNumber = body.orderNumber || await takeSeriesNumber(client, entityId, 'PURCHASE_ORDER', body.orderDate);
         if (!orderNumber) return { status: 400, body: refusal('order_number_needed', 'Give the order a number: the company has no numbering series for it') };
         const order = (await client.query(
           `INSERT INTO purchase_order (tenant_id, legal_entity_id, supplier_id, order_number, order_date, currency, subtotal, tax_amount, total_amount,

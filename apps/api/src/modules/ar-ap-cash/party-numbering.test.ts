@@ -25,6 +25,7 @@ describe.skipIf(!integrationEnabled)('customer and supplier codes', () => {
 
   for (const [kind, type, prefix] of [['customers', 'CUSTOMER', 'C'], ['suppliers', 'SUPPLIER', 'S']] as const) {
     it(`numbers ${kind} left without a code, skipping codes already used`, async () => {
+      await call(app, 'DELETE', `/entities/${T.entityId}/document-series/${type}`, { token: admin });
       const none = await add(kind, '');
       expect(none.status).toBe(400);
       expect(none.body.code).toBe(`${kind.slice(0, -1)}_code_needed`);

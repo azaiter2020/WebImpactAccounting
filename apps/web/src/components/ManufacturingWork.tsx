@@ -1,5 +1,6 @@
 'use client';
 
+import { SeriesHint } from './SeriesHint';
 import { Archive, ArchiveRestore, Plus, Printer, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
@@ -157,7 +158,7 @@ function BomLinesTable({ bom }: { bom: BomDetail }) {
 
 /** The field a bill's problem is about; a line's is on that line. */
 const BOM_FIELD: Partial<Record<BomProblem, (line: number) => string>> = {
-  code: () => 'code', name: () => 'name', finishedItem: () => 'item', output: () => 'output',
+  name: () => 'name', finishedItem: () => 'item', output: () => 'output',
   lineItem: (n) => `line-${n}-item`, twice: (n) => `line-${n}-item`, isOutput: (n) => `line-${n}-item`,
   lineQuantity: (n) => `line-${n}-quantity`, scrap: (n) => `line-${n}-scrap`,
 };
@@ -166,6 +167,7 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
   token: string | null; entityId: string; bom: BomDetail | null; items: Item[]; notify: Notify; onDone: (saved: boolean) => Promise<void>;
 }) {
   const [form, setForm] = useState<BomForm>(() => (bom ? bomForm(bom) : blankBom()));
+  const series = useSeries(token, entityId, 'BOM', !bom);
   const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
@@ -184,14 +186,15 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
     }
     setProblem('');
     setBusy(true);
+    let code = request.body.code;
     try {
       if (bom) {
         const { name, outputQuantity, lines } = request.body;
         await updateBom(token, entityId, bom.id, locked ? { name } : { name, outputQuantity, lines });
       } else {
-        await createBom(token, entityId, request.body);
+        code = (await createBom(token, entityId, request.body)).code;
       }
-      notify(t(bom ? 'mf.bom.saved' : 'mf.bom.created', { code: request.body.code }), true);
+      notify(t(bom ? 'mf.bom.saved' : 'mf.bom.created', { code }), true);
       await onDone(true);
     } catch (e) {
       setProblem(errorText(e, t, t('mf.bom.saveFailed')));
@@ -206,7 +209,9 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
       {locked && <p className="muted">{t('mf.bom.locked')}</p>}
       <form className="form" onSubmit={(e) => void save(e)}>
         <div className="field"><label htmlFor="bom-code">{t('mf.bom.code')}</label>
-          <input id="bom-code" value={form.code} maxLength={50} disabled={Boolean(bom)} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></div>
+          <input id="bom-code" value={form.code} maxLength={50} disabled={Boolean(bom)} onChange={(e) => setForm({ ...form, code: e.target.value })} required={!bom && !series}
+            placeholder={bom ? undefined : series?.next} aria-describedby={!bom && series ? 'bom-code-hint' : undefined} />
+          {!bom && <SeriesHint id="bom-code-hint" series={series} />}</div>
         <div className="field"><label htmlFor="bom-name">{t('mf.bom.name')}</label>
           <input id="bom-name" value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
         <div className="field"><label htmlFor="bom-item">{t('mf.bom.makes')}</label>
@@ -274,11 +279,11 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
 }) {
   const active = boms.filter((b) => b.is_active);
   const usable = warehouses.filter((w) => w.is_active);
-  // The production order series: an order left without a number takes its next one.
-  const series = useSeries(token, entityId, 'PRODUCTION_ORDER', true);
   const [form, setForm] = useState({
     orderNumber: '', bomId: '', quantity: '', plannedDate: today(), materialsWarehouseId: usable[0]?.id ?? '', outputWarehouseId: usable[0]?.id ?? '', notes: '',
   });
+  // The production order series: an order left without a number takes its next one.
+  const series = useSeries(token, entityId, 'PRODUCTION_ORDER', true, null, form.plannedDate);
   const [bom, setBom] = useState<BomDetail | null>(null);
   const [key] = useState(() => `ui-production-${Date.now()}`);
   const [problem, setProblem] = useState<Problem | string>('');

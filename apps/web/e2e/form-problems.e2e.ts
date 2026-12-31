@@ -28,12 +28,13 @@ test('a form that checks one thing after another points to each field in turn', 
   await page.getByRole('button', { name: 'Add category' }).click();
   const add = page.getByRole('button', { name: 'Add', exact: true });
   await add.click();
-  await expect(page.locator('#cat-code')).toHaveAccessibleDescription('Give the code.');
-  await page.locator('#cat-code').fill('CARS');
-  await add.click();
   await expect(page.locator('#cat-name')).toHaveAccessibleDescription('Give the name.');
-  await expect(page.locator('#cat-name')).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.locator('#cat-code')).not.toHaveAttribute('aria-invalid', /.*/);
+  await page.locator('#cat-name').fill('Cars');
+  await page.locator('#cat-life').fill('');
+  await add.click();
+  await expect(page.locator('#cat-life')).toHaveAccessibleDescription('Give the useful life as a whole number of months.');
+  await expect(page.locator('#cat-life')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#cat-name')).not.toHaveAttribute('aria-invalid', /.*/);
 });
 
 test('text shown while a form is being filled in describes its field without calling it wrong', async ({ page }) => {

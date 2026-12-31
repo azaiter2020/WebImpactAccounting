@@ -268,6 +268,7 @@ describe.skipIf(!integrationEnabled)('payroll worked out from pay items', () => 
     const make = () => call(app, 'POST', path('payroll-runs'), {
       token: officerToken, body: { runNumber: '', payrollDate: '2026-12-25', idempotencyKey: randomUUID() },
     });
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/PAYROLL_RUN`, { token: adminToken });
     expect((await make()).body.code).toBe('payroll_run_number_needed');
     // Left empty, a run takes the series' next free number (a series cannot start on PR-12, already used).
     expect((await call(app, 'PUT', path('document-series/PAYROLL_RUN'), { token: adminToken, body: { prefix: 'PR-', nextNumber: 13, digits: 1 } })).status).toBe(200);

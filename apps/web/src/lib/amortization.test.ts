@@ -26,7 +26,7 @@ describe('the schedule form', () => {
     expect(scheduleFormProblem({ ...form, amount: '0' })?.text).toBe('Give the amount, above zero.');
     expect(scheduleFormProblem({ ...form, months: '0' })?.text).toBe('Give the number of months, 1 to 360.');
     expect(scheduleFormProblem({ ...form, months: '1.5' })?.text).toBe('Give the number of months, 1 to 360.');
-    expect(scheduleFormProblem({ ...form, code: ' ' }, 'ar')?.text).toBe('أدخل رمز الجدول.');
+    expect(scheduleFormProblem({ ...form, code: ' ' }, 'ar')).toBeNull();
     expect(scheduleRequest({ ...form, code: ' INS ' })).toMatchObject({ code: 'INS', months: 12, startMonth: '2026-12-01' });
     expect(scheduleForm(schedule())).toMatchObject({ amount: '1200', months: '12', startMonth: '2026-11' });
   });

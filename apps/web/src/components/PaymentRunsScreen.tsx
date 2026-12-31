@@ -51,7 +51,7 @@ export function PaymentRunsScreen() {
   const [form, setForm] = useState<RunForm | null>(null);
   const [formKey, setFormKey] = useState(newKey);
   // The payment run series: a run saved without a number takes its next one.
-  const series = useSeries(token, entityId, 'PAYMENT_RUN', mayPrepare, formKey);
+  const series = useSeries(token, entityId, 'PAYMENT_RUN', mayPrepare, formKey, form?.paymentDate);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [cashAccounts, setCashAccounts] = useState<CashAccount[] | null>(null);
   const [baseCurrency, setBaseCurrency] = useState<string | null>(null);

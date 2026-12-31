@@ -33,7 +33,7 @@ describe('recurring journals', () => {
     const s = { ...newScheduleForm('2026-12-20'), code: 'RENT', name: 'Rent' };
     expect(s.dayOfMonth).toBe('20');
     expect(scheduleProblem(s, '2026-12-01', true)).toBeNull();
-    expect(scheduleProblem({ ...s, code: ' ' }, '2026-12-01', true)?.text).toMatch(/code/);
+    expect(scheduleProblem({ ...s, code: ' ' }, '2026-12-01', true)).toBeNull();
     expect(scheduleProblem({ ...s, code: ' ' }, '2026-12-01', false)).toBeNull();
     expect(scheduleProblem({ ...s, dayOfMonth: '32' }, '2026-12-01', true)?.text).toMatch(/1 to 31/);
     expect(scheduleProblem({ ...s, endDate: '2026-11-30' }, '2026-12-01', true)?.text).toMatch(/before/);

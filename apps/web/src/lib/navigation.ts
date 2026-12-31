@@ -118,7 +118,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'currencies', href: '/currencies', label: 'Currencies', icon: Coins, keywords: 'fx' },
       { key: 'exchange-rates', href: '/exchange-rates', label: 'Exchange rates', icon: ArrowLeftRight, keywords: 'fx rates' },
       { key: 'tax-codes', href: '/tax-codes', label: 'Tax codes', icon: Percent, keywords: 'vat wht withholding income tax rates' },
-      { key: 'numbering', href: '/settings/numbering', label: 'Document numbering', icon: Hash, keywords: 'invoice number series sequence credit note prefix' },
+      { key: 'numbering', href: '/settings/numbering', label: 'Document numbering', icon: Hash, keywords: 'invoice number series sequence credit note prefix automatic code item master data restart reset year month' },
       { key: 'entities', href: '/entities', label: 'Legal entities', icon: Building, keywords: 'companies company deactivate inactive registration tax id' },
       { key: 'structure', href: '/structure', label: 'Company structure', icon: Building2, keywords: 'branches departments cost centres centers profit dimensions' },
       { key: 'users', href: '/users', label: 'Users', icon: Users, keywords: 'people roles permissions team' },

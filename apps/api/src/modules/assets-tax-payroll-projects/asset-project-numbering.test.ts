@@ -40,6 +40,7 @@ describe.skipIf(!integrationEnabled)('fixed asset numbers and project codes', ()
   });
 
   it('numbers fixed assets from the series, skipping numbers used, and refuses a number twice', async () => {
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/FIXED_ASSET`, { token: admin });
     expect((await asset('')).body.code).toBe('asset_number_needed');
     expect((await asset('FA-003')).status).toBe(201);
     expect((await series('FIXED_ASSET', 'FA-')).status).toBe(200);
@@ -53,6 +54,7 @@ describe.skipIf(!integrationEnabled)('fixed asset numbers and project codes', ()
   });
 
   it('codes projects from the series, skipping codes used', async () => {
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/PROJECT`, { token: admin });
     expect((await project('')).body.code).toBe('project_code_needed');
     expect((await project('PRJ-003')).status).toBe(201);
     expect((await series('PROJECT', 'PRJ-')).status).toBe(200);

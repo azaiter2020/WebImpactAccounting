@@ -136,7 +136,7 @@ export async function assetVerificationRoutes(fastify: FastifyInstance): Promise
           await q.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`asset-verification:${entityId}:${body.idempotencyKey}`]);
           const again = (await q.query('SELECT id FROM asset_verification WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
           if (again) return { status: 200, id: again.id as string };
-          const number = body.verificationNumber || await takeSeriesNumber(q as never, entityId, 'ASSET_COUNT') || '';
+          const number = body.verificationNumber || await takeSeriesNumber(q as never, entityId, 'ASSET_COUNT', body.verificationDate) || '';
           if (!number) throw new Refusal(400, refusal('asset_verification_number_needed', 'Give the asset count a number: the company has no numbering series for asset counts'));
           if ((await q.query('SELECT 1 FROM asset_verification WHERE legal_entity_id = $1 AND verification_number = $2', [entityId, number])).rows[0]) {
             throw new Refusal(409, refusal('asset_verification_number_taken', `Asset count ${number} already exists`, { number }));

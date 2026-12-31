@@ -27,6 +27,7 @@ describe.skipIf(!integrationEnabled)('employee numbering', () => {
   });
 
   it('refuses an empty number without a series, then numbers from the series and skips numbers already used', async () => {
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/EMPLOYEE`, { token: admin });
     const none = await add('');
     expect(none.status).toBe(400);
     expect(none.body.code).toBe('employee_number_needed');

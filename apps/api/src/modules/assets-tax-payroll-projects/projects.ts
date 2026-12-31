@@ -54,7 +54,8 @@ const ProjectCostSchema = z.object({
 });
 
 const TaskSchema = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next T-01, T-02 … of the project. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(255),
   budgetAmount: amount('nonnegative').default('0'),
 });
@@ -117,7 +118,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
     try {
       // The code and the project are saved together; the reply is sent after the transaction.
       const made = await fastify.pg.transaction(async () => {
-        const code = body.code || await takeSeriesNumber(fastify.pg as never, entityId, 'PROJECT') || '';
+        const code = body.code || await takeSeriesNumber(fastify.pg as never, entityId, 'PROJECT', body.startDate ?? undefined) || '';
         if (!code) return null;
         return (await fastify.pg.query(
           `INSERT INTO project (legal_entity_id, code, name, name_ar, start_date, end_date, budget_amount, budget_currency, status)
@@ -194,10 +195,21 @@ export async function projectRoutes(fastify: FastifyInstance) {
       return reply.code(409).send(refusal('project_closed', `Project ${project.code} is closed; reopen it to change it`, { code: project.code }));
     }
     try {
-      const created = await fastify.pg.query(
-        `INSERT INTO project_task (tenant_id, project_id, code, name, budget_amount) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [request.tenantContext!.tenantId, projectId, body.code, body.name, body.budgetAmount]
-      );
+      const created = await fastify.pg.transaction(async (client) => {
+        let code = body.code;
+        if (!code) {
+          // Two tasks added at once wait for each other here, so each gets its own code.
+          await client.query('SELECT 1 FROM project WHERE id = $1 FOR UPDATE', [projectId]);
+          const last = (await client.query(
+            `SELECT MAX(substring(code FROM 3)::int) AS n FROM project_task WHERE project_id = $1 AND code ~ '^T-[0-9]{1,8}$'`, [projectId]
+          )).rows[0]?.n;
+          code = `T-${String(Number(last ?? 0) + 1).padStart(2, '0')}`;
+        }
+        return client.query(
+          'INSERT INTO project_task (tenant_id, project_id, code, name, budget_amount) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+          [request.tenantContext!.tenantId, projectId, code, body.name, body.budgetAmount]
+        );
+      });
       const result = await fastify.pg.query(`SELECT ${TASK_COLUMNS} FROM project_task t WHERE t.id = $1`, [created.rows[0].id]);
       return reply.code(201).send(result.rows[0]);
     } catch (error) {

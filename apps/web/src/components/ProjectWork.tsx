@@ -317,8 +317,8 @@ function ProjectTasks({ token, entityId, project, manage, notify }: {
     const code = String(form.get('code') ?? '').trim();
     setBusy(true);
     try {
-      await createProjectTask(token, entityId, project.id, { code, name: String(form.get('name') ?? '').trim(), budgetAmount: String(form.get('budgetAmount') || '0') });
-      notify(t('prj.taskAdded', { code }), true);
+      const made = await createProjectTask(token, entityId, project.id, { code, name: String(form.get('name') ?? '').trim(), budgetAmount: String(form.get('budgetAmount') || '0') });
+      notify(t('prj.taskAdded', { code: made.code }), true);
       setAdding(false);
       setReloads((n) => n + 1);
     } catch (e) {
@@ -384,7 +384,8 @@ function ProjectTasks({ token, entityId, project, manage, notify }: {
         <FormDialog title={t('prj.addTask')} onClose={() => setAdding(false)}>
           <form className="inline-form" onSubmit={(e) => void add(e)}>
             <label htmlFor={`${id}-code`}>{t('p4.col.code')}</label>
-            <input id={`${id}-code`} name="code" required maxLength={50} />
+            <input id={`${id}-code`} name="code" maxLength={50} aria-describedby={`${id}-code-hint`} />
+            <span className="muted" id={`${id}-code-hint`}>{t('prj.taskCodeEmpty')}</span>
             <label htmlFor={`${id}-name`}>{t('p4.name')}</label>
             <input id={`${id}-name`} name="name" required maxLength={255} />
             <label htmlFor={`${id}-budget`}>{t('p4.budget')}</label>

@@ -431,6 +431,7 @@ describe.skipIf(!integrationEnabled)('supplier payment runs', () => {
 
   it('numbers a run saved without a number from the company\'s payment run series', async () => {
     const due = await invoice('S1', '2026-12-18', 40);
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/PAYMENT_RUN`, { token: admin });
     const unnumbered = await createRun([{ invoiceId: due, amount: 40 }], { runNumber: '' });
     expect(unnumbered.body.code).toBe('payment_run_number_needed');
     expect((await call(app, 'PUT', `/entities/${T.entityId}/document-series/PAYMENT_RUN`, { token: admin, body: { prefix: 'RUN-', nextNumber: 5, digits: 2 } })).status).toBe(200);

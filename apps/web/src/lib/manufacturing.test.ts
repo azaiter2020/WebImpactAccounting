@@ -32,7 +32,7 @@ describe('bill of materials form', () => {
   });
 
   it('says what is wrong, and on which line', () => {
-    expect(bomRequest(blankBom())).toEqual({ problem: 'code' });
+    expect(bomRequest(blankBom())).toEqual({ problem: 'name' });
     expect(bomRequest({ ...ok, outputQuantity: '0' })).toEqual({ problem: 'output' });
     expect(bomRequest({ ...ok, lines: [] })).toEqual({ problem: 'noLines' });
     expect(bomRequest({ ...ok, lines: [{ itemId: 'CAKE', quantity: '1', scrapPercent: '0' }] })).toEqual({ problem: 'isOutput', line: 1 });

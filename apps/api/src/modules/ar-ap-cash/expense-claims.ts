@@ -93,13 +93,6 @@ export function claimTotal(lines: Array<{ amount: string }>): string {
   return Money.toString(Money.sum(lines.map((l) => Money.round(l.amount))));
 }
 
-/** The next claim number, EC-000001 onwards (the caller holds the entity's numbering lock). */
-async function nextNumber(db: Q, entityId: string): Promise<string> {
-  const last = (await db.query(
-    `SELECT max(substring(claim_number FROM '^EC-([0-9]+)$')::int) AS n FROM expense_claim WHERE legal_entity_id = $1`, [entityId]
-  )).rows[0]?.n;
-  return `EC-${String(Number(last ?? 0) + 1).padStart(6, '0')}`;
-}
 
 /** What is wrong with a claim as given (an active employee, accounts of the right kind, the company's own records), or null. */
 async function claimProblem(db: Q, entityId: string, body: Claim) {
@@ -303,7 +296,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
       const created = (await client.query(
         `INSERT INTO expense_claim (tenant_id, legal_entity_id, claim_number, employee_id, claim_date, description, payable_account_id, total, idempotency_key, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-        [tenantId, entityId, await nextNumber(client, entityId), body.employeeId, body.claimDate, body.description, body.payableAccountId,
+        [tenantId, entityId, await takeSeriesNumber(client, entityId, 'EXPENSE_CLAIM', body.claimDate), body.employeeId, body.claimDate, body.description, body.payableAccountId,
           claimTotal(body.lines), body.idempotencyKey, userId]
       )).rows[0];
       await writeLines(client, tenantId, created.id, body.lines);
@@ -484,7 +477,7 @@ export async function expenseClaimRoutes(fastify: FastifyInstance): Promise<void
         let cash: { id: string; code: string; gl_account_id: string } | null = null;
         let payment: { id: string } | null = null;
         if (Money.isPositive(cashPart)) {
-          number = body.paymentNumber || (body.cashAccountId ? await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH') : null) || '';
+          number = body.paymentNumber || (body.cashAccountId ? await takeSeriesNumber(client, entityId, 'EMPLOYEE_CASH', body.date) : null) || '';
           if (!body.cashAccountId || !number) {
             throw new Refusal(400, refusal('claim_payment_cash_needed', `${cashPart} is left to pay in cash: name the cash or bank account and the payment number`, { amount: cashPart }));
           }

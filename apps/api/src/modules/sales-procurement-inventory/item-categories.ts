@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 
@@ -23,7 +24,8 @@ const CategorySchema = z.object({
   isActive: z.boolean(), items: z.number().int(),
 });
 const CreateSchema = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(255),
   nameAr: z.string().trim().max(255).optional(),
   parentId: z.guid().optional(),
@@ -75,14 +77,18 @@ export async function itemCategoryRoutes(app: FastifyInstance) {
       if (problem) return reply.code(problem.status).send(problem.body);
     }
     const taken = () => reply.code(409).send(refusal('item_category_code_taken', `An item category with code ${body.code} already exists`, { code: body.code }));
-    const created = await fastify.pg.query(
-      `INSERT INTO item_category (tenant_id, legal_entity_id, code, name, name_ar, parent_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [request.tenantContext!.tenantId, entityId, body.code, body.name, body.nameAr || null, body.parentId ?? null]
-    ).catch((error: { code?: string; constraint?: string }) => {
+    const created = await fastify.pg.transaction(async (client) => {
+      const code = body.code || await takeSeriesNumber(client, entityId, 'ITEM_CATEGORY');
+      return code ? client.query(
+        `INSERT INTO item_category (tenant_id, legal_entity_id, code, name, name_ar, parent_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [request.tenantContext!.tenantId, entityId, code, body.name, body.nameAr || null, body.parentId ?? null]
+      ) : 'needed' as const;
+    }).catch((error: { code?: string; constraint?: string }) => {
       if (error.code === '23505' && error.constraint === 'item_category_legal_entity_id_code_key') return null;
       throw error;
     });
     if (!created) return taken();
+    if (created === 'needed') return reply.code(400).send(refusal('item_category_code_needed', 'Give the category a code: its numbering series is stopped'));
     const row = (await fastify.pg.query(`${SELECT} WHERE c.id = $1`, [created.rows[0].id])).rows[0];
     return reply.code(201).send(out(row));
   });

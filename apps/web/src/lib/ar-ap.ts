@@ -252,8 +252,7 @@ export async function loadControlParties(token: string, entityId: string, access
 }
 
 /** What is missing from a new cash account, or null. The API checks the rest (asset account, its currency, code once). */
-export function cashAccountProblem(form: CashAccountForm): 'code' | 'name' | 'currency' | 'ledger' | null {
-  if (!form.code.trim()) return 'code';
+export function cashAccountProblem(form: CashAccountForm): 'name' | 'currency' | 'ledger' | null {
   if (!form.name.trim()) return 'name';
   if (!form.currency) return 'currency';
   if (!form.glAccountId) return 'ledger';

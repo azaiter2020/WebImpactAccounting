@@ -61,14 +61,13 @@ export const blankCategory = (): CategoryForm => ({
   assetAccountId: '', accumulatedDepreciationAccountId: '', depreciationExpenseAccountId: '', disposalAccountId: '', impairmentAccountId: '',
 });
 
-export type CategoryProblem = 'code' | 'name' | 'life' | 'factor' | 'accounts' | 'sameAccount';
+export type CategoryProblem = 'name' | 'life' | 'factor' | 'accounts' | 'sameAccount';
 
 /**
  * The category to send, or the first problem. All three accounts are asked
  * for: without them its assets can neither be acquired nor depreciated.
  */
 export function categoryRequest(form: CategoryForm): { body: Record<string, unknown> } | { problem: CategoryProblem } {
-  if (!form.code.trim()) return { problem: 'code' };
   if (!form.name.trim()) return { problem: 'name' };
   const life = Number(form.usefulLifeMonths);
   if (!/^\d+$/.test(form.usefulLifeMonths.trim()) || life <= 0) return { problem: 'life' };

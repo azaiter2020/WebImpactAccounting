@@ -158,7 +158,7 @@ export async function landedCostRoutes(fastify: FastifyInstance) {
           if (!body.dryRun) {
             const again = (await pg.query('SELECT id FROM landed_cost WHERE legal_entity_id = $1 AND idempotency_key = $2', [entityId, body.idempotencyKey])).rows[0];
             if (again) return { status: 200, id: again.id as string };
-            number = body.landedCostNumber || await takeSeriesNumber(pg as never, entityId, 'LANDED_COST') || '';
+            number = body.landedCostNumber || await takeSeriesNumber(pg as never, entityId, 'LANDED_COST', body.landedCostDate) || '';
             if (!number) throw new Refusal(400, refusal('landed_cost_number_needed', 'Give the landed cost a number: the company has no numbering series for landed costs'));
             const taken = (await pg.query('SELECT 1 FROM landed_cost WHERE legal_entity_id = $1 AND landed_cost_number = $2', [entityId, number])).rows[0];
             if (taken) throw new Refusal(409, refusal('landed_cost_number_taken', `Landed cost ${number} already exists`, { number }));

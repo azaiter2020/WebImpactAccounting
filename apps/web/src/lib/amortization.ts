@@ -53,7 +53,6 @@ export const accountsFor = (accounts: Account[], kind: Kind, side: 'balance' | '
 /** What stops the form being saved (the API checks more), or null. */
 export function scheduleFormProblem(form: ScheduleForm, locale: Locale = 'en'): Problem | null {
   const T = (key: Parameters<typeof translate>[1]) => translate(locale, key);
-  if (!form.code.trim()) return problemIn('code', T('amz.problem.code'));
   if (!form.description.trim()) return problemIn('description', T('amz.problem.description'));
   if (!form.balanceAccountId || !form.plAccountId) return problemIn(form.balanceAccountId ? 'pl' : 'balance', T('amz.problem.accounts'));
   const amount = parseAmount(form.amount);

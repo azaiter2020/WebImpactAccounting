@@ -1,5 +1,7 @@
 'use client';
 
+import { SeriesHint } from './SeriesHint';
+import { useSeries } from './useSeries';
 import { Download, Plus, Printer, Tags, Trash2, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
@@ -46,6 +48,7 @@ export function PriceListsScreen() {
   const [customers, setCustomers] = useState<Party[]>([]);
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [newList, setNewList] = useState<{ code: string; name: string; currency: string } | null>(null);
+  const series = useSeries(token, entityId, 'PRICE_LIST', newList !== null);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [selected, setSelected] = useState<PriceListDetail | null>(null);
   const recordPanel = useShownRecord(selected?.id);
@@ -159,7 +162,8 @@ export function PriceListsScreen() {
             <form className="form" onSubmit={create}>
               <div className="field">
                 <label htmlFor="plist-code">{tr('plist.code')}</label>
-                <input id="plist-code" required maxLength={50} value={newList.code} onChange={(e) => setNewList({ ...newList, code: e.target.value })} />
+                <input id="plist-code" required={!series} maxLength={50} placeholder={series?.next} aria-describedby={series ? 'plist-code-hint' : undefined} value={newList.code} onChange={(e) => setNewList({ ...newList, code: e.target.value })} />
+                <SeriesHint id="plist-code-hint" series={series} />
               </div>
               <div className="field">
                 <label htmlFor="plist-name">{tr('plist.name')}</label>

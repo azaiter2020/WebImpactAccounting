@@ -1,5 +1,6 @@
 'use client';
 
+import { SeriesHint } from './SeriesHint';
 import { ArrowRightLeft, Download, Plus, Printer, ScrollText } from 'lucide-react';
 import Link from 'next/link';
 import { errorText } from '../lib/api-error';
@@ -39,6 +40,7 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
   token: string | null; entityId: string; warehouses: Warehouse[] | null; canManage: boolean; onChanged: () => Promise<void>; notify: Notify;
 }) {
   const [adding, setAdding] = useState(false);
+  const series = useSeries(token, entityId, 'WAREHOUSE', canManage, adding);
   const [busy, setBusy] = useState(false);
   /** The warehouse being renamed, and the name typed so far. */
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -64,9 +66,9 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
     const code = String(form.get('code') ?? '').trim();
     setBusy(true);
     try {
-      await createWarehouse(token, entityId, { code, name: String(form.get('name') ?? '').trim() });
+      const made = await createWarehouse(token, entityId, { code, name: String(form.get('name') ?? '').trim() });
       setAdding(false);
-      notify(t('stk.wh.added', { code }), true);
+      notify(t('stk.wh.added', { code: made.code }), true);
       await onChanged();
     } catch (e) {
       notify(errorText(e, t, t('stk.wh.failed')), false);
@@ -122,7 +124,8 @@ export function WarehousesPanel({ token, entityId, warehouses, canManage, onChan
       {adding && (
         <FormDialog title={t('stk.wh.add')} onClose={() => setAdding(false)}>
           <form className="form" onSubmit={(e) => void add(e)}>
-            <div className="field"><label htmlFor="wh-code">{t('stk.wh.code')}</label><input id="wh-code" name="code" required maxLength={50} autoFocus /></div>
+            <div className="field"><label htmlFor="wh-code">{t('stk.wh.code')}</label><input id="wh-code" name="code" required={!series} maxLength={50} autoFocus placeholder={series?.next} aria-describedby={series ? 'wh-code-hint' : undefined} />
+              <SeriesHint id="wh-code-hint" series={series} /></div>
             <div className="field"><label htmlFor="wh-name">{t('stk.wh.name')}</label><input id="wh-name" name="name" required maxLength={255} /></div>
             <div className="actions">
               <button className="button" type="submit" disabled={busy}>{t('stk.wh.save')}</button>
@@ -165,7 +168,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   // The stock movement series, read again after each movement recorded so the next number shown is current.
-  const series = useSeries(token, entityId, 'STOCK_MOVEMENT', canRecord, key);
+  const series = useSeries(token, entityId, 'STOCK_MOVEMENT', canRecord, key, form.movementDate);
   const movable = movableItems(items ?? []);
   const activeWarehouses = (warehouses ?? []).filter((w) => w.is_active);
   const cost = unitCostField(form);

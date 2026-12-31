@@ -1,5 +1,7 @@
 'use client';
 
+import { SeriesHint } from './SeriesHint';
+import { useSeries } from './useSeries';
 import { Archive, ArchiveRestore, List, Pencil, Plus } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { FormDialog } from './FormDialog';
@@ -33,6 +35,7 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
   const [form, setForm] = useState<CashAccountForm | null>(null);
+  const series = useSeries(token, entityId, 'CASH_ACCOUNT', canManage, form === null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [viewing, setViewing] = useState<CashAccount | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,7 +111,8 @@ export function CashAccountsPanel({ version = 0 }: { version?: number }) {
       {form && (
         <FormDialog title={t('cashacc.add')} onClose={() => setForm(null)}>
           <form className="form" onSubmit={(e) => void add(e)} noValidate>
-            <div className="field"><label htmlFor="ca-code">{t('cashacc.code')}</label><input id="ca-code" maxLength={50} value={form.code} onChange={(e) => edit({ code: e.target.value })} /></div>
+            <div className="field"><label htmlFor="ca-code">{t('cashacc.code')}</label><input id="ca-code" placeholder={series?.next} aria-describedby={series ? 'ca-code-hint' : undefined} maxLength={50} value={form.code} onChange={(e) => edit({ code: e.target.value })} />
+              <SeriesHint id="ca-code-hint" series={series} /></div>
             <div className="field"><label htmlFor="ca-name">{t('cashacc.name')}</label><input id="ca-name" maxLength={255} value={form.name} onChange={(e) => edit({ name: e.target.value })} /></div>
             <div className="field">
               <label htmlFor="ca-type">{t('cashacc.type')}</label>

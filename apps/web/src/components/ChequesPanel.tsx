@@ -45,7 +45,7 @@ export function ChequesPanel() {
   const [deposit, setDeposit] = useState<ChequeDeposit | null>(null);
   const [depositKey, setDepositKey] = useState(newKey);
   // A deposit is a transfer: left without a number it takes the transfer series' next one.
-  const series = useSeries(token, entityId, 'CASH_TRANSFER', canDeposit, depositKey);
+  const series = useSeries(token, entityId, 'CASH_TRANSFER', canDeposit, depositKey, deposit?.date);
   const [depositTried, setDepositTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');

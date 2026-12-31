@@ -10,6 +10,7 @@ import {
   FREQUENCIES, firstOccurrence, makeNextJournal, normalise, upcoming, withdrawPaused, type RecurringRow,
 } from './recurring-journals.js';
 import { businessToday } from '../../utils/business-day.js';
+import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 
 const READ = 'accounting.journal.read';
 const MANAGE = 'accounting.recurring.manage';
@@ -25,7 +26,8 @@ const ScheduleFields = {
 };
 
 const CreateSchema = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(200),
   ...ScheduleFields,
   startDate: day,
@@ -183,12 +185,16 @@ export async function recurringJournalRoutes(app: FastifyInstance) {
     if (problem) return reply.code(400).send(problem);
     const taken = await pg().query('SELECT 1 FROM recurring_journal WHERE legal_entity_id = $1 AND upper(code) = upper($2)', [entityId, body.code]);
     if (taken.rows.length > 0) return reply.code(409).send(refusal('recurring_code_taken', `A recurring journal ${body.code} already exists`, { code: body.code }));
-    const created = await pg().query(
+    const created = await pg().transaction(async (client) => {
+      const code = body.code || await takeSeriesNumber(client, entityId, 'RECURRING_JOURNAL', body.startDate);
+      return code ? client.query(
       `INSERT INTO recurring_journal (tenant_id, legal_entity_id, code, name, frequency, day_of_month, start_date, end_date, next_date, template, owner_id, created_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11) RETURNING id`,
-      [tenantId, entityId, body.code, body.name, body.frequency, body.dayOfMonth, body.startDate, body.endDate ?? null, next,
+      [tenantId, entityId, code, body.name, body.frequency, body.dayOfMonth, body.startDate, body.endDate ?? null, next,
         JSON.stringify(body.template), userId]
-    );
+      ) : null;
+    });
+    if (!created) return reply.code(400).send(refusal('recurring_code_needed', 'Give the recurring journal a code: its numbering series is stopped'));
     reply.code(201);
     return detail(pg(), await readOne(pg(), entityId, created.rows[0].id));
   });

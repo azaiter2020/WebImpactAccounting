@@ -1,5 +1,7 @@
 'use client';
 
+import { SeriesHint } from './SeriesHint';
+import { useSeries } from './useSeries';
 import { Plus, Printer, Repeat } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -376,13 +378,15 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
   const lineAccounts = accounts.filter((a) => LINE_TYPES[kind].includes(a.accountType));
   const taxAccounts = accounts.filter((a) => TAX_TYPES.includes(a.accountType));
   const due = Number(schedule.dueDays);
+  const series = useSeries(token, entityId, 'RECURRING_INVOICE', isNew, null, form.invoiceDate);
 
   return (
     <form className="form" onSubmit={(e) => { e.preventDefault(); onSave(); }}>
       <div className="field">
         <label htmlFor="ri-code">{t('rj.col.code')}</label>
-        <input id="ri-code" required maxLength={50} disabled={!isNew} value={schedule.code} onChange={(e) => editSchedule('code', e.target.value)} />
-        <span className="muted">{t('ri.codeHint', { example: `${schedule.code.trim() || 'CODE'}-${form.invoiceDate}` })}</span>
+        <input id="ri-code" required={isNew && !series} maxLength={50} placeholder={isNew ? series?.next : undefined} aria-describedby={isNew && series ? 'ri-code-hint' : undefined} disabled={!isNew} value={schedule.code} onChange={(e) => editSchedule('code', e.target.value)} />
+        {isNew && <SeriesHint id="ri-code-hint" series={series} />}
+        <span className="muted">{t('ri.codeHint', { example: `${schedule.code.trim() || series?.next || 'CODE'}-${form.invoiceDate}` })}</span>
       </div>
       <div className="field">
         <label htmlFor="ri-name">{t('rj.col.name')}</label>

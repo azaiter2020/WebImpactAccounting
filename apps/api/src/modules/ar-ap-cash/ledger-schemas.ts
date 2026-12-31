@@ -52,8 +52,12 @@ const reconciledSide = z.object({
 }).loose();
 export const ArApReconciliationOut = z.object({ asOfDate: z.string(), currency: z.string(), ar: reconciledSide, ap: reconciledSide }).loose();
 
-export const SeriesOut = z.object({ type: z.string(), prefix: z.string(), nextNumber: z.number().int(), digits: z.number().int(), next: z.string() }).loose();
-export const SeriesListOut = z.object({ series: z.array(SeriesOut) });
+export const SeriesOut = z.object({
+  type: z.string(), document: z.boolean(), alwaysOn: z.boolean(), saved: z.boolean(), active: z.boolean(),
+  prefix: z.string(), startNumber: z.number().int(), digits: z.number().int(), reset: z.enum(['NEVER', 'YEARLY', 'MONTHLY']), period: z.string(),
+  nextNumber: z.number().int(), next: z.string(),
+});
+export const SeriesListOut = z.object({ series: z.array(SeriesOut), date: z.string(), fiscalYearStart: z.number().int() });
 
 /** Goods receipts an invoice line can name, with the GRNI account matched lines are coded to (database rows as they are). */
 export const UnmatchedReceiptsOut = z.object({

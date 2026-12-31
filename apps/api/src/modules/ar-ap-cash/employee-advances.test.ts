@@ -261,6 +261,7 @@ describe.skipIf(!integrationEnabled)('employee advances', () => {
     const pay = (key = randomUUID()) => call(app, 'POST', path(`employee-advances/${created.id}/pay`), {
       token: bob, body: { expectedVersion: approved.version, cashAccountId: bank, date: '2026-12-03', idempotencyKey: key },
     });
+    await call(app, 'DELETE', `/entities/${T.entityId}/document-series/EMPLOYEE_CASH`, { token: alice });
     expect((await pay()).body.code).toBe('payment_number_needed');
     const set = await call(app, 'PUT', path('document-series/EMPLOYEE_CASH'), { token: alice, body: { prefix: 'EP-', nextNumber: 1, digits: 3 } });
     expect(set.status, JSON.stringify(set.body)).toBe(200);

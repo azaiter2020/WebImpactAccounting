@@ -9,7 +9,8 @@
     "./fiscal-calendar": { "types": "./dist/fiscal-calendar.d.ts", "default": "./dist/fiscal-calendar.js" },
     "./engagement": { "types": "./dist/engagement.d.ts", "default": "./dist/engagement.js" },
     "./bank-account": { "types": "./dist/bank-account.d.ts", "default": "./dist/bank-account.js" },
-    "./amount-words": { "types": "./dist/amount-words.d.ts", "default": "./dist/amount-words.js" }
+    "./amount-words": { "types": "./dist/amount-words.d.ts", "default": "./dist/amount-words.js" },
+    "./numbering": { "types": "./dist/numbering.d.ts", "default": "./dist/numbering.js" }
   },
   "scripts": {
     "build": "tsc",

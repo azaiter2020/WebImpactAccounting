@@ -57,6 +57,7 @@ export const OWN_MESSAGES: Record<string, { code: string }> = {
   'Invalid date format': { code: 'validation_date' },
   'Invalid date (expected YYYY-MM-DD)': { code: 'validation_date' },
   'The end date must be a date (YYYY-MM-DD)': { code: 'validation_date' },
+  'No spaces, commas or quotes; braces only around YYYY, YY or MM': { code: 'validation_series_prefix' },
   'Nothing to change': { code: 'validation_nothing_to_change' },
   'Pass at least one field to change': { code: 'validation_nothing_to_change' },
   'Use letters, digits, ".", "_" and "-"': { code: 'validation_code_characters' },

@@ -103,7 +103,7 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   }
 
   // The order series, read again after each save so the next number shown is current.
-  const series = useSeries(token, entityId, kind === 'ar' ? 'SALES_ORDER' : 'PURCHASE_ORDER', canCreate, formKey);
+  const series = useSeries(token, entityId, kind === 'ar' ? 'SALES_ORDER' : 'PURCHASE_ORDER', canCreate, formKey, form?.orderDate);
   const numbered = !editing && series !== null;
   const problem = form ? orderFormProblem(form, kind, locale, numbered) : null;
   const totals = form ? orderFormTotals(form) : null;

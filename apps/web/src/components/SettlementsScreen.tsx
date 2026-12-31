@@ -178,7 +178,7 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
 
   const edit = (change: Partial<SettlementForm>) => setForm((f) => (f ? { ...f, ...change } : f));
   // The receipt or payment series, read again after each one recorded so the next number shown is current.
-  const series = useSeries(token, entityId, kind === 'ar' ? 'AR_RECEIPT' : 'AP_PAYMENT', allowCreate, formKey);
+  const series = useSeries(token, entityId, kind === 'ar' ? 'AR_RECEIPT' : 'AP_PAYMENT', allowCreate, formKey, form?.date);
   const numbered = series !== null;
   const problem = form ? settlementFormProblem(kind, form, openInvoices, cashAccount, baseCurrency, locale, numbered) : null;
   const preview = form && currency ? settlementPreview(kind, form, openInvoices, currency, baseCurrency) : null;

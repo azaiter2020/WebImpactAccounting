@@ -75,8 +75,11 @@ The administrator does this once, in this order.
    and tick **An official published rate** if it is one: revaluation accepts only official rates unless your policy
    says otherwise.
 5. **Tax codes**: add the taxes you charge and withhold.
-6. **Document numbering**: choose **Number them automatically** for invoices, orders, receipts and the rest.
-   Until you do, each number is typed in.
+6. **Document numbering**: any number or code left empty is filled in when you save: items, projects, invoices,
+   orders and the rest. Choose **Edit** on a line to set its prefix, whether its numbers restart every fiscal year
+   or every month, and the number they start with. **Restart all documents** sets them all at once. The date of the
+   document decides the year or month it is numbered in. To type the numbers yourself, choose **Edit**, then
+   **Stop numbering automatically**.
 7. **Cash**: add each bank and cash account.
 8. **Users**: add people and give them roles. Leave the password empty and they get an email to choose their own.
 9. **Customers** and **Suppliers**: add them, each with its account in the chart.

@@ -142,7 +142,7 @@ export function templateRequest(form: JournalForm, functionalCurrency: string): 
 /** What stops the schedule being saved, or null. */
 export function scheduleProblem(s: ScheduleForm, firstDate: string, isNew: boolean, locale: Locale = 'en'): Problem | null {
   const T = (key: MessageKey) => translate(locale, key);
-  if (isNew && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$/.test(s.code.trim())) return problemIn('code', T('rj.problem.code'));
+  if (isNew && s.code.trim() && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$/.test(s.code.trim())) return problemIn('code', T('rj.problem.code'));
   if (!s.name.trim()) return problemIn('name', T('rj.problem.name'));
   const day = Number(s.dayOfMonth);
   if (!Number.isInteger(day) || day < 1 || day > 31) return problemIn('day', T('rj.problem.day'));

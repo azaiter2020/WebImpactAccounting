@@ -273,7 +273,7 @@ function RunEditor({ token, entityId, notify, onChanged, employees, onClose, onC
   const [busy, setBusy] = useState(false);
   const { t } = useLocale();
   // The payroll run series: a run left without a number takes its next one.
-  const series = useSeries(token, entityId, 'PAYROLL_RUN', true);
+  const series = useSeries(token, entityId, 'PAYROLL_RUN', true, null, form.payrollDate);
   const byId = new Map(employees.map((e) => [e.id, e]));
   const totals = runFormTotals(form);
   const setLine = (index: number, change: Partial<RunForm['lines'][number]>) =>

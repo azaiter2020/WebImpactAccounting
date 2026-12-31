@@ -52,7 +52,8 @@ const ItemSchema = z.object({
 });
 
 const WarehouseSchema = z.object({
-  code: z.string().trim().min(1).max(50),
+  /** Empty: the next code of the company's series. */
+  code: z.string().trim().max(50).default(''),
   name: z.string().trim().min(1).max(255),
   nameAr: z.string().trim().max(255).optional(),
   branchId: z.string().uuid().optional(),
@@ -180,22 +181,26 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
       if ((await fastify.pg.query('SELECT 1 FROM warehouse WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, body.code])).rows.length > 0) {
         return taken();
       }
-      const result = await fastify.pg.query(
+      const result = await fastify.pg.transaction(async (client) => {
+        const code = body.code || await takeSeriesNumber(client, request.params.entityId, 'WAREHOUSE');
+        return code ? client.query(
         `INSERT INTO warehouse (
           tenant_id, legal_entity_id, code, name, name_ar, branch_id,
           allow_negative_stock, is_active
         ) VALUES ($1,$2,$3,$4,$5,$6,$7,true)
         RETURNING id, code, name, name_ar, branch_id, allow_negative_stock, is_active, created_at`,
         [
-          request.tenantContext!.tenantId, request.params.entityId, body.code, body.name,
+          request.tenantContext!.tenantId, request.params.entityId, code, body.name,
           body.nameAr || null, body.branchId || null, body.allowNegativeStock,
         ]
-      ).catch((error: { code?: string; constraint?: string }) => {
+        ) : 'needed' as const;
+      }).catch((error: { code?: string; constraint?: string }) => {
         // Two requests with the same code at once: the second meets the constraint.
         if (error.code === '23505' && error.constraint === 'warehouse_legal_entity_id_code_key') return null;
         throw error;
       });
       if (!result) return taken();
+      if (result === 'needed') return reply.code(400).send(refusal('warehouse_code_needed', 'Give the warehouse a code: its numbering series is stopped'));
       reply.code(201).send(result.rows[0]);
     }
   );
