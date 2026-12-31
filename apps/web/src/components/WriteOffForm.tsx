@@ -7,6 +7,7 @@ import type { InvoiceDetail } from '../lib/ar-ap';
 import { createWriteOff, listCreditLossRuns, writeOffAccounts, writeOffForm, writeOffRequest, type WriteOffForm as Form } from '../lib/credit-loss';
 import { accountName, listAccounts, type Account } from '../lib/fx-revaluation';
 import { localToday } from '../lib/periods';
+import { FormDialog } from './FormDialog';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -64,32 +65,34 @@ export function WriteOffForm({ token, entityId, invoice, onSaved, onCancel }: {
   }
 
   return (
-    <form className="form write-off" onSubmit={(e) => void save(e)} noValidate>
-      <p className="muted full-line">{t('wo.intro', { open: formatAmount(invoice.open), currency: invoice.currency })}</p>
-      <div className="field">
-        <label htmlFor="wo-date">{t('wo.date')}</label>
-        <input id="wo-date" type="date" min={invoice.invoiceDate} value={form.writeOffDate} onChange={(e) => setForm({ ...form, writeOffDate: e.target.value })} />
-      </div>
-      <div className="field">
-        <label htmlFor="wo-amount">{t('wo.amount', { currency: invoice.currency })}</label>
-        <input id="wo-amount" className="number" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
-      </div>
-      <div className="field">
-        <label htmlFor="wo-account">{t('wo.account')}</label>
-        <select id="wo-account" value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
-          <option value="">{t('ecl.choose')}</option>
-          {writeOffAccounts(accounts, form.writeOffDate, form.accountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-        </select>
-      </div>
-      <div className="field full-line">
-        <label htmlFor="wo-reason">{t('wo.reason')}</label>
-        <textarea id="wo-reason" rows={2} maxLength={2000} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
-      </div>
-      <FormProblem problem={problem} form="wo" />
-      <div className="actions full-line">
-        <button className="button" type="submit" disabled={busy}>{t('wo.save')}</button>
-        <button className="button secondary" type="button" onClick={onCancel}>{t('cn.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={t('wo.new')} onClose={onCancel}>
+      <form className="form write-off" onSubmit={(e) => void save(e)} noValidate>
+        <p className="muted full-line">{t('wo.intro', { open: formatAmount(invoice.open), currency: invoice.currency })}</p>
+        <div className="field">
+          <label htmlFor="wo-date">{t('wo.date')}</label>
+          <input id="wo-date" type="date" min={invoice.invoiceDate} value={form.writeOffDate} onChange={(e) => setForm({ ...form, writeOffDate: e.target.value })} />
+        </div>
+        <div className="field">
+          <label htmlFor="wo-amount">{t('wo.amount', { currency: invoice.currency })}</label>
+          <input id="wo-amount" className="number" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+        </div>
+        <div className="field">
+          <label htmlFor="wo-account">{t('wo.account')}</label>
+          <select id="wo-account" value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
+            <option value="">{t('ecl.choose')}</option>
+            {writeOffAccounts(accounts, form.writeOffDate, form.accountId).map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
+          </select>
+        </div>
+        <div className="field full-line">
+          <label htmlFor="wo-reason">{t('wo.reason')}</label>
+          <textarea id="wo-reason" rows={2} maxLength={2000} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+        </div>
+        <FormProblem problem={problem} form="wo" />
+        <div className="actions full-line">
+          <button className="button" type="submit" disabled={busy}>{t('wo.save')}</button>
+          <button className="button secondary" type="button" onClick={onCancel}>{t('cn.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }

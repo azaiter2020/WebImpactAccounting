@@ -3,6 +3,8 @@
 import { Download, Plus, Printer, Tags, Trash2, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { CsvImportPanel } from './CsvImportPanel';
 import { EmptyState } from './EmptyState';
 import { ConfirmButton } from './ConfirmButton';
@@ -135,7 +137,7 @@ export function PriceListsScreen() {
 
   const onList = new Set(selected?.customers.map((c) => c.id) ?? []);
   const otherList = (c: Party) => !!c.price_list_id && c.price_list_id !== selected?.id;
-  const newButton = mayManage && !newList && (
+  const newButton = mayManage && (
     <button className="button" type="button" disabled={!entityId} onClick={() => { setNewList({ code: '', name: '', currency: baseCurrency }); setSelected(null); }}>
       <Plus size={16} aria-hidden="true" /> {tr('plist.new')}
     </button>
@@ -148,12 +150,11 @@ export function PriceListsScreen() {
         <PageHeader screen="ar-price-lists" title={tr('plist.title')} actions={newButton || undefined} />
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {newList && (
-          <section className="panel">
-            <h2>{tr('plist.new')}</h2>
+          <FormDialog title={tr('plist.new')} onClose={() => setNewList(null)}>
             <p className="muted">{tr('plist.intro')}</p>
             <form className="form" onSubmit={create}>
               <div className="field">
@@ -175,7 +176,7 @@ export function PriceListsScreen() {
                 <button className="button secondary" type="button" onClick={() => setNewList(null)}>{tr('inv.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {selected && (
@@ -291,42 +292,44 @@ export function PriceListsScreen() {
                 }} />
             )}
             {mayManage && rows && (
-              <form className="form" onSubmit={savePrices}>
-                <p className="muted full-line">{tr('plist.setNote', { currency: selected.currency })}</p>
-                <div className="table-wrap full-line">
-                  <table>
-                    <thead><tr><th>{tr('ord.item')}</th><th>{tr('plist.from')}</th><th className="number">{tr('inv.price')}</th><th aria-label={tr('inv.actions')} /></tr></thead>
-                    <tbody>
-                      {rows.map((row, index) => {
-                        const label = (field: string) => tr('inv.lineField', { n: index + 1, field });
-                        return (
-                          <tr key={index}>
-                            <td>
-                              <select id={`plist-line-${index + 1}-item`} aria-label={label(tr('ord.item'))} value={row.itemId} onChange={(e) => editRow(index, { itemId: e.target.value })}>
-                                <option value="">{tr('inv.choose')}</option>
-                                {items.filter((i) => i.is_active).map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
-                              </select>
-                            </td>
-                            <td><input id={`plist-line-${index + 1}-from`} aria-label={label(tr('plist.from'))} type="date" value={row.validFrom} onChange={(e) => editRow(index, { validFrom: e.target.value })} /></td>
-                            <td><input id={`plist-line-${index + 1}-price`} aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={row.unitPrice} onChange={(e) => editRow(index, { unitPrice: e.target.value })} /></td>
-                            <td className="row-actions">
-                              {rows.length > 1 && <button className="button secondary" type="button" onClick={() => setRows(rows.filter((_, i) => i !== index))}>{tr('inv.remove')}</button>}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="actions full-line">
-                  <button className="button secondary" type="button" onClick={() => setRows([...rows, emptyRow(rows[rows.length - 1]?.validFrom ?? today)])}>{tr('inv.addLine')}</button>
-                </div>
-                <FormProblem problem={tried && rowsProblem} form="plist" />
-                <div className="actions full-line">
-                  <button className="button" type="submit" disabled={busy}>{tr('plist.savePrices')}</button>
-                  <button className="button secondary" type="button" onClick={() => setRows(null)}>{tr('inv.cancel')}</button>
-                </div>
-              </form>
+              <FormDialog title={tr('plist.setPrices')} onClose={() => setRows(null)}>
+                <form className="form" onSubmit={savePrices}>
+                  <p className="muted full-line">{tr('plist.setNote', { currency: selected.currency })}</p>
+                  <div className="table-wrap full-line">
+                    <table>
+                      <thead><tr><th>{tr('ord.item')}</th><th>{tr('plist.from')}</th><th className="number">{tr('inv.price')}</th><th aria-label={tr('inv.actions')} /></tr></thead>
+                      <tbody>
+                        {rows.map((row, index) => {
+                          const label = (field: string) => tr('inv.lineField', { n: index + 1, field });
+                          return (
+                            <tr key={index}>
+                              <td>
+                                <select id={`plist-line-${index + 1}-item`} aria-label={label(tr('ord.item'))} value={row.itemId} onChange={(e) => editRow(index, { itemId: e.target.value })}>
+                                  <option value="">{tr('inv.choose')}</option>
+                                  {items.filter((i) => i.is_active).map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
+                                </select>
+                              </td>
+                              <td><input id={`plist-line-${index + 1}-from`} aria-label={label(tr('plist.from'))} type="date" value={row.validFrom} onChange={(e) => editRow(index, { validFrom: e.target.value })} /></td>
+                              <td><input id={`plist-line-${index + 1}-price`} aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={row.unitPrice} onChange={(e) => editRow(index, { unitPrice: e.target.value })} /></td>
+                              <td className="row-actions">
+                                {rows.length > 1 && <button className="button secondary" type="button" onClick={() => setRows(rows.filter((_, i) => i !== index))}>{tr('inv.remove')}</button>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="actions full-line">
+                    <button className="button secondary" type="button" onClick={() => setRows([...rows, emptyRow(rows[rows.length - 1]?.validFrom ?? today)])}>{tr('inv.addLine')}</button>
+                  </div>
+                  <FormProblem problem={tried && rowsProblem} form="plist" />
+                  <div className="actions full-line">
+                    <button className="button" type="submit" disabled={busy}>{tr('plist.savePrices')}</button>
+                    <button className="button secondary" type="button" onClick={() => setRows(null)}>{tr('inv.cancel')}</button>
+                  </div>
+                </form>
+              </FormDialog>
             )}
 
             <h3>{tr('plist.customers')}</h3>

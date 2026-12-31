@@ -4,6 +4,8 @@ import { Paperclip, Plus, Printer, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { withFileCount } from '../../lib/attachments';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { RecordHistory } from '../../components/RecordHistory';
 import { AppLink } from '../../components/AppLink';
@@ -263,7 +265,7 @@ export default function JournalsPage() {
       <Sidebar active="journals" />
       <main className="main">
         <PageHeader screen="journals" title="Journals"
-          actions={can(access, 'createJournal') && !editor && !importing
+          actions={can(access, 'createJournal') && !importing
             ? (
               <>
                 <button className="button secondary" type="button" disabled={!token || !entityId || busy} onClick={() => { setNotice(''); setError(''); setImporting(true); }}>
@@ -275,8 +277,8 @@ export default function JournalsPage() {
             : undefined} />
 
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {importing && entityId && (
           <JournalImportPanel token={token} entityId={entityId} locale={locale} t={t}
@@ -284,8 +286,7 @@ export default function JournalsPage() {
         )}
 
         {editor && accounts && currency && currencies && dimensions && (
-          <section className="panel">
-            <h2>{editor.kind === 'new' ? t('jr.new') : t('jr.edit', { number: editor.journal.journalNumber })}</h2>
+          <FormDialog title={editor.kind === 'new' ? t('jr.new') : t('jr.edit', { number: editor.journal.journalNumber })} onClose={() => setEditor(null)}>
             <JournalEditor form={editor.form} accounts={accounts} currency={currency} currencies={currencies} dimensions={dimensions} parties={parties} token={token} busy={busy}
               locale={locale} t={t}
               onChange={(form) => setEditor({ ...editor, form })}
@@ -307,10 +308,10 @@ export default function JournalsPage() {
                   )}
                 </div>
               )} />
-          </section>
+          </FormDialog>
         )}
 
-        {selected && !editor && (
+        {selected && (
           <JournalDetail journal={selected} access={access} userId={userId} busy={busy} accounts={accounts} dimensions={dimensions} locale={locale} t={t}
             onStep={(action, reason) => void step(selected, action, reason)}
             onReverse={(date, reason) => void reverse(selected, date, reason)}

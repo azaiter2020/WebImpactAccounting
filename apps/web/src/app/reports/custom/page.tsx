@@ -4,6 +4,8 @@ import { errorText } from '../../../lib/api-error';
 import { CircleCheck, CopyPlus, FileStack, History, LayoutList, Pencil, Play, Plus, Printer, Save, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { EmptyState } from '../../../components/EmptyState';
 import { LayoutEditor } from '../../../components/LayoutEditor';
 import { LoadProblem } from '../../../components/LoadProblem';
@@ -247,7 +249,7 @@ export default function CustomStatementsPage() {
       <Sidebar active="custom-statements" />
       <main className="main">
         <PageHeader screen="custom-statements" title="Custom statements" actionsClassName="no-print"
-          actions={manage && !editor ? (
+          actions={manage ? (
             <span className="topbar-actions">
               <select aria-label={t('cs.newFor')} className="compact-select" defaultValue="" onChange={(e) => { if (e.target.value) startNew(e.target.value as LayoutStatement); e.target.value = ''; }}>
                 <option value="" disabled>{t('cs.newLayout')}</option>
@@ -257,12 +259,11 @@ export default function CustomStatementsPage() {
           ) : undefined} />
         <LoadProblem loads={loads} />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {editor && (
-          <section className="panel no-print">
-            <div className="panel-head"><h2>{editor.isNew ? t('cs.newTitle', { statement: statementLabel(editor.form.statement, locale).toLowerCase() }) : t('cs.editTitle', { code: editor.form.code })}</h2></div>
+          <FormDialog title={editor.isNew ? t('cs.newTitle', { statement: statementLabel(editor.form.statement, locale).toLowerCase() }) : t('cs.editTitle', { code: editor.form.code })} onClose={() => setEditor(null)}>
             {editor.isNew && <p className="panel-sub">{t('cs.exampleNote')}</p>}
             <label className="check-label layout-template-choice">
               <input type="checkbox" checked={editor.asTemplate} onChange={(e) => setEditor({ ...editor, asTemplate: e.target.checked })} />
@@ -270,46 +271,44 @@ export default function CustomStatementsPage() {
             </label>
             {editor.asTemplate && <p className="muted layout-template-note">{t('cs.asTemplateNote')}</p>}
             <LayoutEditor form={editor.form} isNew={editor.isNew} busy={busy} onChange={(form) => setEditor({ ...editor, form })} onSave={() => void save()} onCancel={() => setEditor(null)} />
-          </section>
+          </FormDialog>
         )}
 
-        {!editor && (
-          <section className="panel no-print">
-            <h2>{t('cs.layouts')}</h2>
-            {!layouts && !error && <p className="empty">{t('cs.loading')}</p>}
-            {layouts && layouts.length === 0 && (
-              <EmptyState icon={LayoutList} title={t('cs.noneTitle')}
-                action={manage ? <button type="button" className="button" onClick={() => startNew('PROFIT_AND_LOSS')}><Plus size={16} aria-hidden="true" /> {t('cs.startPl')}</button> : undefined}>
-                {t('cs.noneText')}
-              </EmptyState>
-            )}
-            {grouped.length > 0 && (
-              <div className="table-wrap">
-                <table>
-                  <thead><tr><th>{t('cs.col.layout')}</th><th>{t('cs.col.statement')}</th><th>{t('cs.col.version')}</th><th>{t('cs.col.source')}</th><th>{t('cs.col.inForce')}</th><th aria-label={t('cs.col.actions')} /></tr></thead>
-                  <tbody>
-                    {grouped.flatMap(([, list]) => list).map((l) => (
-                      <tr key={l.id} className={selected?.id === l.id ? 'selected' : undefined}>
-                        <td><strong className="cell-title">{localized(l.name, l.nameAr, locale)}</strong> <span className="account-code muted">{l.code}</span></td>
-                        <td>{statementLabel(l.statement, locale)}</td>
-                        <td>v{l.version}</td>
-                        <td><span className={`state ${l.scope === 'ENTITY' ? 'tone-info' : 'tone-neutral'}`}>{l.scope === 'TENANT' ? t('cs.companyTemplate') : l.copiedFromTemplateId ? t('cs.fromTemplate') : t('cs.thisEntity')}</span></td>
-                        <td className="date-range">{l.effectiveFrom || l.effectiveTo ? t('per.range', { start: l.effectiveFrom ?? '…', end: l.effectiveTo ?? '…' }) : t('cs.always')}</td>
-                        <td className="row-actions">
-                          <button type="button" className="button secondary" onClick={() => { setSelected(l); setReport(null); setChecks({}); }}><Play size={14} aria-hidden="true" /> {t('cs.run')}</button>
-                          {manage && <button type="button" className="icon-button" disabled={busy} onClick={() => void startEdit(l)} aria-label={t('cs.editCode', { code: l.code })} title={l.scope === 'TENANT' ? t('cs.copyEdit') : t('cs.edit')}><Pencil size={16} aria-hidden="true" /></button>}
-                          {manage && l.scope === 'TENANT' && <button type="button" className="icon-button" disabled={busy} onClick={() => void adopt(l)} aria-label={t('cs.adoptCode', { code: l.code })} title={t('cs.adopt')}><CopyPlus size={16} aria-hidden="true" /></button>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        )}
+        <section className="panel no-print">
+          <h2>{t('cs.layouts')}</h2>
+          {!layouts && !error && <p className="empty">{t('cs.loading')}</p>}
+          {layouts && layouts.length === 0 && (
+            <EmptyState icon={LayoutList} title={t('cs.noneTitle')}
+              action={manage ? <button type="button" className="button" onClick={() => startNew('PROFIT_AND_LOSS')}><Plus size={16} aria-hidden="true" /> {t('cs.startPl')}</button> : undefined}>
+              {t('cs.noneText')}
+            </EmptyState>
+          )}
+          {grouped.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>{t('cs.col.layout')}</th><th>{t('cs.col.statement')}</th><th>{t('cs.col.version')}</th><th>{t('cs.col.source')}</th><th>{t('cs.col.inForce')}</th><th aria-label={t('cs.col.actions')} /></tr></thead>
+                <tbody>
+                  {grouped.flatMap(([, list]) => list).map((l) => (
+                    <tr key={l.id} className={selected?.id === l.id ? 'selected' : undefined}>
+                      <td><strong className="cell-title">{localized(l.name, l.nameAr, locale)}</strong> <span className="account-code muted">{l.code}</span></td>
+                      <td>{statementLabel(l.statement, locale)}</td>
+                      <td>v{l.version}</td>
+                      <td><span className={`state ${l.scope === 'ENTITY' ? 'tone-info' : 'tone-neutral'}`}>{l.scope === 'TENANT' ? t('cs.companyTemplate') : l.copiedFromTemplateId ? t('cs.fromTemplate') : t('cs.thisEntity')}</span></td>
+                      <td className="date-range">{l.effectiveFrom || l.effectiveTo ? t('per.range', { start: l.effectiveFrom ?? '…', end: l.effectiveTo ?? '…' }) : t('cs.always')}</td>
+                      <td className="row-actions">
+                        <button type="button" className="button secondary" onClick={() => { setSelected(l); setReport(null); setChecks({}); }}><Play size={14} aria-hidden="true" /> {t('cs.run')}</button>
+                        {manage && <button type="button" className="icon-button" disabled={busy} onClick={() => void startEdit(l)} aria-label={t('cs.editCode', { code: l.code })} title={l.scope === 'TENANT' ? t('cs.copyEdit') : t('cs.edit')}><Pencil size={16} aria-hidden="true" /></button>}
+                        {manage && l.scope === 'TENANT' && <button type="button" className="icon-button" disabled={busy} onClick={() => void adopt(l)} aria-label={t('cs.adoptCode', { code: l.code })} title={t('cs.adopt')}><CopyPlus size={16} aria-hidden="true" /></button>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
-        {selected && !editor && (
+        {selected && (
           <section ref={recordPanel} className="panel">
             <div className="panel-head">
               <h2>{localized(selected.name, selected.nameAr, locale)} <span className="muted">· {statementLabel(selected.statement, locale)}{report ? ` · ${dates} · ${report.currency}` : ''}</span></h2>

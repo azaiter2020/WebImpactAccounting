@@ -3,6 +3,8 @@
 import { Building, CircleDollarSign, Download, Package, Plus, Printer, Receipt, Users } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { ScreenMessage } from '../../components/ScreenMessage';
+import { FormDialog } from '../../components/FormDialog';
 import { AssetLedgerPanel, AssetSchedulePanel, CategoriesPanel, DisposeForm, ImpairForm, ImpairmentsList } from '../../components/AssetWork';
 import { AttachmentsPanel } from '../../components/AttachmentsPanel';
 import { AssetPlacementPanel } from '../../components/AssetPlacement';
@@ -85,6 +87,7 @@ export default function PhaseFourPage() {
   const [costProject, setCostProject] = useState('');
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [addingCost, setAddingCost] = useState(false);
   const [saving, setSaving] = useState(false);
   // One key per asset being registered: trying again after a lost reply finds it instead of registering a second one.
   const assetKey = useRef<string | null>(null);
@@ -200,6 +203,7 @@ export default function PhaseFourPage() {
       costKey.current = null;
       formElement.reset();
       setAdding(false);
+      setAddingCost(false);
       setMessage({ text: done(made), ok: true });
     } catch (e) {
       setMessage({ text: errorText(e, t, failed), ok: false });
@@ -264,7 +268,7 @@ export default function PhaseFourPage() {
   // Numbering series: an asset or project added without a number takes the next one (re-read after each save).
   const assetSeries = useSeries(token, entityId, 'FIXED_ASSET', mayAddAsset, assets.length);
   const projectSeries = useSeries(token, entityId, 'PROJECT', mayManageProjects, projects.length);
-  const addButton = (label: string) => !adding && (
+  const addButton = (label: string) => (
     <button className="button" type="button" disabled={!entityId} onClick={() => { assetKey.current = null; setAssetCategory(''); setAdding(true); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {label}</button>
   );
 
@@ -276,7 +280,7 @@ export default function PhaseFourPage() {
           actions={(section === 'assets' && mayAddAsset && addButton(t('p4.registerAsset'))) || (section === 'projects' && mayManageProjects && addButton(t('p4.newProject'))) || undefined} />
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
+        <ScreenMessage ok={message?.ok} text={message?.text} />
 
         <TabList className="tabs section-tabs" aria-label={t('p4.area')}>
           {SECTIONS.map((key) => (
@@ -294,8 +298,7 @@ export default function PhaseFourPage() {
               <StatTile label={t('p4.bookValue')} icon={<Package size={16} />} value={formatAmount(bookValue)} foot={<span className="muted">{t('p4.bookFoot')}</span>} />
             </section>
             {mayAddAsset && adding && (
-              <section className="panel">
-                <h2>{t('p4.registerTitle')}</h2>
+              <FormDialog title={t('p4.registerTitle')} onClose={() => setAdding(false)}>
                 <form className="form" onSubmit={(e) => void submitAsset(e)}>
                   <div className="field">
                     <label htmlFor="categoryId">{t('p4.category')}</label>
@@ -331,7 +334,7 @@ export default function PhaseFourPage() {
                     <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
                   </div>
                 </form>
-              </section>
+              </FormDialog>
             )}
             {disposingAsset && entityId && (
               <DisposeForm key={`${disposingAsset.id}-${disposeDate ?? ''}`} initialDate={disposeDate} token={token} entityId={entityId} accounts={accounts} notify={notify}
@@ -556,8 +559,7 @@ export default function PhaseFourPage() {
         {section === 'projects' && (loaded.has('project-costs') || !entityId) && (
           <>
             {mayManageProjects && adding && (
-              <section className="panel">
-                <h2>{t('p4.newProject')}</h2>
+              <FormDialog title={t('p4.newProject')} onClose={() => setAdding(false)}>
                 <form className="form" onSubmit={(e) => void submitProject(e)}>
                   <div className="field"><label htmlFor="code">{t('p4.projectCode')}</label><input id="code" name="code" required={!projectSeries}
                     placeholder={projectSeries?.next} aria-describedby={projectSeries ? 'code-hint' : undefined} />
@@ -572,19 +574,23 @@ export default function PhaseFourPage() {
                     <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('p4.cancel')}</button>
                   </div>
                 </form>
-              </section>
+              </FormDialog>
             )}
             <ProjectsPanel projects={projects} token={token} entityId={entityId ?? ''} manage={mayManageProjects}
               addAction={mayManageProjects ? addButton(t('p4.newProject')) || undefined : undefined}
               onChanged={loadData} notify={notify} openId={linked.project} />
+            {mayManageProjects && projects.some((p) => p.status === 'ACTIVE') && (
+              <div className="actions">
+                <button className="button secondary" type="button" onClick={() => { setMessage(null); setAddingCost(true); }}><Plus size={16} aria-hidden="true" /> {t('p4.recordCost')}</button>
+              </div>
+            )}
             {entityId && <ProjectProfitPanel token={token} entityId={entityId} />}
             {entityId && (
               <ProjectTimePanel token={token} entityId={entityId} projects={projects} userId={session?.user?.id ?? null}
                 canRecord={can(access, 'recordProjectTime')} canApprove={can(access, 'approveProjectTime')} notify={notify} linked={linked.time} />
             )}
-            {mayManageProjects && projects.some((p) => p.status === 'ACTIVE') && (
-              <section className="panel">
-                <h2>{t('p4.recordCost')}</h2>
+            {mayManageProjects && addingCost && (
+              <FormDialog title={t('p4.recordCost')} onClose={() => setAddingCost(false)}>
                 <form className="form" onSubmit={(e) => void submitProjectCost(e)}>
                   <div className="field">
                     <label htmlFor="projectId">{t('p4.project')}</label>
@@ -598,9 +604,12 @@ export default function PhaseFourPage() {
                   <div className="field"><label htmlFor="costType">{t('p4.costType')}</label><select id="costType" name="costType">{COST_TYPES.map((c) => <option key={c} value={c}>{t(`p4.ct.${c}`)}</option>)}</select></div>
                   <div className="field"><label htmlFor="amount">{t('p4.amount')}</label><input id="amount" name="amount" type="number" min="0" step="0.0001" required /></div>
                   <div className="field full"><label htmlFor="documentReference">{t('p4.docRef')}</label><input id="documentReference" name="documentReference" /></div>
-                  <div className="actions"><button className="button" type="submit" disabled={!entityId || saving}>{t('p4.recordCostButton')}</button></div>
+                  <div className="actions">
+                    <button className="button" type="submit" disabled={!entityId || saving}>{t('p4.recordCostButton')}</button>
+                    <button className="button secondary" type="button" onClick={() => setAddingCost(false)}>{t('p4.cancel')}</button>
+                  </div>
                 </form>
-              </section>
+              </FormDialog>
             )}
           </>
         )}

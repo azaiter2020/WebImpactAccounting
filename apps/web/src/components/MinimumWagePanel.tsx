@@ -6,6 +6,7 @@ import { formatAmount } from '../lib/amounts';
 import { errorText } from '../lib/api-error';
 import { loadPayrollSettings, savePayrollSettings, typedMinimumWage, type PayrollSettings } from '../lib/payroll';
 import { getLebanonPack, lbpRateProblem, loadLebanonMinimumWage, type LebanonPack } from '../lib/rule-pack';
+import { FormDialog } from './FormDialog';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -65,19 +66,22 @@ export function MinimumWagePanel({ token, entityId, notify, canManage, onChanged
       </div>
       <p className="muted">{t('mw.intro')}</p>
       <FormProblem problem={problem} form="mw" className="error" />
-      {form !== null ? (
-        <form className="form" onSubmit={submit} noValidate>
-          <div className="field">
-            <label htmlFor="mw-amount">{t('mw.amount')}</label>
-            <input id="mw-amount" inputMode="decimal" value={form} onChange={(e) => setForm(e.target.value)} aria-describedby="mw-amount-hint" />
-            <span className="muted" id="mw-amount-hint">{t('mw.emptyHint')}</span>
-          </div>
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('mw.save')}</button>
-            <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('p4.cancel')}</button>
-          </div>
-        </form>
-      ) : settings && (
+      {form !== null && (
+        <FormDialog title={minimum === null ? t('mw.set') : t('mw.title')} onClose={() => { setForm(null); setProblem(''); }}>
+          <form className="form" onSubmit={submit} noValidate>
+            <div className="field">
+              <label htmlFor="mw-amount">{t('mw.amount')}</label>
+              <input id="mw-amount" inputMode="decimal" value={form} onChange={(e) => setForm(e.target.value)} aria-describedby="mw-amount-hint" />
+              <span className="muted" id="mw-amount-hint">{t('mw.emptyHint')}</span>
+            </div>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('mw.save')}</button>
+              <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
+      )}
+      {settings && (
         minimum === null ? <p className="state tone-neutral">{t('mw.none')}</p> : (
           <p>
             <strong>{formatAmount(minimum)}</strong> {t('mw.perMonth')}

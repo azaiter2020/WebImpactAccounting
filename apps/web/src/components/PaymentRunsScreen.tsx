@@ -3,6 +3,8 @@
 import { Download, ListChecks, Mail, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { ListLimit } from './ListLimit';
 import { useLocale } from './LocaleProvider';
@@ -205,7 +207,7 @@ export function PaymentRunsScreen() {
   }
 
   const statusLabel = (s: RunStatus) => t(`prun.status.${s}` as MessageKey);
-  const newButton = mayPrepare && !form
+  const newButton = mayPrepare
     ? <button className="button" type="button" disabled={!entityId} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> {t('prun.new')}</button>
     : undefined;
 
@@ -233,11 +235,10 @@ export function PaymentRunsScreen() {
         </>} />
         <SessionNotice />
         <FormProblem problem={error} form="prun" className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
         {form && cashAccounts && (
-          <section className="panel">
-            <h2>{t('prun.newTitle')}</h2>
+          <FormDialog title={t('prun.newTitle')} onClose={() => { setForm(null); setProposal(null); }}>
             <p className="muted">{t('prun.formIntro')}</p>
             <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
               <div className="field">
@@ -344,10 +345,10 @@ export function PaymentRunsScreen() {
                 <button className="button secondary" type="button" onClick={() => { setForm(null); setProposal(null); }}>{t('prun.close')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
-        {selected && !form && view && (
+        {selected && view && (
           <section ref={recordPanel} className="panel run-view">
             <div className="panel-head">
               <h2>{t('prun.runTitle', { number: selected.runNumber })}</h2>
@@ -392,53 +393,54 @@ export function PaymentRunsScreen() {
               <button className="button secondary" type="button" onClick={() => { setSelected(null); setChanging(null); }}>{t('prun.close')}</button>
             </div>
             {changing && (
-              <form className="form" onSubmit={(e) => { e.preventDefault(); void saveChange(selected); }}>
-                <h3 className="full-line">{t('prun.changeTitle')}</h3>
-                <p className="muted full-line">{t('prun.changeNote')}</p>
-                <div className="field">
-                  <label htmlFor="prun-change-date">{t('prun.col.date')}</label>
-                  <input id="prun-change-date" type="date" required value={changing.paymentDate} onChange={(e) => setChanging({ ...changing, paymentDate: e.target.value })} />
-                </div>
-                <div className="field">
-                  <label htmlFor="prun-change-method">{t('prun.method')}</label>
-                  <select id="prun-change-method" value={changing.paymentMethod} onChange={(e) => setChanging({ ...changing, paymentMethod: e.target.value })}>
-                    {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m, locale)}</option>)}
-                  </select>
-                </div>
-                <div className="field full-line">
-                  <label htmlFor="prun-change-note">{t('prun.note')}</label>
-                  <input id="prun-change-note" maxLength={500} value={changing.note} onChange={(e) => setChanging({ ...changing, note: e.target.value })} />
-                </div>
-                <div className="table-wrap full-line">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>{t('prun.col.supplier')}</th><th>{t('prun.col.invoice')}</th>
-                        <th className="number">{t('prun.col.openNow')}</th><th className="number">{t('prun.col.pay')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selected.lines.map((l) => (
-                        <tr key={l.invoiceId}>
-                          <td>{l.supplier.code} {l.supplier.name}</td>
-                          <td>{l.invoiceNumber}</td>
-                          <td className="number nowrap">{formatAmount(l.open)}</td>
-                          <td className="number">
-                            <input id={`prun-change-pay-${l.invoiceId}`} aria-label={t('prun.payOn', { invoice: l.invoiceNumber })} className="number" inputMode="decimal"
-                              value={changing.amounts[l.invoiceId] ?? ''} onChange={(e) => setChanging({ ...changing, amounts: { ...changing.amounts, [l.invoiceId]: e.target.value } })} />
-                          </td>
+              <FormDialog title={t('prun.changeTitle')} onClose={() => setChanging(null)}>
+                <form className="form" onSubmit={(e) => { e.preventDefault(); void saveChange(selected); }}>
+                  <p className="muted full-line">{t('prun.changeNote')}</p>
+                  <div className="field">
+                    <label htmlFor="prun-change-date">{t('prun.col.date')}</label>
+                    <input id="prun-change-date" type="date" required value={changing.paymentDate} onChange={(e) => setChanging({ ...changing, paymentDate: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="prun-change-method">{t('prun.method')}</label>
+                    <select id="prun-change-method" value={changing.paymentMethod} onChange={(e) => setChanging({ ...changing, paymentMethod: e.target.value })}>
+                      {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m, locale)}</option>)}
+                    </select>
+                  </div>
+                  <div className="field full-line">
+                    <label htmlFor="prun-change-note">{t('prun.note')}</label>
+                    <input id="prun-change-note" maxLength={500} value={changing.note} onChange={(e) => setChanging({ ...changing, note: e.target.value })} />
+                  </div>
+                  <div className="table-wrap full-line">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t('prun.col.supplier')}</th><th>{t('prun.col.invoice')}</th>
+                          <th className="number">{t('prun.col.openNow')}</th><th className="number">{t('prun.col.pay')}</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="muted full-line">{t('prun.dropHint')}</p>
-                <FormProblem problem={submitted && changeIssue} form="prun" />
-                <div className="actions full-line">
-                  <button className="button" type="submit" disabled={busy}>{t('prun.saveChange')}</button>
-                  <button className="button secondary" type="button" onClick={() => setChanging(null)}>{t('prun.discard')}</button>
-                </div>
-              </form>
+                      </thead>
+                      <tbody>
+                        {selected.lines.map((l) => (
+                          <tr key={l.invoiceId}>
+                            <td>{l.supplier.code} {l.supplier.name}</td>
+                            <td>{l.invoiceNumber}</td>
+                            <td className="number nowrap">{formatAmount(l.open)}</td>
+                            <td className="number">
+                              <input id={`prun-change-pay-${l.invoiceId}`} aria-label={t('prun.payOn', { invoice: l.invoiceNumber })} className="number" inputMode="decimal"
+                                value={changing.amounts[l.invoiceId] ?? ''} onChange={(e) => setChanging({ ...changing, amounts: { ...changing.amounts, [l.invoiceId]: e.target.value } })} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="muted full-line">{t('prun.dropHint')}</p>
+                  <FormProblem problem={submitted && changeIssue} form="prun" />
+                  <div className="actions full-line">
+                    <button className="button" type="submit" disabled={busy}>{t('prun.saveChange')}</button>
+                    <button className="button secondary" type="button" onClick={() => setChanging(null)}>{t('prun.discard')}</button>
+                  </div>
+                </form>
+              </FormDialog>
             )}
             {!changing && selected.payees && selected.payees.length > 0 && (() => {
               const warnings = payeeWarnings(selected);

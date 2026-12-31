@@ -43,6 +43,9 @@ for (const locale of ['en', 'ar'] as const) {
     await page.locator('#categoryId').selectOption(id('c2'));
     await expect(page.getByLabel(L('Total units over its life', 'مجموع الوحدات طوال عمره'))).toBeVisible();
 
+    // A category was chosen, so Esc asks before the window closes.
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: L('Close without saving', 'إغلاق من دون حفظ') }).click();
     await page.locator('tr', { hasText: 'UOP-1' }).getByRole('button', { name: L('Open', 'فتح') }).click();
     await page.getByRole('button', { name: L('Record units', 'تسجيل الوحدات') }).click();
     const period = page.locator('#usage-period');

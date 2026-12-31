@@ -2,8 +2,10 @@
 
 import { errorText } from '../../lib/api-error';
 import { localToday } from '../../lib/periods';
-import { Pencil, Plus, Power, PowerOff, Printer, X } from 'lucide-react';
+import { Pencil, Plus, Power, PowerOff, Printer } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -139,14 +141,10 @@ export default function EntitiesPage() {
 
         <SessionNotice />
         <FormProblem problem={error} form="ent" className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
         {editor && (
-          <section className="panel no-print" aria-labelledby="ent-form-title">
-            <div className="panel-head">
-              <h2 id="ent-form-title">{editor.editing ? t('ent.edit', { name: editor.editing.name }) : t('ent.new')}</h2>
-              <button type="button" className="icon-button" aria-label={t('ent.close')} onClick={() => setEditor(null)}><X size={18} aria-hidden="true" /></button>
-            </div>
+          <FormDialog title={editor.editing ? t('ent.edit', { name: editor.editing.name }) : t('ent.new')} onClose={() => setEditor(null)}>
             <form className="form" onSubmit={save}>
               <div className="field">
                 <label htmlFor="ent-name">{t('ent.name')}</label>
@@ -186,7 +184,7 @@ export default function EntitiesPage() {
                 <button type="submit" className="button" disabled={busy}>{busy ? t('ent.saving') : editor.editing ? t('ent.save') : t('ent.add')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         {confirming && (

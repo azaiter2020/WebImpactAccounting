@@ -1,5 +1,6 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { can } from '../lib/access';
@@ -10,6 +11,8 @@ import {
 } from '../lib/consolidation';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listEntities, type Entity } from '../lib/session';
+import { ScreenMessage } from './ScreenMessage';
+import { FormDialog } from './FormDialog';
 import { CurrencySelect } from './CurrencySelect';
 import { GroupMembers } from './GroupMembers';
 import { LoadProblem } from './LoadProblem';
@@ -31,6 +34,7 @@ export function ConsolidationGroups() {
   /** The group whose members are shown. */
   const [membersOf, setMembersOf] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function load() {
@@ -76,6 +80,7 @@ export function ConsolidationGroups() {
       });
       if (!response.ok) throw await readApiError(response, t('grp.createFailed'));
       element.reset();
+      setAdding(false);
       setMessage({ text: t('grp.created', { name: String(form.get('name')) }), ok: true });
     } catch (e) {
       setMessage({ text: errorText(e, t, t('grp.createFailed')), ok: false });
@@ -138,11 +143,10 @@ export function ConsolidationGroups() {
         <div className="card"><h2>{t('grp.runs')}</h2><strong>{groups.reduce((sum, g) => sum + (g.runs ?? 0), 0)}</strong></div>
       </section>
       <LoadProblem loads={loads} />
-      {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      <ScreenMessage ok={message?.ok} text={message?.text} />
 
-      {canManage && !editing && (
-        <section className="panel">
-          <h2>{t('grp.new')}</h2>
+      {canManage && adding && (
+        <FormDialog title={t('grp.new')} onClose={() => setAdding(false)}>
           <form className="form" onSubmit={(e) => void createGroup(e)}>
             <div className="field">
               <label htmlFor="parentEntityId">{t('grp.parent')}</label>
@@ -158,14 +162,16 @@ export function ConsolidationGroups() {
                 {METHODS.map((value) => <option key={value} value={value}>{methodLabel(value, locale)}</option>)}
               </select>
             </div>
-            <div className="actions"><button className="button" type="submit" disabled={busy}>{t('grp.create')}</button></div>
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('grp.create')}</button>
+              <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('grp.cancel')}</button>
+            </div>
           </form>
-        </section>
+        </FormDialog>
       )}
 
       {editing && form && (
-        <section className="panel">
-          <h2>{t('grp.edit', { name: editing.group.name })}</h2>
+        <FormDialog title={t('grp.edit', { name: editing.group.name })} onClose={() => setEditing(null)}>
           <form className="form" onSubmit={(e) => void save(e)}>
             <div className="field">
               <label htmlFor="group-name">{t('grp.name')}</label>
@@ -199,7 +205,7 @@ export function ConsolidationGroups() {
               <button className="button secondary" type="button" onClick={() => setEditing(null)}>{t('grp.cancel')}</button>
             </div>
           </form>
-        </section>
+        </FormDialog>
       )}
 
       {membersOf && groups.some((g) => g.id === membersOf) && (
@@ -208,7 +214,12 @@ export function ConsolidationGroups() {
       )}
 
       <section className="panel">
-        <h2>{t('grp.groups')}</h2>
+        <div className="panel-head">
+          <h2>{t('grp.groups')}</h2>
+          {canManage && (
+            <button className="button" type="button" onClick={() => { setMessage(null); setAdding(true); }}><Plus size={16} aria-hidden="true" /> {t('grp.new')}</button>
+          )}
+        </div>
         <div className="table-wrap">
           <table>
             <thead>

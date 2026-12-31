@@ -14,6 +14,8 @@ import { listAdvances, type AdvanceSummary } from '../lib/employee-advances';
 import { dayCount } from '../lib/employee-leave';
 import { today } from '../lib/reconciliation';
 import { registerPrintHref } from '../lib/register-print';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { ConfirmButton } from './ConfirmButton';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
@@ -64,32 +66,34 @@ export function NewCalculatedRun({ token, entityId, notify, onChanged, employees
   }
 
   return (
-    <form className="form" onSubmit={(e) => void save(e)} noValidate>
-      <div className="field"><label htmlFor="crun-number">{t('pay.run.number')}</label><input id="crun-number" maxLength={100} value={runNumber} onChange={(e) => setRunNumber(e.target.value)} autoFocus
-        placeholder={series?.next} aria-describedby={series ? 'crun-number-hint' : undefined} />
-        {series && <span className="muted" id="crun-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
-      <div className="field"><label htmlFor="crun-date">{t('pay.run.date')}</label><input id="crun-date" type="date" value={payrollDate} onChange={(e) => setPayrollDate(e.target.value)} /></div>
-      <fieldset className="full-line checkbox-list">
-        <legend>{t('pr.whoIsPaid', { count: onDate.filter((e) => chosen.has(e.id)).length })}</legend>
-        {onDate.length === 0 && <p className="muted">{t('pr.nobodyOnDate')}</p>}
-        {onDate.map((e) => (
-          <label key={e.id} className="checkbox">
-            <input type="checkbox" checked={chosen.has(e.id)} onChange={(ev) => setChosen((s) => {
-              const next = new Set(s);
-              if (ev.target.checked) next.add(e.id); else next.delete(e.id);
-              return next;
-            })} />
-            <span><span className="account-code">{e.employee_number}</span> {(locale === 'ar' && e.name_ar) || `${e.first_name} ${e.last_name}`} · {formatAmount(e.gross_salary)}</span>
-          </label>
-        ))}
-      </fieldset>
-      <p className="muted full-line">{t('pr.calculatedIntro')}</p>
-      <FormProblem problem={problem} form="crun" />
-      <div className="actions">
-        <button className="button" type="submit" disabled={busy}><Calculator size={16} aria-hidden="true" /> {t('pr.workOut')}</button>
-        <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={t('pay.run.new')} onClose={onClose}>
+      <form className="form" onSubmit={(e) => void save(e)} noValidate>
+        <div className="field"><label htmlFor="crun-number">{t('pay.run.number')}</label><input id="crun-number" maxLength={100} value={runNumber} onChange={(e) => setRunNumber(e.target.value)} autoFocus
+          placeholder={series?.next} aria-describedby={series ? 'crun-number-hint' : undefined} />
+          {series && <span className="muted" id="crun-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}</div>
+        <div className="field"><label htmlFor="crun-date">{t('pay.run.date')}</label><input id="crun-date" type="date" value={payrollDate} onChange={(e) => setPayrollDate(e.target.value)} /></div>
+        <fieldset className="full-line checkbox-list">
+          <legend>{t('pr.whoIsPaid', { count: onDate.filter((e) => chosen.has(e.id)).length })}</legend>
+          {onDate.length === 0 && <p className="muted">{t('pr.nobodyOnDate')}</p>}
+          {onDate.map((e) => (
+            <label key={e.id} className="checkbox">
+              <input type="checkbox" checked={chosen.has(e.id)} onChange={(ev) => setChosen((s) => {
+                const next = new Set(s);
+                if (ev.target.checked) next.add(e.id); else next.delete(e.id);
+                return next;
+              })} />
+              <span><span className="account-code">{e.employee_number}</span> {(locale === 'ar' && e.name_ar) || `${e.first_name} ${e.last_name}`} · {formatAmount(e.gross_salary)}</span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="muted full-line">{t('pr.calculatedIntro')}</p>
+        <FormProblem problem={problem} form="crun" />
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}><Calculator size={16} aria-hidden="true" /> {t('pr.workOut')}</button>
+          <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }
 
@@ -133,40 +137,42 @@ function LineEditor({ token, entityId, runId, line, onSaved, onClose, notify }: 
   }
 
   return (
-    <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('pr.changeLine', { number: line.employeeNumber })}>
-      {line.calculated ? (
-        <>
-          {hourly.length > 0 && <p className="muted full-line">{t('pr.hoursIntro')}</p>}
-          {hourly.map((i) => (
-            <div className="field" key={`h-${i.elementId}`}>
-              <label htmlFor={`hr-${i.elementId}`}>{t('pr.hoursOf', { item: (locale === 'ar' && i.nameAr) || i.name })}</label>
-              <input id={`hr-${i.elementId}`} type="number" min="0" max="744" step="0.25" inputMode="decimal" placeholder="0"
-                value={hours[i.elementId!] ?? ''} onChange={(e) => setHours((s) => ({ ...s, [i.elementId!]: e.target.value }))} />
+    <FormDialog title={t('pr.changeLine', { number: line.employeeNumber })} onClose={onClose}>
+      <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('pr.changeLine', { number: line.employeeNumber })}>
+        {line.calculated ? (
+          <>
+            {hourly.length > 0 && <p className="muted full-line">{t('pr.hoursIntro')}</p>}
+            {hourly.map((i) => (
+              <div className="field" key={`h-${i.elementId}`}>
+                <label htmlFor={`hr-${i.elementId}`}>{t('pr.hoursOf', { item: (locale === 'ar' && i.nameAr) || i.name })}</label>
+                <input id={`hr-${i.elementId}`} type="number" min="0" max="744" step="0.25" inputMode="decimal" placeholder="0"
+                  value={hours[i.elementId!] ?? ''} onChange={(e) => setHours((s) => ({ ...s, [i.elementId!]: e.target.value }))} />
+              </div>
+            ))}
+            <p className="muted full-line">{t('pr.overrideIntro')}</p>
+            {items.map((i) => (
+              <div className="field" key={i.elementId}>
+                <label htmlFor={`ov-${i.elementId}`}>{(locale === 'ar' && i.nameAr) || i.name}</label>
+                <input id={`ov-${i.elementId}`} type="number" min="0" step="0.01" inputMode="decimal" placeholder={formatAmount(i.amount)}
+                  value={typed[i.elementId!] ?? ''} onChange={(e) => setTyped((s) => ({ ...s, [i.elementId!]: e.target.value }))} />
+              </div>
+            ))}
+          </>
+        ) : (
+          (['grossPay', 'employeeDeductions', 'employerContributions'] as const).map((field) => (
+            <div className="field" key={field}>
+              <label htmlFor={`ml-${field}`}>{t(field === 'grossPay' ? 'pay.run.gross' : field === 'employeeDeductions' ? 'pay.run.deductions' : 'pay.run.contributions')}</label>
+              <input id={`ml-${field}`} type="number" min="0" step="0.01" inputMode="decimal" value={manual[field]} onChange={(e) => setManual((m) => ({ ...m, [field]: e.target.value }))} />
             </div>
-          ))}
-          <p className="muted full-line">{t('pr.overrideIntro')}</p>
-          {items.map((i) => (
-            <div className="field" key={i.elementId}>
-              <label htmlFor={`ov-${i.elementId}`}>{(locale === 'ar' && i.nameAr) || i.name}</label>
-              <input id={`ov-${i.elementId}`} type="number" min="0" step="0.01" inputMode="decimal" placeholder={formatAmount(i.amount)}
-                value={typed[i.elementId!] ?? ''} onChange={(e) => setTyped((s) => ({ ...s, [i.elementId!]: e.target.value }))} />
-            </div>
-          ))}
-        </>
-      ) : (
-        (['grossPay', 'employeeDeductions', 'employerContributions'] as const).map((field) => (
-          <div className="field" key={field}>
-            <label htmlFor={`ml-${field}`}>{t(field === 'grossPay' ? 'pay.run.gross' : field === 'employeeDeductions' ? 'pay.run.deductions' : 'pay.run.contributions')}</label>
-            <input id={`ml-${field}`} type="number" min="0" step="0.01" inputMode="decimal" value={manual[field]} onChange={(e) => setManual((m) => ({ ...m, [field]: e.target.value }))} />
-          </div>
-        ))
-      )}
-      <FormProblem problem={problem} form="ml" />
-      <div className="actions">
-        <button className="button" type="submit" disabled={busy}>{t('pr.saveLine')}</button>
-        <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
-      </div>
-    </form>
+          ))
+        )}
+        <FormProblem problem={problem} form="ml" />
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{t('pr.saveLine')}</button>
+          <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }
 
@@ -233,42 +239,43 @@ function RecoveryEditor({ token, entityId, run, onSaved, onClose, notify }: {
   const lineOf = (employeeId: string) => run.lines.find((l) => l.employeeId === employeeId);
   const anyInstalment = (open ?? []).some((a) => a.instalment);
   return (
-    <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('pr.rec.title')}>
-      <h3 className="full-line">{t('pr.rec.title')}</h3>
-      <p className="muted full-line">{t('pr.rec.intro')}</p>
-      {!open && !problem && <p className="muted full-line" role="status">{t('pr.loading')}</p>}
-      {open && open.length === 0 && <p className="muted full-line">{t('pr.rec.none')}</p>}
-      {open && open.length > 0 && (
-        <div className="table-wrap full-line">
-          <table className="journal-lines">
-            <thead><tr><th>{t('pay.emp.name')}</th><th>{t('pr.rec.advance')}</th><th className="number">{t('pr.rec.open')}</th>{anyInstalment && <th className="number">{t('pr.rec.instalment')}</th>}<th className="number">{t('pay.run.net')}</th><th className="number">{t('pr.rec.amount')}</th></tr></thead>
-            <tbody>
-              {open.map((a) => {
-                const line = lineOf(a.employeeId);
-                return (
-                  <tr key={a.id}>
-                    <td>{line ? ((locale === 'ar' && line.nameAr) || `${line.firstName} ${line.lastName}`) : a.employeeName}</td>
-                    <td><span className="account-code">{a.number}</span> {a.description}</td>
-                    <td className="number">{formatAmount(a.open)}</td>
-                    {anyInstalment && <td className="number">{a.instalment ? formatAmount(a.instalment) : ''}</td>}
-                    <td className="number">{line ? formatAmount(line.netPay) : ''}</td>
-                    <td><input id={`rec-${a.id}`} aria-label={t('pr.rec.amountFor', { number: a.number })} className="number" inputMode="decimal" value={typed[a.id] ?? ''}
-                      onChange={(e) => setTyped((s) => ({ ...s, [a.id]: e.target.value }))} /></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+    <FormDialog title={t('pr.rec.title')} onClose={onClose}>
+      <form className="form" onSubmit={(e) => void save(e)} noValidate aria-label={t('pr.rec.title')}>
+        <p className="muted full-line">{t('pr.rec.intro')}</p>
+        {!open && !problem && <p className="muted full-line" role="status">{t('pr.loading')}</p>}
+        {open && open.length === 0 && <p className="muted full-line">{t('pr.rec.none')}</p>}
+        {open && open.length > 0 && (
+          <div className="table-wrap full-line">
+            <table className="journal-lines">
+              <thead><tr><th>{t('pay.emp.name')}</th><th>{t('pr.rec.advance')}</th><th className="number">{t('pr.rec.open')}</th>{anyInstalment && <th className="number">{t('pr.rec.instalment')}</th>}<th className="number">{t('pay.run.net')}</th><th className="number">{t('pr.rec.amount')}</th></tr></thead>
+              <tbody>
+                {open.map((a) => {
+                  const line = lineOf(a.employeeId);
+                  return (
+                    <tr key={a.id}>
+                      <td>{line ? ((locale === 'ar' && line.nameAr) || `${line.firstName} ${line.lastName}`) : a.employeeName}</td>
+                      <td><span className="account-code">{a.number}</span> {a.description}</td>
+                      <td className="number">{formatAmount(a.open)}</td>
+                      {anyInstalment && <td className="number">{a.instalment ? formatAmount(a.instalment) : ''}</td>}
+                      <td className="number">{line ? formatAmount(line.netPay) : ''}</td>
+                      <td><input id={`rec-${a.id}`} aria-label={t('pr.rec.amountFor', { number: a.number })} className="number" inputMode="decimal" value={typed[a.id] ?? ''}
+                        onChange={(e) => setTyped((s) => ({ ...s, [a.id]: e.target.value }))} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {note && <p className="muted full-line" role="status">{note}</p>}
+        <FormProblem problem={problem} form="rec" />
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy || !open}>{t('pr.rec.save')}</button>
+          {anyInstalment && <button className="button secondary" type="button" disabled={busy} onClick={fillInstalments}>{t('pr.rec.fill')}</button>}
+          <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
         </div>
-      )}
-      {note && <p className="muted full-line" role="status">{note}</p>}
-      <FormProblem problem={problem} form="rec" />
-      <div className="actions">
-        <button className="button" type="submit" disabled={busy || !open}>{t('pr.rec.save')}</button>
-        {anyInstalment && <button className="button secondary" type="button" disabled={busy} onClick={fillInstalments}>{t('pr.rec.fill')}</button>}
-        <button className="button secondary" type="button" onClick={onClose}>{t('p4.cancel')}</button>
-      </div>
-    </form>
+      </form>
+    </FormDialog>
   );
 }
 
@@ -355,7 +362,7 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
       {run.status === 'DRAFT' && run.returned_reason && <p className="state tone-warning">{t('pr.returnedBecause', { reason: run.returned_reason })}</p>}
       {may.approveOwn && <p className="muted">{t('pr.ownRun')}</p>}
       {run.status === 'SUBMITTED' && !canApprove && <p className="muted">{t('pr.waitingApproval')}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage text={error} />
 
       <div className="actions">
         {may.edit && run.lines.some((l) => l.calculated) && (

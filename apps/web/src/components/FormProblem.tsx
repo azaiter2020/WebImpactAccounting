@@ -2,6 +2,7 @@
 
 import { useEffect, useId } from 'react';
 import type { Problem } from '../lib/form-problem';
+import { useMessagePlace } from '../lib/open-dialogs';
 
 /**
  * What stops a form from being saved: read out when it appears, and tied to the field it is
@@ -15,6 +16,7 @@ export function FormProblem({ problem, form, className = 'error full-line', hint
 }) {
   const id = useId();
   const text = problem ? (typeof problem === 'string' ? problem : problem.text) : '';
+  const place = useMessagePlace(hint ? '' : text);
   const field = problem && typeof problem !== 'string' && problem.field ? `${form}-${problem.field}` : '';
 
   useEffect(() => {
@@ -31,5 +33,5 @@ export function FormProblem({ problem, form, className = 'error full-line', hint
     };
   }, [id, text, field, hint]);
 
-  return text ? <Tag id={id} className={className} role={hint ? undefined : 'alert'}>{text}</Tag> : null;
+  return text ? place(<Tag id={id} className={className} role={hint ? undefined : 'alert'}>{text}</Tag>) : null;
 }

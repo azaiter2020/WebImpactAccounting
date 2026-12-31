@@ -2,6 +2,8 @@
 
 import { Pencil, Plus, Power, Printer, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { EmptyState } from '../../../components/EmptyState';
 import { FormProblem } from '../../../components/FormProblem';
 import { problemIn, type Problem } from '../../../lib/form-problem';
@@ -111,7 +113,7 @@ export default function SodRulesPage() {
           <button type="button" className="button secondary" disabled={!rules || rules.length === 0} onClick={() => globalThis.print()}>
             <Printer size={16} aria-hidden="true" /> {t('report.print')}
           </button>
-          {mayManage && !editing && (
+          {mayManage && (
             <button type="button" className="button" onClick={() => { setEditing({ id: null, form: newSodForm() }); setError(''); setNotice(''); }}>
               <Plus size={16} aria-hidden="true" /> {t('sod.add')}
             </button>
@@ -120,7 +122,7 @@ export default function SodRulesPage() {
 
         <SessionNotice needsEntity={false} />
         <FormProblem problem={error} form="sod" className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
         {editing && (
           <div className="no-print"><RuleFormPanel
@@ -221,11 +223,7 @@ function RuleFormPanel({ form, isNew, permissions, busy, onChange, onSubmit, onC
     onChange({ ...form, permissions: on ? [...form.permissions, name] : form.permissions.filter((p) => p !== name) });
 
   return (
-    <section className="panel" aria-labelledby="sod-form-title">
-      <div className="panel-head">
-        <h2 id="sod-form-title">{t(isNew ? 'sod.add' : 'sod.editTitle')}</h2>
-        <button type="button" className="icon-button" aria-label={t('sod.close')} onClick={onClose}><X size={18} aria-hidden="true" /></button>
-      </div>
+    <FormDialog title={t(isNew ? 'sod.add' : 'sod.editTitle')} onClose={onClose}>
       <form className="form" onSubmit={onSubmit}>
         <div className="field">
           <label htmlFor="sod-name">{t('sod.name')}</label>
@@ -291,6 +289,6 @@ function RuleFormPanel({ form, isNew, permissions, busy, onChange, onSubmit, onC
           <button type="submit" className="button" disabled={busy}>{t('sod.save')}</button>
         </div>
       </form>
-    </section>
+    </FormDialog>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
 import { FormProblem } from './FormProblem';
 import { problemIn } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -65,24 +66,25 @@ export function ChequeBouncePanel({ kind = 'ar', token, entityId, receipt, onBou
     );
   }
   return (
-    <form className="form" onSubmit={(e) => void save(e)} noValidate aria-labelledby="bounce-title">
-      <h3 id="bounce-title" className="full-line">{t(words.title, { number: receipt.number })}</h3>
-      <p className="muted full-line">{t(words.text)}</p>
-      <div className="field">
-        <label htmlFor="bounce-date">{t(words.date)}</label>
-        <input id="bounce-date" type="date" required min={receipt.date} value={form.date}
-          onChange={(e) => setForm({ ...form, date: e.target.value })} />
-      </div>
-      <div className="field">
-        <label htmlFor="bounce-reason">{t('chq.bounceReason')}</label>
-        <input id="bounce-reason" maxLength={500} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
-      </div>
-      {submitted && problem && <FormProblem form="bounce" problem={problemIn('date', t(problem, { date: receipt.date }))} />}
-      {error && <p className="error full-line" role="alert">{error}</p>}
-      <div className="actions full-line">
-        <button className="button" type="submit" disabled={busy}>{t(words.save)}</button>
-        <button className="button secondary" type="button" disabled={busy} onClick={() => { setForm(null); setError(''); setSubmitted(false); }}>{t('inv.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={t(words.title, { number: receipt.number })} onClose={() => { setForm(null); setError(''); setSubmitted(false); }}>
+      <form className="form" onSubmit={(e) => void save(e)} noValidate>
+        <p className="muted full-line">{t(words.text)}</p>
+        <div className="field">
+          <label htmlFor="bounce-date">{t(words.date)}</label>
+          <input id="bounce-date" type="date" required min={receipt.date} value={form.date}
+            onChange={(e) => setForm({ ...form, date: e.target.value })} />
+        </div>
+        <div className="field">
+          <label htmlFor="bounce-reason">{t('chq.bounceReason')}</label>
+          <input id="bounce-reason" maxLength={500} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+        </div>
+        {submitted && problem && <FormProblem form="bounce" problem={problemIn('date', t(problem, { date: receipt.date }))} />}
+        {error && <p className="error full-line" role="alert">{error}</p>}
+        <div className="actions full-line">
+          <button className="button" type="submit" disabled={busy}>{t(words.save)}</button>
+          <button className="button secondary" type="button" disabled={busy} onClick={() => { setForm(null); setError(''); setSubmitted(false); }}>{t('inv.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }

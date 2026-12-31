@@ -3,6 +3,8 @@
 import { BookOpen, Check, HandCoins, ClipboardPaste, FilePlus2, FileWarning, Landmark, ListChecks, Paperclip, Plus, Printer, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentRef } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { AttachmentsPanel } from '../../../components/AttachmentsPanel';
 import { ConfirmButton } from '../../../components/ConfirmButton';
 import { LoadProblem } from '../../../components/LoadProblem';
@@ -331,129 +333,131 @@ export default function BankReconciliationPage() {
           ) : null} />
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {message && (message.ok ? <p className="success" role="status">{message.text}</p> : <FormProblem problem={problemIn(message.field, message.text)} form="st" className="error" />)}
+        {message && (message.ok ? <ScreenMessage ok text={message.text} /> : <FormProblem problem={problemIn(message.field, message.text)} form="st" className="error" />)}
         {accounts && accounts.length === 0 && <p className="empty">{t('bank.noAccounts')} <Link href="/cash">{t('bank.toCash')}</Link></p>}
 
         {account && (
           <section className="panel">
             <div className="panel-head">
               <h2>{t('bank.statements')}</h2>
-              {!form && mayReconcile && <button className="button" type="button" onClick={startForm} disabled={statements === null}><Plus size={16} aria-hidden="true" /> {t('bank.new')}</button>}
+              {mayReconcile && <button className="button" type="button" onClick={startForm} disabled={statements === null}><Plus size={16} aria-hidden="true" /> {t('bank.new')}</button>}
             </div>
             {mayReconcile && <p className="muted">{t('bank.intro')}</p>}
 
             {form && (
-              <form className="statement-form" onSubmit={(e) => void save(e)} noValidate>
-                <div className="form">
-                  <div className="field"><label htmlFor="st-date">{t('bank.date')}</label><input id="st-date" type="date" value={form.statementDate} onChange={(e) => setForm({ ...form, statementDate: e.target.value })} /></div>
-                  <div className="field"><label htmlFor="st-ref">{t('bank.reference')}</label><input id="st-ref" maxLength={255} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></div>
-                  <div className="field"><label htmlFor="st-open">{t('bank.opening', { currency })}</label><input id="st-open" inputMode="decimal" dir="ltr" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></div>
-                  <div className="field"><label htmlFor="st-close">{t('bank.closing', { currency })}</label><input id="st-close" inputMode="decimal" dir="ltr" value={form.closingBalance} onChange={(e) => setForm({ ...form, closingBalance: e.target.value })} /></div>
-                </div>
-                {formGap && (
-                  <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.gap', {
-                    opening: money(amountString(parseSigned(form.openingBalance) ?? 0n)), closing: money(formGap.closingBalance),
-                    previous: formGap.reference ? `${formGap.statementDate} ${formGap.reference}` : formGap.statementDate,
-                  })}</p>
-                )}
-                <p className="muted">{t('bank.signs')}</p>
-                {pasting !== null ? (
-                  <div className="field">
-                    <label htmlFor="st-paste">{t('bank.paste.label')}</label>
-                    <textarea id="st-paste" rows={6} dir="ltr" value={pasting} placeholder="2026-12-05, Customer transfer, TRF-1, 500" onChange={(e) => { setColumns(null); setPasting(e.target.value); }} />
-                    {widest >= 2 && (
-                      <fieldset className="csv-columns">
-                        <legend>{t('bank.csv.columns')}</legend>
-                        <label className="checkbox"><input type="checkbox" checked={columnMap.header} onChange={(e) => setColumns({ ...columnMap, header: e.target.checked })} /> {t('bank.csv.header')}</label>
-                        <div className="csv-column-grid">
-                          {(['date', 'description', 'reference', 'amount', 'debit', 'credit'] as const).map((field) => (
-                            <div className="field" key={field}>
-                              <label htmlFor={`csv-${field}`}>{t(`bank.csv.${field}`)}</label>
-                              <select id={`csv-${field}`} value={columnMap[field] === null ? '' : String(columnMap[field])}
-                                onChange={(e) => {
-                                  const v = e.target.value;
-                                  const value = v === '' ? null : v === 'last' ? 'last' : Number(v);
-                                  if (field === 'date') { if (typeof value === 'number') setColumns({ ...columnMap, date: value }); return; }
-                                  if (field === 'amount') { setColumns({ ...columnMap, amount: value, ...(value !== null ? { debit: null, credit: null } : {}) }); return; }
-                                  if (field === 'debit' || field === 'credit') { setColumns({ ...columnMap, [field]: typeof value === 'number' ? value : null, ...(value !== null ? { amount: null } : {}) }); return; }
-                                  setColumns({ ...columnMap, [field]: typeof value === 'number' ? value : null });
-                                }}>
-                                {field !== 'date' && <option value="">{t('bank.csv.none')}</option>}
-                                {field === 'amount' && <option value="last">{t('bank.csv.last')}</option>}
-                                {Array.from({ length: widest }, (_, i) => <option key={i} value={i}>{columnName(i)}</option>)}
-                              </select>
-                            </div>
-                          ))}
-                        </div>
-                        <p className={reading.bad.length ? 'warning-text' : 'muted'} role="status">
-                          {reading.bad.length ? t('bank.csv.readSkipped', { count: reading.lines.length, rows: reading.bad.join(', ') }) : t('bank.csv.read', { count: reading.lines.length })}
-                        </p>
-                      </fieldset>
-                    )}
-                    <div className="actions">
-                      <button className="button" type="button" onClick={takePasted}>{t('bank.paste.take')}</button>
-                      <button className="button secondary" type="button" onClick={() => setPasting(null)}>{t('stk.cancel')}</button>
-                    </div>
+              <FormDialog title={t('bank.new')} onClose={() => setForm(null)}>
+                <form className="statement-form" onSubmit={(e) => void save(e)} noValidate>
+                  <div className="form">
+                    <div className="field"><label htmlFor="st-date">{t('bank.date')}</label><input id="st-date" type="date" value={form.statementDate} onChange={(e) => setForm({ ...form, statementDate: e.target.value })} /></div>
+                    <div className="field"><label htmlFor="st-ref">{t('bank.reference')}</label><input id="st-ref" maxLength={255} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></div>
+                    <div className="field"><label htmlFor="st-open">{t('bank.opening', { currency })}</label><input id="st-open" inputMode="decimal" dir="ltr" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></div>
+                    <div className="field"><label htmlFor="st-close">{t('bank.closing', { currency })}</label><input id="st-close" inputMode="decimal" dir="ltr" value={form.closingBalance} onChange={(e) => setForm({ ...form, closingBalance: e.target.value })} /></div>
                   </div>
-                ) : (
-                  <div className="actions">
-                    <button className="button secondary" type="button" onClick={() => { setColumns(null); setPasting(''); }}><ClipboardPaste size={16} aria-hidden="true" /> {t('bank.paste.open')}</button>
-                    <label className="button secondary">
-                      <Upload size={16} aria-hidden="true" /> {t('bank.csv.load')}
-                      <input type="file" accept=".csv,.txt,.sta,.mt940,.940,.xml,.053,.ofx,.qfx,text/csv,text/plain,application/xml,text/xml" className="visually-hidden" onChange={(e) => void loadFile(e)} />
-                    </label>
-                    {mt && mt.statements.length > 1 && (
-                      <div className="field">
-                        <label htmlFor="mt-which">{t('bank.mt.which', { count: mt.statements.length })}</label>
-                        <select id="mt-which" value={mt.chosen} onChange={(e) => fillFromMt940(mt.statements, Number(e.target.value), mt.format)}>
-                          {mt.statements.map((s, i) => <option key={i} value={i}>{s.closingDate} · {s.reference} ({s.lines.length})</option>)}
-                        </select>
+                  {formGap && (
+                    <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.gap', {
+                      opening: money(amountString(parseSigned(form.openingBalance) ?? 0n)), closing: money(formGap.closingBalance),
+                      previous: formGap.reference ? `${formGap.statementDate} ${formGap.reference}` : formGap.statementDate,
+                    })}</p>
+                  )}
+                  <p className="muted">{t('bank.signs')}</p>
+                  {pasting !== null ? (
+                    <div className="field">
+                      <label htmlFor="st-paste">{t('bank.paste.label')}</label>
+                      <textarea id="st-paste" rows={6} dir="ltr" value={pasting} placeholder="2026-12-05, Customer transfer, TRF-1, 500" onChange={(e) => { setColumns(null); setPasting(e.target.value); }} />
+                      {widest >= 2 && (
+                        <fieldset className="csv-columns">
+                          <legend>{t('bank.csv.columns')}</legend>
+                          <label className="checkbox"><input type="checkbox" checked={columnMap.header} onChange={(e) => setColumns({ ...columnMap, header: e.target.checked })} /> {t('bank.csv.header')}</label>
+                          <div className="csv-column-grid">
+                            {(['date', 'description', 'reference', 'amount', 'debit', 'credit'] as const).map((field) => (
+                              <div className="field" key={field}>
+                                <label htmlFor={`csv-${field}`}>{t(`bank.csv.${field}`)}</label>
+                                <select id={`csv-${field}`} value={columnMap[field] === null ? '' : String(columnMap[field])}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    const value = v === '' ? null : v === 'last' ? 'last' : Number(v);
+                                    if (field === 'date') { if (typeof value === 'number') setColumns({ ...columnMap, date: value }); return; }
+                                    if (field === 'amount') { setColumns({ ...columnMap, amount: value, ...(value !== null ? { debit: null, credit: null } : {}) }); return; }
+                                    if (field === 'debit' || field === 'credit') { setColumns({ ...columnMap, [field]: typeof value === 'number' ? value : null, ...(value !== null ? { amount: null } : {}) }); return; }
+                                    setColumns({ ...columnMap, [field]: typeof value === 'number' ? value : null });
+                                  }}>
+                                  {field !== 'date' && <option value="">{t('bank.csv.none')}</option>}
+                                  {field === 'amount' && <option value="last">{t('bank.csv.last')}</option>}
+                                  {Array.from({ length: widest }, (_, i) => <option key={i} value={i}>{columnName(i)}</option>)}
+                                </select>
+                              </div>
+                            ))}
+                          </div>
+                          <p className={reading.bad.length ? 'warning-text' : 'muted'} role="status">
+                            {reading.bad.length ? t('bank.csv.readSkipped', { count: reading.lines.length, rows: reading.bad.join(', ') }) : t('bank.csv.read', { count: reading.lines.length })}
+                          </p>
+                        </fieldset>
+                      )}
+                      <div className="actions">
+                        <button className="button" type="button" onClick={takePasted}>{t('bank.paste.take')}</button>
+                        <button className="button secondary" type="button" onClick={() => setPasting(null)}>{t('stk.cancel')}</button>
                       </div>
-                    )}
+                    </div>
+                  ) : (
+                    <div className="actions">
+                      <button className="button secondary" type="button" onClick={() => { setColumns(null); setPasting(''); }}><ClipboardPaste size={16} aria-hidden="true" /> {t('bank.paste.open')}</button>
+                      <label className="button secondary">
+                        <Upload size={16} aria-hidden="true" /> {t('bank.csv.load')}
+                        <input type="file" accept=".csv,.txt,.sta,.mt940,.940,.xml,.053,.ofx,.qfx,text/csv,text/plain,application/xml,text/xml" className="visually-hidden" onChange={(e) => void loadFile(e)} />
+                      </label>
+                      {mt && mt.statements.length > 1 && (
+                        <div className="field">
+                          <label htmlFor="mt-which">{t('bank.mt.which', { count: mt.statements.length })}</label>
+                          <select id="mt-which" value={mt.chosen} onChange={(e) => fillFromMt940(mt.statements, Number(e.target.value), mt.format)}>
+                            {mt.statements.map((s, i) => <option key={i} value={i}>{s.closingDate} · {s.reference} ({s.lines.length})</option>)}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr><th>#</th><th>{t('bank.col.date')}</th><th>{t('bank.col.description')}</th><th>{t('bank.col.reference')}</th><th className="number">{t('bank.col.amount')}</th><th aria-label={t('stk.wh.actions')} /></tr>
+                      </thead>
+                      <tbody>
+                        {form.lines.map((line, index) => (
+                          <tr key={index}>
+                            <td>{index + 1}</td>
+                            <td><input id={`st-line-${index + 1}-date`} aria-label={`${t('bank.col.date')} ${index + 1}`} type="date" value={line.date} onChange={(e) => editLine(index, { date: e.target.value })} /></td>
+                            <td><input aria-label={`${t('bank.col.description')} ${index + 1}`} maxLength={1000} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
+                            <td><input aria-label={`${t('bank.col.reference')} ${index + 1}`} maxLength={255} value={line.reference} onChange={(e) => editLine(index, { reference: e.target.value })} /></td>
+                            <td><input id={`st-line-${index + 1}-amount`} aria-label={`${t('bank.col.amount')} ${index + 1}`} inputMode="decimal" dir="ltr" className="number" value={line.amount} onChange={(e) => editLine(index, { amount: e.target.value })} /></td>
+                            <td className="row-actions">
+                              <button className="icon-button" type="button" title={t('bank.removeLine')} aria-label={`${t('bank.removeLine')} ${index + 1}`}
+                                onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}><X size={16} aria-hidden="true" /></button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                )}
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr><th>#</th><th>{t('bank.col.date')}</th><th>{t('bank.col.description')}</th><th>{t('bank.col.reference')}</th><th className="number">{t('bank.col.amount')}</th><th aria-label={t('stk.wh.actions')} /></tr>
-                    </thead>
-                    <tbody>
-                      {form.lines.map((line, index) => (
-                        <tr key={index}>
-                          <td>{index + 1}</td>
-                          <td><input id={`st-line-${index + 1}-date`} aria-label={`${t('bank.col.date')} ${index + 1}`} type="date" value={line.date} onChange={(e) => editLine(index, { date: e.target.value })} /></td>
-                          <td><input aria-label={`${t('bank.col.description')} ${index + 1}`} maxLength={1000} value={line.description} onChange={(e) => editLine(index, { description: e.target.value })} /></td>
-                          <td><input aria-label={`${t('bank.col.reference')} ${index + 1}`} maxLength={255} value={line.reference} onChange={(e) => editLine(index, { reference: e.target.value })} /></td>
-                          <td><input id={`st-line-${index + 1}-amount`} aria-label={`${t('bank.col.amount')} ${index + 1}`} inputMode="decimal" dir="ltr" className="number" value={line.amount} onChange={(e) => editLine(index, { amount: e.target.value })} /></td>
-                          <td className="row-actions">
-                            <button className="icon-button" type="button" title={t('bank.removeLine')} aria-label={`${t('bank.removeLine')} ${index + 1}`}
-                              onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}><X size={16} aria-hidden="true" /></button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {repeats.length > 0 && (
-                  <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.repeat', {
-                    statements: repeatedOn, // Isolated left to right, so the list keeps its order in Arabic.
-                    lines: `\u2066${repeats.map((x) => `#${x.line}`).join(', ')}\u2069`,
-                  })}</p>
-                )}
-                <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, blankLine()] })}><Plus size={16} aria-hidden="true" /> {t('bank.addLine')}</button>
-                <p className={expected !== null && expected === parseSigned(form.closingBalance) ? 'success' : 'muted'} role="status">
-                  {expected === null ? t('bank.check.waiting')
-                    : expected === parseSigned(form.closingBalance) ? t('bank.check.agrees', { amount: money(amountString(expected)) })
-                      : t('bank.check.expected', { amount: money(amountString(expected)) })}
-                </p>
-                <div className="actions">
-                  <button className="button" type="submit" disabled={busy}>{t('bank.save')}</button>
-                  <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('stk.cancel')}</button>
-                </div>
-              </form>
+                  {repeats.length > 0 && (
+                    <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.repeat', {
+                      statements: repeatedOn, // Isolated left to right, so the list keeps its order in Arabic.
+                      lines: `\u2066${repeats.map((x) => `#${x.line}`).join(', ')}\u2069`,
+                    })}</p>
+                  )}
+                  <button className="button secondary" type="button" onClick={() => setForm({ ...form, lines: [...form.lines, blankLine()] })}><Plus size={16} aria-hidden="true" /> {t('bank.addLine')}</button>
+                  <p className={expected !== null && expected === parseSigned(form.closingBalance) ? 'success' : 'muted'} role="status">
+                    {expected === null ? t('bank.check.waiting')
+                      : expected === parseSigned(form.closingBalance) ? t('bank.check.agrees', { amount: money(amountString(expected)) })
+                        : t('bank.check.expected', { amount: money(amountString(expected)) })}
+                  </p>
+                  <div className="actions">
+                    <button className="button" type="submit" disabled={busy}>{t('bank.save')}</button>
+                    <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('stk.cancel')}</button>
+                  </div>
+                </form>
+              </FormDialog>
             )}
 
-            {statements && statements.length === 0 && !form && <p className="empty">{t('bank.none')}</p>}
+            {statements && statements.length === 0 && <p className="empty">{t('bank.none')}</p>}
             {statements && statements.length > 0 && (
               <div className="table-wrap">
                 <table>

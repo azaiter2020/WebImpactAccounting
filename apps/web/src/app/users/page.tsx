@@ -4,6 +4,8 @@ import { errorText } from '../../lib/api-error';
 import { Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { AppLink } from '../../components/AppLink';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -197,16 +199,14 @@ export default function UsersPage() {
 
         <SessionNotice needsEntity={false} />
         {error && (
-          <p className="error" role="alert">
-            {error}
+          <ScreenMessage text={error}>
             {removedMatch && allowed.restore && <> <button className="button secondary" type="button" onClick={() => offerRestore(removedMatch)}>{t('usr.readd')}</button></>}
-          </p>
+          </ScreenMessage>
         )}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
         {adding && allowed.create && (
-          <section className="panel">
-            <h2>{t('usr.new')}</h2>
+          <FormDialog title={t('usr.new')} onClose={() => { setAdding(false); setForm(EMPTY_FORM); }}>
             <form className="form" onSubmit={submitNew}>
               <div className="field">
                 <label htmlFor="nu-email">{t('usr.email')}</label>
@@ -234,7 +234,7 @@ export default function UsersPage() {
                 <button className="button secondary" type="button" onClick={() => { setAdding(false); setForm(EMPTY_FORM); }}>{t('usr.cancel')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         <section className="panel">
@@ -304,10 +304,8 @@ export default function UsersPage() {
                         </td></tr>
                       )}
                       {editing === user.id && (
-                        <tr className="inline-row"><td colSpan={4}>
                           <EditUser user={user} roles={roles} assignable={assignable} canAssign={allowed.assign} me={me} busy={busy}
                             onSave={(changes) => void save(user, changes)} onCancel={() => setEditing(null)} />
-                        </td></tr>
                       )}
                     </Fragment>
                   ))}
@@ -439,36 +437,38 @@ function EditUser({ user, roles, assignable, canAssign, me, busy, onSave, onCanc
   const nothing = Object.keys(changes).length === 0;
 
   return (
-    <form className="form" onSubmit={(e) => { e.preventDefault(); if (!nothing && firstName.trim() && lastName.trim()) onSave(changes); }}>
-      <div className="field">
-        <label htmlFor={`fn-${user.id}`}>{t('usr.firstName')}</label>
-        <input id={`fn-${user.id}`} required maxLength={100} value={firstName} onChange={(e) => setFirstName(e.target.value)} />
-      </div>
-      <div className="field">
-        <label htmlFor={`ln-${user.id}`}>{t('usr.lastName')}</label>
-        <input id={`ln-${user.id}`} required maxLength={100} value={lastName} onChange={(e) => setLastName(e.target.value)} />
-      </div>
-      <div className="field">
-        <label htmlFor={`st-${user.id}`}>{t('usr.status')}</label>
-        <select id={`st-${user.id}`} value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
-          <option value="ACTIVE">{t('usr.opt.ACTIVE')}</option>
-          <option value="SUSPENDED">{t('usr.opt.SUSPENDED')}</option>
-          <option value="LOCKED">{t('usr.opt.LOCKED')}</option>
-        </select>
-      </div>
-      {canAssign && <RolePicker idPrefix={`ed-${user.id}`} roles={assignable} selected={selected} onChange={setSelected} alsoHeld={roleIds(elsewhere, roles)} />}
-      {elsewhere.length > 0 && (
-        <p className="field full muted">
-          {elsewhere.map((name) => `${roleLabel({ name, description: null }, locale)}: ${managedElsewhere(name, locale)}`).join(' ')}
-          {elsewhere.includes('external_auditor') && <> <AppLink href="/external-auditors">{t('usr.manageThere')}</AppLink></>}
-        </p>
-      )}
-      {warning && <p className="field full warning-text">{warning}</p>}
-      <div className="actions">
-        <button className={warning ? 'button danger' : 'button'} type="submit" disabled={busy || nothing}>{t('usr.save')}</button>
-        <button className="button secondary" type="button" onClick={onCancel}>{t('usr.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={`${t('usr.edit')}: ${displayName(user)}`} onClose={onCancel}>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (!nothing && firstName.trim() && lastName.trim()) onSave(changes); }}>
+        <div className="field">
+          <label htmlFor={`fn-${user.id}`}>{t('usr.firstName')}</label>
+          <input id={`fn-${user.id}`} required maxLength={100} value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`ln-${user.id}`}>{t('usr.lastName')}</label>
+          <input id={`ln-${user.id}`} required maxLength={100} value={lastName} onChange={(e) => setLastName(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`st-${user.id}`}>{t('usr.status')}</label>
+          <select id={`st-${user.id}`} value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+            <option value="ACTIVE">{t('usr.opt.ACTIVE')}</option>
+            <option value="SUSPENDED">{t('usr.opt.SUSPENDED')}</option>
+            <option value="LOCKED">{t('usr.opt.LOCKED')}</option>
+          </select>
+        </div>
+        {canAssign && <RolePicker idPrefix={`ed-${user.id}`} roles={assignable} selected={selected} onChange={setSelected} alsoHeld={roleIds(elsewhere, roles)} />}
+        {elsewhere.length > 0 && (
+          <p className="field full muted">
+            {elsewhere.map((name) => `${roleLabel({ name, description: null }, locale)}: ${managedElsewhere(name, locale)}`).join(' ')}
+            {elsewhere.includes('external_auditor') && <> <AppLink href="/external-auditors">{t('usr.manageThere')}</AppLink></>}
+          </p>
+        )}
+        {warning && <p className="field full warning-text">{warning}</p>}
+        <div className="actions">
+          <button className={warning ? 'button danger' : 'button'} type="submit" disabled={busy || nothing}>{t('usr.save')}</button>
+          <button className="button secondary" type="button" onClick={onCancel}>{t('usr.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }
 

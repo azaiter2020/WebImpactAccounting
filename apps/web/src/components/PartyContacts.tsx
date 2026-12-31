@@ -7,6 +7,8 @@ import type { Kind } from '../lib/ar-ap';
 import {
   blankContact, contactForm, contactProblem, listContacts, removeContact, saveContact, type ContactForm, type PartyContact,
 } from '../lib/party-contacts';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { ConfirmButton } from './ConfirmButton';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
@@ -79,7 +81,7 @@ export function PartyContactsPanel({ token, entityId, kind, party, canEdit, onCl
       <div className="panel-head">
         <h2 id="pcon-title">{t('pcon.title', { code: party.code, name: party.name })}</h2>
         <div className="actions">
-          {canEdit && !form && (
+          {canEdit && (
             <button className="button" type="button" onClick={() => { setForm({ id: null, f: blankContact((contacts ?? []).length === 0) }); setProblem(''); setMessage(''); }}>
               <Plus size={16} aria-hidden="true" /> {t('pcon.add')}
             </button>
@@ -88,28 +90,30 @@ export function PartyContactsPanel({ token, entityId, kind, party, canEdit, onCl
         </div>
       </div>
       <p className="muted">{t('pcon.intro')}</p>
-      {message && <p className="success" role="status">{message}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <ScreenMessage ok text={message} />
+      <ScreenMessage text={error} />
 
       {form && (
-        <form className="form" noValidate onSubmit={(e) => void save(e)} aria-label={form.id ? t('pcon.changeTitle') : t('pcon.add')}>
-          {field('name', t('pcon.name'), { maxLength: 200 })}
-          {field('jobTitle', t('pcon.jobTitle'), { maxLength: 200 })}
-          {field('email', t('pcon.email'), { type: 'email', dir: 'ltr', maxLength: 254 })}
-          {field('phone', t('pcon.phone'), { dir: 'ltr', maxLength: 50 })}
-          {field('note', t('pcon.note'), { maxLength: 500 })}
-          <div className="field full-line">
-            <label htmlFor="pcon-primary">
-              <input id="pcon-primary" type="checkbox" checked={form.f.isPrimary} onChange={(e) => setForm({ ...form, f: { ...form.f, isPrimary: e.target.checked } })} /> {t('pcon.primary')}
-            </label>
-            <span className="muted">{t('pcon.primaryNote')}</span>
-          </div>
-          <FormProblem problem={problem} form="pcon" className="warning-text full-line" />
-          <div className="actions">
-            <button className="button" type="submit" disabled={busy}>{t('pcon.save')}</button>
-            <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('p4.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={form.id ? t('pcon.changeTitle') : t('pcon.add')} onClose={() => { setForm(null); setProblem(''); }}>
+          <form className="form" noValidate onSubmit={(e) => void save(e)} aria-label={form.id ? t('pcon.changeTitle') : t('pcon.add')}>
+            {field('name', t('pcon.name'), { maxLength: 200 })}
+            {field('jobTitle', t('pcon.jobTitle'), { maxLength: 200 })}
+            {field('email', t('pcon.email'), { type: 'email', dir: 'ltr', maxLength: 254 })}
+            {field('phone', t('pcon.phone'), { dir: 'ltr', maxLength: 50 })}
+            {field('note', t('pcon.note'), { maxLength: 500 })}
+            <div className="field full-line">
+              <label htmlFor="pcon-primary">
+                <input id="pcon-primary" type="checkbox" checked={form.f.isPrimary} onChange={(e) => setForm({ ...form, f: { ...form.f, isPrimary: e.target.checked } })} /> {t('pcon.primary')}
+              </label>
+              <span className="muted">{t('pcon.primaryNote')}</span>
+            </div>
+            <FormProblem problem={problem} form="pcon" className="warning-text full-line" />
+            <div className="actions">
+              <button className="button" type="submit" disabled={busy}>{t('pcon.save')}</button>
+              <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('p4.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       {contacts && contacts.length === 0 && <p className="muted">{t('pcon.none')}</p>}

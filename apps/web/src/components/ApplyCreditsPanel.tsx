@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { FormProblem } from './FormProblem';
 import { problemIn } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -81,8 +83,8 @@ export function ApplyCreditsPanel({ kind, token, entityId, invoice, onApplied }:
   return (
     <section className="apply-credits" aria-labelledby={`apl-${invoice.id}`}>
       <h3 id={`apl-${invoice.id}`}>{t(`apl.${kind}.title`)}</h3>
-      {error && <p className="error" role="alert">{error}</p>}
-      {notice && <p className="success" role="status">{notice}</p>}
+      <ScreenMessage text={error} />
+      <ScreenMessage ok text={notice} />
       {credits && credits.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -108,22 +110,24 @@ export function ApplyCreditsPanel({ kind, token, entityId, invoice, onApplied }:
         </div>
       )}
       {form && credit && (
-        <form className="form" onSubmit={(e) => void submit(e)} noValidate>
-          <p className="muted full-line">{t('apl.intro', { credit: typeLabel(credit), open: formatAmount(invoice.open), currency: invoice.currency })}</p>
-          <div className="field">
-            <label htmlFor="apl-amount">{t('apl.amount')}</label>
-            <input id="apl-amount" className="number" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="apl-date">{t('apl.date')}</label>
-            <input id="apl-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
-          </div>
-          {submitted && problem && <FormProblem form="apl" problem={problemIn(problem.key === 'apl.needCredit' ? undefined : ['apl.needDate', 'err.application_too_early'].includes(problem.key) ? 'date' : 'amount', t(problem.key, problem.params))} />}
-          <div className="actions full-line">
-            <button className="button" type="submit" disabled={busy}>{t('apl.apply')}</button>
-            <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>
-          </div>
-        </form>
+        <FormDialog title={typeLabel(credit)} onClose={() => setForm(null)}>
+          <form className="form" onSubmit={(e) => void submit(e)} noValidate>
+            <p className="muted full-line">{t('apl.intro', { credit: typeLabel(credit), open: formatAmount(invoice.open), currency: invoice.currency })}</p>
+            <div className="field">
+              <label htmlFor="apl-amount">{t('apl.amount')}</label>
+              <input id="apl-amount" className="number" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="apl-date">{t('apl.date')}</label>
+              <input id="apl-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+            </div>
+            {submitted && problem && <FormProblem form="apl" problem={problemIn(problem.key === 'apl.needCredit' ? undefined : ['apl.needDate', 'err.application_too_early'].includes(problem.key) ? 'date' : 'amount', t(problem.key, problem.params))} />}
+            <div className="actions full-line">
+              <button className="button" type="submit" disabled={busy}>{t('apl.apply')}</button>
+              <button className="button secondary" type="button" onClick={() => setForm(null)}>{t('cn.cancel')}</button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </section>
   );

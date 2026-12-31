@@ -3,6 +3,7 @@
 import { FileInput, FileOutput, Printer, RefreshCw, Scale } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -64,7 +65,7 @@ export default function CashPage() {
             {r && <Link className="button secondary" href={subledgerReconciliationHref(r.asOfDate)}><Printer size={16} aria-hidden="true" /> {t('srprint.link')}</Link>}
           </div>} />
         <SessionNotice />
-        {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
+        <ScreenMessage ok={message?.ok} text={message?.text} />
         <section className="kpi-row kpi-3" aria-label={t('cash.balances')}>
           <StatTile label={t('cash.arOpen')} icon={<FileOutput size={16} />} value={r ? String(r.ar.invoiceCount) : '—'}
             foot={<Link href="/ar/invoices">{t('cash.arLink')}</Link>} />

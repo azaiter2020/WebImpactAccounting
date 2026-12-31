@@ -1,7 +1,9 @@
 'use client';
 
-import { CalendarClock, Pause, Pencil, Play, Plus, Printer, X } from 'lucide-react';
+import { CalendarClock, Pause, Pencil, Play, Plus, Printer } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { LoadProblem } from '../../../components/LoadProblem';
 import { AppLink } from '../../../components/AppLink';
 import { useLocale } from '../../../components/LocaleProvider';
@@ -169,20 +171,16 @@ export default function ScheduledReportsPage() {
           <button type="button" className="button secondary" disabled={!schedules || schedules.length === 0} onClick={() => globalThis.print()}>
             <Printer size={16} aria-hidden="true" /> {t('report.print')}
           </button>
-          {entityId && !editor && canOpen('/reports/scheduled', access) && <button type="button" className="button" onClick={() => open(null)}><Plus size={16} aria-hidden="true" /> {t('sched.new')}</button>}
+          {entityId && canOpen('/reports/scheduled', access) && <button type="button" className="button" onClick={() => open(null)}><Plus size={16} aria-hidden="true" /> {t('sched.new')}</button>}
         </>} />
 
         <LoadProblem loads={loads} />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {editor && form && (
-          <section className="panel no-print" aria-labelledby="sched-form-title">
-            <div className="panel-head">
-              <h2 id="sched-form-title">{editor.editing ? t('sched.edit', { name: editor.editing.name }) : t('sched.new')}</h2>
-              <button type="button" className="icon-button" aria-label={t('sched.close')} onClick={() => setEditor(null)}><X size={18} aria-hidden="true" /></button>
-            </div>
+          <FormDialog title={editor.editing ? t('sched.edit', { name: editor.editing.name }) : t('sched.new')} onClose={() => setEditor(null)}>
             <form className="form" onSubmit={save}>
               <div className="field">
                 <label htmlFor="sc-statement">{t('sched.statement')}</label>
@@ -245,7 +243,7 @@ export default function ScheduledReportsPage() {
                 <button type="submit" className="button" disabled={busy}>{busy ? t('sched.saving') : editor.editing ? t('sched.save') : t('sched.add')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         <section className="panel">

@@ -3,6 +3,8 @@
 import { Plus, Printer, Repeat } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
@@ -202,7 +204,7 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
   }
 
   const statusLabel = (s: RecurringStatus) => t(`rj.status.${s}` as MessageKey);
-  const newButton = mayManage && !editor
+  const newButton = mayManage
     ? <button className="button" type="button" disabled={!entityId} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> {t(`ri.${kind}.new`)}</button>
     : undefined;
 
@@ -227,20 +229,19 @@ export function RecurringInvoicesScreen({ kind }: { kind: Kind }) {
           {newButton}
         </>} />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {editor && baseCurrency && parties && accounts && currencies && (
-          <section className="panel no-print">
-            <h2>{editor.kind === 'new' ? t(`ri.${kind}.newTitle`) : t('ri.editTitle', { code: editor.t.code })}</h2>
+          <FormDialog title={editor.kind === 'new' ? t(`ri.${kind}.newTitle`) : t('ri.editTitle', { code: editor.t.code })} onClose={() => setEditor(null)}>
             <p className="muted">{t(`ri.${kind}.formIntro`)}</p>
             <TemplateEditor kind={kind} editor={editor} parties={parties} accounts={accounts} currencies={currencies} baseCurrency={baseCurrency} projects={projects} items={items}
               busy={busy} onChange={setEditor} onSave={() => void save()} onCancel={() => setEditor(null)} />
             <FormProblem problem={submitted && problem} form="ri" className="error" />
-          </section>
+          </FormDialog>
         )}
 
-        {selected && !editor && (
+        {selected && (
           <section ref={recordPanel} className="panel run-view">
             <div className="panel-head">
               <h2>{selected.code} · {selected.name}</h2>

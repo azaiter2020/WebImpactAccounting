@@ -16,6 +16,7 @@ import type { Period } from '../lib/periods';
 import { accountName, type Account } from '../lib/fx-revaluation';
 import { today } from '../lib/reconciliation';
 import { activeChoices, itemLabel, listStructure, type StructureItem } from '../lib/structure';
+import { FormDialog } from './FormDialog';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
 import { FormProblem } from './FormProblem';
@@ -155,7 +156,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
             {selected.approvedAt && (<><dt>{t('bud.approvedOn')}</dt><dd>{selected.approvedAt.slice(0, 10)}</dd></>)}
           </dl>
           <div className="actions">
-            {canManage && editForm && !editing && (
+            {canManage && editForm && (
               <button className="button secondary" type="button" onClick={() => setEditing({ id: selected.id, form: editForm })}>{t('bud.edit')}</button>
             )}
             {canApprove && mayApproveBudget(selected, userId) && (
@@ -202,7 +203,7 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
       <section className="panel">
         <div className="toolbar">
           <h2>{t('bud.title')}</h2>
-          {canManage && !editing && (
+          {canManage && (
             <div className="toolbar-end">
               <button className="button" type="button" onClick={startNew}><Plus size={16} aria-hidden="true" /> {t('bud.new')}</button>
             </div>
@@ -404,8 +405,7 @@ function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify,
   }
 
   return (
-    <section className="panel">
-      <h2>{editing.id ? t('bud.editTitle', { name: form.name }) : t('bud.newTitle')}</h2>
+    <FormDialog title={editing.id ? t('bud.editTitle', { name: form.name }) : t('bud.newTitle')} onClose={onClose}>
       <p className="muted">{t('bud.formIntro')}</p>
       <form className="form" onSubmit={(e) => void save(e)}>
         <div className="field">
@@ -510,7 +510,7 @@ function BudgetEditor({ token, entityId, chart, years, budgets, editing, notify,
           <button className="button secondary" type="button" onClick={onClose}>{t('bud.cancel')}</button>
         </div>
       </form>
-    </section>
+    </FormDialog>
   );
 }
 

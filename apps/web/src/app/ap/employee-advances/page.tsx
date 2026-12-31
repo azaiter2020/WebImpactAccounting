@@ -3,6 +3,8 @@
 import { HandCoins, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { FormDialog } from '../../../components/FormDialog';
+import { ScreenMessage } from '../../../components/ScreenMessage';
 import { EmployeeBalancesPanel } from '../../../components/EmployeeBalancesPanel';
 import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
@@ -213,7 +215,7 @@ export default function EmployeeAdvancesPage() {
     }
   }
 
-  const newButton = may.create && !editor
+  const newButton = may.create
     ? <button className="button" type="button" disabled={!entityId} onClick={() => void startNew()}><Plus size={16} aria-hidden="true" /> {t('adv.new')}</button>
     : undefined;
 
@@ -240,12 +242,11 @@ export default function EmployeeAdvancesPage() {
           {newButton}
         </>} />
         <SessionNotice />
-        {error && <p className="error" role="alert">{error}</p>}
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage text={error} />
+        <ScreenMessage ok text={notice} />
 
         {editor && choices && (
-          <section className="panel no-print">
-            <h2>{editor.kind === 'new' ? t('adv.newTitle') : t('adv.editTitle', { number: editor.advance.number })}</h2>
+          <FormDialog title={editor.kind === 'new' ? t('adv.newTitle') : t('adv.editTitle', { number: editor.advance.number })} onClose={() => setEditor(null)}>
             <p className="muted">{t('adv.formIntro')}</p>
             <div className="form">
               <div className="field">
@@ -286,10 +287,10 @@ export default function EmployeeAdvancesPage() {
               <button className="button" type="button" disabled={busy} onClick={() => void save()}>{t('adv.save')}</button>
               <button className="button secondary" type="button" onClick={() => setEditor(null)}>{t('ec.close')}</button>
             </div>
-          </section>
+          </FormDialog>
         )}
 
-        {selected && !editor && (
+        {selected && (
           <section ref={recordPanel} className="panel run-view no-print">
             <div className="panel-head">
               <h2>{selected.number} · {selected.employeeName}</h2>

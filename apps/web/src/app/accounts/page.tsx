@@ -1,10 +1,12 @@
 'use client';
 
 import { errorText } from '../../lib/api-error';
-import { ChevronRight, Download, ListTree, Pencil, Plus, Printer, Search, Upload, X } from 'lucide-react';
+import { ChevronRight, Download, ListTree, Pencil, Plus, Printer, Search, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { chartPrintHref } from '../../lib/chart-print';
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { ChartImportPanel } from '../../components/ChartImportPanel';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -195,25 +197,21 @@ export default function AccountsPage() {
             <button type="button" className="button secondary" disabled={busy} onClick={() => void downloadChart()}><Download size={16} aria-hidden="true" /> {t('ca.exportCsv')}</button>
             <Link className="button secondary" href={chartPrintHref(showInactive)}><Printer size={16} aria-hidden="true" /> {t('coaprint.print')}</Link>
             {manage && !importing && <button type="button" className="button secondary" onClick={() => { setImporting(true); setCreating(null); setNotice(''); }}><Upload size={16} aria-hidden="true" /> {t('ca.import')}</button>}
-            {manage && !creating && <button type="button" className="button" onClick={() => startCreate()}><Plus size={16} aria-hidden="true" /> {t('ca.new')}</button>}
+            {manage && <button type="button" className="button" onClick={() => startCreate()}><Plus size={16} aria-hidden="true" /> {t('ca.new')}</button>}
           </> : undefined} />
 
         <SessionNotice />
         <FormProblem problem={error} form="na" className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
-        {manage && accounts && (importing || accounts.length === 0) && !creating && (
+        {manage && accounts && (importing || accounts.length === 0) && (
           <ChartImportPanel token={token} entityId={entityId} chartIsEmpty={accounts.length === 0}
             onCancel={accounts.length > 0 ? () => setImporting(false) : undefined}
             onDone={(created) => { setImporting(false); setNotice(t('ca.added', { count: created })); void load(); }} />
         )}
 
         {creating && accounts && (
-          <section className="panel">
-            <div className="panel-head">
-              <h2>{t('ca.new')}</h2>
-              <button type="button" className="icon-button" aria-label={t('ca.close')} onClick={() => setCreating(null)}><X size={18} aria-hidden="true" /></button>
-            </div>
+          <FormDialog title={t('ca.new')} onClose={() => setCreating(null)}>
             <form className="form" onSubmit={submitCreate}>
               <div className="field">
                 <label htmlFor="na-type">{t('ca.type')}</label>
@@ -274,7 +272,7 @@ export default function AccountsPage() {
                 <button type="submit" className="button" disabled={busy}>{t('ca.create')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         <section className="panel">
@@ -301,7 +299,7 @@ export default function AccountsPage() {
               <span className="empty-icon"><ListTree size={26} aria-hidden="true" /></span>
               <h3>{t('ca.none')}</h3>
               <p>{t('ca.noneText')} {manage ? t('ca.noneManage') : t('ca.noneOther')}</p>
-              {manage && !creating && <button type="button" className="button secondary" onClick={() => startCreate()}><Plus size={17} aria-hidden="true" /> {t('ca.byHand')}</button>}
+              {manage && <button type="button" className="button secondary" onClick={() => startCreate()}><Plus size={17} aria-hidden="true" /> {t('ca.byHand')}</button>}
             </div>
           )}
           {accounts && accounts.length > 0 && rows.length === 0 && <p className="empty">{t('ca.noMatch')}</p>}
@@ -372,45 +370,43 @@ export default function AccountsPage() {
                           )}
                         </tr>
                         {open && editing && (
-                          <tr className="inline-row">
-                            <td colSpan={manage ? 6 : 5}>
-                              <form className="form edit-form" onSubmit={(e) => void submitEdit(e, account)}>
-                                <p className="full note">
-                                  {t('ca.editNote', {
-                                    type: typeLabel(account.accountType, locale),
-                                    side: locale === 'en' ? account.normalBalance.toLowerCase() : t(account.normalBalance === 'DEBIT' ? 'ca.debit' : 'ca.credit'),
-                                    currency: account.currencyRestriction ? t('ca.editNoteCurrency', { code: account.currencyRestriction }) : '',
-                                    from: account.activeFrom,
-                                    parent: parent ? t('ca.editNoteParent', { code: parent.code }) : '',
-                                  })}
-                                </p>
-                                <div className="field">
-                                  <label htmlFor="ea-name">{t(locale === 'ar' ? 'ca.nameEn' : 'ca.name')}</label>
-                                  <input id="ea-name" dir="ltr" required maxLength={255} value={editing.edit.name} onChange={(e) => setEdit('name', e.target.value)} />
-                                </div>
-                                <div className="field">
-                                  <label htmlFor="ea-name-ar">{t('ca.nameAr')}</label>
-                                  <input id="ea-name-ar" dir="rtl" required maxLength={255} value={editing.edit.nameAr} onChange={(e) => setEdit('nameAr', e.target.value)} />
-                                </div>
-                                <ParentSelect id="ea-parent" accounts={accounts ?? []} type={account.accountType} accountId={account.id} value={editing.edit.parentId} onChange={(v) => setEdit('parentId', v)} locale={locale} t={t} />
-                                <div className="field">
-                                  <label htmlFor="ea-to">{t('ca.lastActive')}</label>
-                                  <input id="ea-to" type="date" min={account.activeFrom} value={editing.edit.activeTo} onChange={(e) => setEdit('activeTo', e.target.value)} />
-                                </div>
-                                <ClassificationFields type={account.accountType} idPrefix="ea" values={editing.edit} onChange={(field, value) => setEdit(field, value)} locale={locale} t={t} />
-                                <fieldset className="choice full">
-                                  <legend>{t('ca.statusLegend')}</legend>
-                                  <label><input type="checkbox" checked={editing.edit.isActive} onChange={(e) => setEdit('isActive', e.target.checked)} /> {t('ca.activeCheck')}</label>
-                                  <label><input type="checkbox" checked={editing.edit.blockedForPosting} onChange={(e) => setEdit('blockedForPosting', e.target.checked)} /> {t('ca.blockedCheck')}</label>
-                                  <label><input type="checkbox" checked={editing.edit.reconciliationRequired} onChange={(e) => setEdit('reconciliationRequired', e.target.checked)} /> {t('ca.reconcile')}</label>
-                                </fieldset>
-                                <div className="actions">
-                                  <button type="button" className="button secondary" onClick={() => setEditing(null)}>{t('ca.cancel')}</button>
-                                  <button type="submit" className="button" disabled={busy}>{t('ca.saveChanges')}</button>
-                                </div>
-                              </form>
-                            </td>
-                          </tr>
+                              <FormDialog title={t('ca.edit', { code: account.code })} onClose={() => setEditing(null)}>
+                                <form className="form edit-form" onSubmit={(e) => void submitEdit(e, account)}>
+                                  <p className="full note">
+                                    {t('ca.editNote', {
+                                      type: typeLabel(account.accountType, locale),
+                                      side: locale === 'en' ? account.normalBalance.toLowerCase() : t(account.normalBalance === 'DEBIT' ? 'ca.debit' : 'ca.credit'),
+                                      currency: account.currencyRestriction ? t('ca.editNoteCurrency', { code: account.currencyRestriction }) : '',
+                                      from: account.activeFrom,
+                                      parent: parent ? t('ca.editNoteParent', { code: parent.code }) : '',
+                                    })}
+                                  </p>
+                                  <div className="field">
+                                    <label htmlFor="ea-name">{t(locale === 'ar' ? 'ca.nameEn' : 'ca.name')}</label>
+                                    <input id="ea-name" dir="ltr" required maxLength={255} value={editing.edit.name} onChange={(e) => setEdit('name', e.target.value)} />
+                                  </div>
+                                  <div className="field">
+                                    <label htmlFor="ea-name-ar">{t('ca.nameAr')}</label>
+                                    <input id="ea-name-ar" dir="rtl" required maxLength={255} value={editing.edit.nameAr} onChange={(e) => setEdit('nameAr', e.target.value)} />
+                                  </div>
+                                  <ParentSelect id="ea-parent" accounts={accounts ?? []} type={account.accountType} accountId={account.id} value={editing.edit.parentId} onChange={(v) => setEdit('parentId', v)} locale={locale} t={t} />
+                                  <div className="field">
+                                    <label htmlFor="ea-to">{t('ca.lastActive')}</label>
+                                    <input id="ea-to" type="date" min={account.activeFrom} value={editing.edit.activeTo} onChange={(e) => setEdit('activeTo', e.target.value)} />
+                                  </div>
+                                  <ClassificationFields type={account.accountType} idPrefix="ea" values={editing.edit} onChange={(field, value) => setEdit(field, value)} locale={locale} t={t} />
+                                  <fieldset className="choice full">
+                                    <legend>{t('ca.statusLegend')}</legend>
+                                    <label><input type="checkbox" checked={editing.edit.isActive} onChange={(e) => setEdit('isActive', e.target.checked)} /> {t('ca.activeCheck')}</label>
+                                    <label><input type="checkbox" checked={editing.edit.blockedForPosting} onChange={(e) => setEdit('blockedForPosting', e.target.checked)} /> {t('ca.blockedCheck')}</label>
+                                    <label><input type="checkbox" checked={editing.edit.reconciliationRequired} onChange={(e) => setEdit('reconciliationRequired', e.target.checked)} /> {t('ca.reconcile')}</label>
+                                  </fieldset>
+                                  <div className="actions">
+                                    <button type="button" className="button secondary" onClick={() => setEditing(null)}>{t('ca.cancel')}</button>
+                                    <button type="submit" className="button" disabled={busy}>{t('ca.saveChanges')}</button>
+                                  </div>
+                                </form>
+                              </FormDialog>
                         )}
                       </Fragment>
                     );

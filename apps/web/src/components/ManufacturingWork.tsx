@@ -17,6 +17,7 @@ import {
   type Bom, type BomDetail, type BomForm, type BomProblem, type ManufacturingAccounts, type OrderDetail, type OrderStatus, type ProductionOrder, type WipReconciliation,
 } from '../lib/manufacturing';
 import { today } from '../lib/reconciliation';
+import { FormDialog } from './FormDialog';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
@@ -77,7 +78,7 @@ export function BomsPanel({ token, entityId, boms, items, canManage, notify, onC
       <section className="panel">
         <div className="toolbar">
           <h2>{t('mf.boms')} {boms && <span className="tab-count">{boms.length}</span>}</h2>
-          {canManage && !editing && (
+          {canManage && (
             <button className="button" type="button" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" /> {t('mf.bom.new')}</button>
           )}
         </div>
@@ -200,8 +201,7 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
   }
 
   return (
-    <section className="panel">
-      <h2>{bom ? t('mf.bom.title', { code: bom.code }) : t('mf.bom.new')}</h2>
+    <FormDialog title={bom ? t('mf.bom.title', { code: bom.code }) : t('mf.bom.new')} onClose={() => void onDone(false)}>
       {finished.length === 0 && !bom && <p className="warning-text">{t('mf.bom.noFinished')}</p>}
       {locked && <p className="muted">{t('mf.bom.locked')}</p>}
       <form className="form" onSubmit={(e) => void save(e)}>
@@ -262,7 +262,7 @@ function BomEditor({ token, entityId, bom, items, notify, onDone }: {
           <button className="button secondary" type="button" onClick={() => void onDone(false)}>{t('stk.cancel')}</button>
         </div>
       </form>
-    </section>
+    </FormDialog>
   );
 }
 
@@ -323,8 +323,7 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
   }
 
   return (
-    <section className="panel">
-      <h2>{t('mf.order.new')}</h2>
+    <FormDialog title={t('mf.order.new')} onClose={onCancel}>
       {active.length === 0 && <p className="warning-text">{t('mf.order.noBoms')}</p>}
       <form className="form" onSubmit={(e) => void save(e)}>
         <div className="field"><label htmlFor="po-number">{t('mf.order.number')}</label>
@@ -377,7 +376,7 @@ export function NewOrderForm({ token, entityId, boms, warehouses, notify, onCrea
           <button className="button secondary" type="button" onClick={onCancel}>{t('stk.cancel')}</button>
         </div>
       </form>
-    </section>
+    </FormDialog>
   );
 }
 
@@ -536,31 +535,33 @@ function MaterialsStep({ order, kind, busy, problem, setProblem, onSubmit, onCan
   }
 
   return (
-    <form className="form" onSubmit={submit}>
-      <h3 className="full-line">{kind === 'issue' ? t('mf.order.issueTitle') : t('mf.order.returnTitle')}</h3>
-      <p className="muted full-line">{kind === 'issue' ? t('mf.order.issueIntro') : t('mf.order.returnIntro')}</p>
-      <div className="field"><label htmlFor={`${kind}-date`}>{t('mf.date')}</label><input id={`${kind}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
-      <div className="full-line table-wrap">
-        <table>
-          <thead><tr><th>{t('mf.material')}</th><th className="number">{kind === 'issue' ? t('mf.order.toIssue') : t('mf.order.issued')}</th><th>{t('mf.quantity')}</th></tr></thead>
-          <tbody>
-            {order.lines.filter((l) => kind === 'issue' || Number(l.issued_quantity) > 0).map((line) => (
-              <tr key={line.item_id}>
-                <td>{itemName(line, locale)} <span className="muted">{line.uom}</span></td>
-                <td className="number">{kind === 'issue' ? stillToIssue(line) || '0' : quantity(line.issued_quantity)}</td>
-                <td><input id={`${kind}-item-${line.item_id}`} aria-label={t('mf.order.lineQuantity', { item: line.item_code })} inputMode="decimal" value={quantities[line.item_id] ?? ''}
-                  onChange={(e) => setQuantities({ ...quantities, [line.item_id]: e.target.value })} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <FormProblem problem={problem} form={kind} />
-      <div className="actions">
-        <button className="button" type="submit" disabled={busy}>{kind === 'issue' ? t('mf.order.issueSubmit') : t('mf.order.returnSubmit')}</button>
-        <button className="button secondary" type="button" onClick={onCancel}>{t('stk.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={t(kind === 'issue' ? 'mf.order.issue' : 'mf.order.return')} onClose={onCancel}>
+      <form className="form" onSubmit={submit}>
+        <h3 className="full-line">{kind === 'issue' ? t('mf.order.issueTitle') : t('mf.order.returnTitle')}</h3>
+        <p className="muted full-line">{kind === 'issue' ? t('mf.order.issueIntro') : t('mf.order.returnIntro')}</p>
+        <div className="field"><label htmlFor={`${kind}-date`}>{t('mf.date')}</label><input id={`${kind}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
+        <div className="full-line table-wrap">
+          <table>
+            <thead><tr><th>{t('mf.material')}</th><th className="number">{kind === 'issue' ? t('mf.order.toIssue') : t('mf.order.issued')}</th><th>{t('mf.quantity')}</th></tr></thead>
+            <tbody>
+              {order.lines.filter((l) => kind === 'issue' || Number(l.issued_quantity) > 0).map((line) => (
+                <tr key={line.item_id}>
+                  <td>{itemName(line, locale)} <span className="muted">{line.uom}</span></td>
+                  <td className="number">{kind === 'issue' ? stillToIssue(line) || '0' : quantity(line.issued_quantity)}</td>
+                  <td><input id={`${kind}-item-${line.item_id}`} aria-label={t('mf.order.lineQuantity', { item: line.item_code })} inputMode="decimal" value={quantities[line.item_id] ?? ''}
+                    onChange={(e) => setQuantities({ ...quantities, [line.item_id]: e.target.value })} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <FormProblem problem={problem} form={kind} />
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{kind === 'issue' ? t('mf.order.issueSubmit') : t('mf.order.returnSubmit')}</button>
+          <button className="button secondary" type="button" onClick={onCancel}>{t('stk.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }
 
@@ -584,26 +585,28 @@ function CompleteStep({ order, busy, problem, setProblem, onSubmit, onCancel }: 
   }
 
   return (
-    <form className="form" onSubmit={submit}>
-      <h3 className="full-line">{t('mf.order.completeTitle')}</h3>
-      <p className="muted full-line">{t('mf.order.completeIntro')}</p>
-      <div className="field"><label htmlFor="complete-date">{t('mf.date')}</label><input id="complete-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
-      <div className="field"><label htmlFor="complete-produced">{t('mf.order.producedQuantity')}</label>
-        <input id="complete-produced" inputMode="decimal" value={produced} onChange={(e) => setProduced(e.target.value)} required /></div>
-      <div className="field"><label htmlFor="complete-conversion">{t('mf.order.conversionCost')}</label>
-        <input id="complete-conversion" inputMode="decimal" value={conversion} onChange={(e) => setConversion(e.target.value)} />
-        <p className="muted">{t('mf.order.conversionHint')}</p></div>
-      <ul className="fact-list full-line">
-        <li><span>{t('mf.order.materialCost')}</span><strong>{formatAmount(order.wip_value)}</strong></li>
-        <li><span>{t('mf.order.finishedValue')}</span><strong>{formatAmount(addDecimal(order.wip_value, conversion))}</strong></li>
-        {preview && <li><span>{t('mf.order.unitCost')}</span><strong>{formatAmount(preview, 4)}</strong></li>}
-      </ul>
-      <FormProblem problem={problem} form="complete" />
-      <div className="actions">
-        <button className="button" type="submit" disabled={busy}>{t('mf.order.completeSubmit')}</button>
-        <button className="button secondary" type="button" onClick={onCancel}>{t('stk.cancel')}</button>
-      </div>
-    </form>
+    <FormDialog title={t('mf.order.complete')} onClose={onCancel}>
+      <form className="form" onSubmit={submit}>
+        <h3 className="full-line">{t('mf.order.completeTitle')}</h3>
+        <p className="muted full-line">{t('mf.order.completeIntro')}</p>
+        <div className="field"><label htmlFor="complete-date">{t('mf.date')}</label><input id="complete-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
+        <div className="field"><label htmlFor="complete-produced">{t('mf.order.producedQuantity')}</label>
+          <input id="complete-produced" inputMode="decimal" value={produced} onChange={(e) => setProduced(e.target.value)} required /></div>
+        <div className="field"><label htmlFor="complete-conversion">{t('mf.order.conversionCost')}</label>
+          <input id="complete-conversion" inputMode="decimal" value={conversion} onChange={(e) => setConversion(e.target.value)} />
+          <p className="muted">{t('mf.order.conversionHint')}</p></div>
+        <ul className="fact-list full-line">
+          <li><span>{t('mf.order.materialCost')}</span><strong>{formatAmount(order.wip_value)}</strong></li>
+          <li><span>{t('mf.order.finishedValue')}</span><strong>{formatAmount(addDecimal(order.wip_value, conversion))}</strong></li>
+          {preview && <li><span>{t('mf.order.unitCost')}</span><strong>{formatAmount(preview, 4)}</strong></li>}
+        </ul>
+        <FormProblem problem={problem} form="complete" />
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy}>{t('mf.order.completeSubmit')}</button>
+          <button className="button secondary" type="button" onClick={onCancel}>{t('stk.cancel')}</button>
+        </div>
+      </form>
+    </FormDialog>
   );
 }
 

@@ -2,8 +2,10 @@
 
 import { errorText } from '../../lib/api-error';
 import { useToday } from '../../lib/use-today';
-import { Archive, ArchiveRestore, Pencil, Plus, Printer, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Pencil, Plus, Printer } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { FormDialog } from '../../components/FormDialog';
+import { ScreenMessage } from '../../components/ScreenMessage';
 import { useLocale } from '../../components/LocaleProvider';
 import { PageHeader } from '../../components/PageHeader';
 import { SessionNotice } from '../../components/SessionNotice';
@@ -134,14 +136,10 @@ export default function StructurePage() {
 
         <SessionNotice />
         <FormProblem problem={error} form="str" className="error" />
-        {notice && <p className="success" role="status">{notice}</p>}
+        <ScreenMessage ok text={notice} />
 
         {editor && (
-          <section className="panel no-print" aria-labelledby="str-form-title">
-            <div className="panel-head">
-              <h2 id="str-form-title">{editor.editing ? t('str.edit', { name: itemName(editor.editing, locale) }) : t(`str.new.${kind}`)}</h2>
-              <button type="button" className="icon-button" aria-label={t('str.close')} onClick={() => setEditor(null)}><X size={18} aria-hidden="true" /></button>
-            </div>
+          <FormDialog title={editor.editing ? t('str.edit', { name: itemName(editor.editing, locale) }) : t(`str.new.${kind}`)} onClose={() => setEditor(null)}>
             <form className="form" onSubmit={save}>
               {rules.code !== 'none' && (
                 <div className="field">
@@ -171,7 +169,7 @@ export default function StructurePage() {
                 <button type="submit" className="button" disabled={busy}>{busy ? t('str.saving') : editor.editing ? t('str.save') : t('str.add')}</button>
               </div>
             </form>
-          </section>
+          </FormDialog>
         )}
 
         <section className="panel">

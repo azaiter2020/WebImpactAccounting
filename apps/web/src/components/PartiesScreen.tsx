@@ -4,6 +4,8 @@ import { Contact, CirclePause, Download, FileText, Pencil, Plus, Printer, Search
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormDialog } from './FormDialog';
+import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
@@ -215,7 +217,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
             {records.length > 0 && (
               <button className="button secondary" type="button" onClick={() => void download()}><Download size={16} aria-hidden="true" /> {t('exp.button')}</button>
             )}
-            {canCreate && !importing && !editing && (
+            {canCreate && !importing && (
               <button className="button secondary" type="button" disabled={!entityId} onClick={() => { setMessage(null); setImporting(true); }}>
                 <Upload size={16} aria-hidden="true" /> {t('jimp.open')}
               </button>
@@ -224,7 +226,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
           </>} />
         <SessionNotice />
         <LoadProblem loads={loads} />
-        {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
+        <ScreenMessage ok={message?.ok} text={message?.text} />
 
         {importing && token && entityId && (
           <div className="no-print"><PartyImportPanel kind={kind} token={token} entityId={entityId} accounts={postableAccounts(accounts)} locale={locale} t={t}
@@ -236,7 +238,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
             }} /></div>
         )}
 
-        {canEdit && missing.length > 0 && !editing && (
+        {canEdit && missing.length > 0 && (
           <section className="panel no-print">
             <h2>{t(`party.${kind}.missingTitle`, { count: missing.length })}</h2>
             <p className="muted">{t(`party.${kind}.missingText`, { codes: `${missing.slice(0, 10).map((r) => r.code).join(', ')}${missing.length > 10 ? ', …' : ''}` })}</p>
@@ -254,8 +256,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
         )}
 
         {editing && form && (
-          <section className="panel no-print">
-            <h2>{editing.record ? t('party.edit', { code: editing.record.code }) : t(`party.${kind}.new`)}</h2>
+          <FormDialog title={editing.record ? t('party.edit', { code: editing.record.code }) : t(`party.${kind}.new`)} onClose={() => setEditing(null)}>
             <form className="form" onSubmit={save}>
               <div className="field">
                 <label htmlFor="party-code">{t('party.code')}</label>
@@ -331,7 +332,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
               <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'customer' : 'supplier'} ownerId={editing.record.id} status="OPEN"
                 canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
             )}
-          </section>
+          </FormDialog>
         )}
 
         {holding && token && entityId && (
@@ -380,7 +381,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
               ].filter(Boolean).join(' · ')}
             </p>
           )}
-          {loadError && <p className="error" role="alert">{loadError}</p>}
+          <ScreenMessage text={loadError} />
           {records.length === 0 && !loadError ? (
             <EmptyState icon={kind === 'ar' ? Contact : Truck} title={t(`party.${kind}.none`)} action={newButton}>
               {t(`party.${kind}.noneText`)}
