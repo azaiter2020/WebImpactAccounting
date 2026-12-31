@@ -46,7 +46,7 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
   const [error, setError] = useState('');
   const [making, setMaking] = useState<{ number: string; date: string; branchId: string; note: string; key: string } | null>(null);
   // The asset count series: a sheet left without a number takes its next one (else one made from the day).
-  const series = useSeries(token, entityId, 'ASSET_COUNT', canManage, making?.key);
+  const series = useSeries(token, entityId, 'ASSET_COUNT', canManage, making?.key, making?.date);
   const suggested = making ? (series?.next ?? nextNumber(making.date, (list ?? []).map((v) => v.number))) : '';
   const [branches, setBranches] = useState<StructureItem[]>([]);
   const [open, setOpen] = useState<Verification | null>(null);

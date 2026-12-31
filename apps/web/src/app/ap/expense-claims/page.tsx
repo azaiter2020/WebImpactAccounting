@@ -56,7 +56,7 @@ export default function ExpenseClaimsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   // The employee cash series: a cash payment left without a number takes its next one.
-  const series = useSeries(token, entityId, 'EMPLOYEE_CASH', may.pay, payForm?.key ?? null);
+  const series = useSeries(token, entityId, 'EMPLOYEE_CASH', may.pay, payForm?.key ?? null, payForm?.date);
   const [busy, setBusy] = useState(false);
   // The open claim's receipts, as its files panel finds them: the count and the warning follow uploads and removals.
   const openId = selected?.id ?? null;

@@ -37,7 +37,7 @@ export function LandedCostsPanel({ token, entityId, canPost, onPosted }:
   const [receipts, setReceipts] = useState<LandedReceipt[] | null>(null);
   const [key, setKey] = useState(newKey);
   // The landed cost series: one posted without a number takes its next one.
-  const series = useSeries(token, entityId, 'LANDED_COST', canPost, key);
+  const series = useSeries(token, entityId, 'LANDED_COST', canPost, key, form?.landedCostDate);
   const [preview, setPreview] = useState<LandedCost | null>(null);
   const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);

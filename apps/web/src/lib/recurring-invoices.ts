@@ -172,5 +172,5 @@ export function recurringInvoiceProblem(
   if (!s.name.trim()) return problemIn('name', translate(locale, 'ri.problem.name'));
   const due = Number(s.dueDays);
   if (!/^\d{1,4}$/.test(s.dueDays.trim()) || due > 3650) return problemIn('due', translate(locale, 'ri.problem.dueDays'));
-  return invoiceFormProblem(asInvoice(form, s.code.trim(), due), kind, parties, baseCurrency, locale);
+  return invoiceFormProblem(asInvoice(form, s.code.trim() || 'NEW', due), kind, parties, baseCurrency, locale);
 }

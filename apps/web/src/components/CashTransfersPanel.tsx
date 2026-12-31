@@ -46,7 +46,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
   const [key, setKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   // The transfer series, read again after each transfer so the next number shown is current.
-  const series = useSeries(token, entityId, 'CASH_TRANSFER', canTransfer, key);
+  const series = useSeries(token, entityId, 'CASH_TRANSFER', canTransfer, key, form?.transferDate);
   const [message, setMessage] = useState<{ text: string; ok: boolean; field?: string } | null>(null);
 
   const loads = useLoads();

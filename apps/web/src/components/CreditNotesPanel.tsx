@@ -88,14 +88,14 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
 
   useEffect(() => { setForm(null); setWritingOff(false); setError(''); setNotice(''); }, [invoice.id]);
 
-  // The customer credit note series, read again after each save so the next number shown is current.
+  // The company's credit note series, read again after each save so the next number shown is current.
   const [series, setSeries] = useState<Series | null>(null);
+  const seriesDate = form?.creditDate;
   useEffect(() => {
-    if (kind !== 'ar') return;
     let current = true;
-    void seriesFor(token, entityId, 'AR_CREDIT_NOTE').then((s) => { if (current) setSeries(s); });
+    void seriesFor(token, entityId, kind === 'ar' ? 'AR_CREDIT_NOTE' : 'AP_CREDIT_NOTE', seriesDate).then((s) => { if (current) setSeries(s); });
     return () => { current = false; };
-  }, [token, entityId, kind, reloads]);
+  }, [token, entityId, kind, reloads, seriesDate]);
 
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
   const accountName = (id: string) => {

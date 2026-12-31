@@ -278,7 +278,7 @@ function fromMicro(n: bigint): string {
 const divide = (a: bigint, b: bigint) => (a < 0n ? -((-2n * a + b) / (2n * b)) : (2n * a + b) / (2n * b));
 
 export type BomForm = { code: string; name: string; finishedItemId: string; outputQuantity: string; lines: Array<{ itemId: string; quantity: string; scrapPercent: string }> };
-export type BomProblem = 'code' | 'name' | 'finishedItem' | 'output' | 'noLines' | 'lineItem' | 'lineQuantity' | 'scrap' | 'twice' | 'isOutput';
+export type BomProblem = 'name' | 'finishedItem' | 'output' | 'noLines' | 'lineItem' | 'lineQuantity' | 'scrap' | 'twice' | 'isOutput';
 
 export const blankBomLine = () => ({ itemId: '', quantity: '', scrapPercent: '0' });
 export const blankBom = (): BomForm => ({ code: '', name: '', finishedItemId: '', outputQuantity: '1', lines: [blankBomLine()] });
@@ -292,7 +292,6 @@ export function bomForm(bom: BomDetail): BomForm {
 
 /** The bill as the API takes it, or the first thing wrong with the form. Blank lines are left out. */
 export function bomRequest(form: BomForm): { body: BomBody } | { problem: BomProblem; line?: number } {
-  if (!form.code.trim()) return { problem: 'code' };
   if (!form.name.trim()) return { problem: 'name' };
   if (!form.finishedItemId) return { problem: 'finishedItem' };
   if (!positive(form.outputQuantity)) return { problem: 'output' };

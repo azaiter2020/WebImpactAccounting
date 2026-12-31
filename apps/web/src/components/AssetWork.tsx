@@ -1,5 +1,7 @@
 'use client';
 
+import { SeriesHint } from './SeriesHint';
+import { useSeries } from './useSeries';
 import { Download, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
@@ -37,6 +39,7 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
   canManage: boolean; onChanged: () => Promise<void>; notify: Notify;
 }) {
   const [form, setForm] = useState<CategoryForm | null>(null);
+  const series = useSeries(token, entityId, 'ASSET_CATEGORY', canManage, form === null);
   const [problem, setProblem] = useState<Problem | string>('');
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
@@ -74,8 +77,8 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
     setProblem('');
     setBusy(true);
     try {
-      await createCategory(token, entityId, request.body);
-      notify(t('p4.cat.added', { code: form.code.trim() }), true);
+      const made = await createCategory(token, entityId, request.body);
+      notify(t('p4.cat.added', { code: made.code }), true);
       setForm(null);
       await onChanged();
     } catch (e) {
@@ -98,7 +101,8 @@ export function CategoriesPanel({ token, entityId, categories, accounts, canMana
       {form && (
         <FormDialog title={t('p4.cat.add')} onClose={() => setForm(null)}>
           <form className="form" onSubmit={(e) => void save(e)} noValidate>
-            <div className="field"><label htmlFor="cat-code">{t('p4.cat.code')}</label><input id="cat-code" maxLength={50} value={form.code} onChange={(e) => set({ code: e.target.value })} autoFocus /></div>
+            <div className="field"><label htmlFor="cat-code">{t('p4.cat.code')}</label><input id="cat-code" placeholder={series?.next} aria-describedby={series ? 'cat-code-hint' : undefined} maxLength={50} value={form.code} onChange={(e) => set({ code: e.target.value })} autoFocus />
+              <SeriesHint id="cat-code-hint" series={series} /></div>
             <div className="field"><label htmlFor="cat-name">{t('p4.cat.name')}</label><input id="cat-name" maxLength={255} value={form.name} onChange={(e) => set({ name: e.target.value })} /></div>
             <div className="field">
               <label htmlFor="cat-method">{t('p4.cat.method')}</label>

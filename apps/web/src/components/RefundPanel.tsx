@@ -41,7 +41,7 @@ export function RefundPanel({ kind, token, entityId, source, label, baseCurrency
   const [form, setForm] = useState<RefundForm | null>(null);
   const [key, setKey] = useState(newKey);
   // The refund series: a refund left without a number takes its next one.
-  const series = useSeries(token, entityId, 'REFUND', canRefund, key);
+  const series = useSeries(token, entityId, 'REFUND', canRefund, key, form?.date);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

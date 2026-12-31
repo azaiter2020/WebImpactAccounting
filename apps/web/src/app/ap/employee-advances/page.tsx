@@ -59,7 +59,7 @@ export default function EmployeeAdvancesPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   // The employee cash series: a payment or money handed back left without a number takes its next one.
-  const series = useSeries(token, entityId, 'EMPLOYEE_CASH', may.pay, payForm?.key ?? null);
+  const series = useSeries(token, entityId, 'EMPLOYEE_CASH', may.pay, payForm?.key ?? null, payForm?.date);
   const [busy, setBusy] = useState(false);
   const [changes, setChanges] = useState(0);
 

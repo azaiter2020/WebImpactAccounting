@@ -36,7 +36,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
   const [form, setForm] = useState<NewCountForm | null>(null);
   const [key, setKey] = useState(newKey);
   // The stock count series: a sheet left without a number takes its next one.
-  const series = useSeries(token, entityId, 'STOCK_COUNT', canManage, key);
+  const series = useSeries(token, entityId, 'STOCK_COUNT', canManage, key, form?.countDate);
   const [open, setOpen] = useState<StockCount | null>(null);
   const [entries, setEntries] = useState<Record<string, CountEntry>>({});
   const [adding, setAdding] = useState('');

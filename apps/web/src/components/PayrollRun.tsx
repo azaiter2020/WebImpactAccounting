@@ -41,7 +41,7 @@ export function NewCalculatedRun({ token, entityId, notify, onChanged, employees
   const [busy, setBusy] = useState(false);
   const { t, locale } = useLocale();
   // The payroll run series: a run left without a number takes its next one.
-  const series = useSeries(token, entityId, 'PAYROLL_RUN', true);
+  const series = useSeries(token, entityId, 'PAYROLL_RUN', true, null, payrollDate);
   const onDate = employees.filter((e) => e.contract_start_date <= payrollDate && (!e.contract_end_date || e.contract_end_date >= `${payrollDate.slice(0, 8)}01`));
 
   async function save(event: FormEvent<HTMLFormElement>) {

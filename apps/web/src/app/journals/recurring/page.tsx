@@ -1,5 +1,7 @@
 'use client';
 
+import { SeriesHint } from '../../../components/SeriesHint';
+import { useSeries } from '../../../components/useSeries';
 import { Plus, Printer, Repeat } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { FormDialog } from '../../../components/FormDialog';
@@ -214,7 +216,7 @@ export default function RecurringJournalsPage() {
               onChange={(form) => setEditor({ ...editor, form })}
               onSave={() => void save()}
               onCancel={() => setEditor(null)}
-              extraFields={<ScheduleFields schedule={editor.schedule} isNew={editor.kind === 'new'}
+              extraFields={<ScheduleFields schedule={editor.schedule} startDate={editor.form.accountingDate} isNew={editor.kind === 'new'}
                 onChange={(schedule) => setEditor({ ...editor, schedule })} />} />
             <FormProblem problem={submitted && problem} form={scheduling ? 'rj' : 'je'} className="error" />
           </FormDialog>
@@ -325,14 +327,17 @@ export default function RecurringJournalsPage() {
   );
 }
 
-function ScheduleFields({ schedule, isNew, onChange }: { schedule: ScheduleForm; isNew: boolean; onChange: (s: ScheduleForm) => void }) {
+function ScheduleFields({ schedule, startDate, isNew, onChange }: { schedule: ScheduleForm; startDate: string; isNew: boolean; onChange: (s: ScheduleForm) => void }) {
   const { t } = useLocale();
+  const { token, entityId } = useSession();
+  const series = useSeries(token, entityId, 'RECURRING_JOURNAL', isNew, null, startDate);
   const edit = <K extends keyof ScheduleForm>(field: K, value: ScheduleForm[K]) => onChange({ ...schedule, [field]: value });
   return (
     <>
       <div className="field">
         <label htmlFor="rj-code">{t('rj.col.code')}</label>
-        <input id="rj-code" required maxLength={50} disabled={!isNew} value={schedule.code} onChange={(e) => edit('code', e.target.value)} />
+        <input id="rj-code" required={isNew && !series} maxLength={50} placeholder={isNew ? series?.next : undefined} aria-describedby={isNew && series ? 'rj-code-hint' : undefined} disabled={!isNew} value={schedule.code} onChange={(e) => edit('code', e.target.value)} />
+        {isNew && <SeriesHint id="rj-code-hint" series={series} />}
       </div>
       <div className="field">
         <label htmlFor="rj-name">{t('rj.col.name')}</label>

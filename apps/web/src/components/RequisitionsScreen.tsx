@@ -104,7 +104,7 @@ export function RequisitionsScreen() {
   }
 
   // The requisition series, read again after each save so the next number shown is current.
-  const reqSeries = useSeries(token, entityId, 'PURCHASE_REQUISITION', may.create, formKey);
+  const reqSeries = useSeries(token, entityId, 'PURCHASE_REQUISITION', may.create, formKey, form?.requestDate);
   const reqNumbered = !editing && reqSeries !== null;
   const problem = form ? requisitionFormProblem(form, locale, reqNumbered) : null;
   const edit = (change: Partial<RequisitionForm>) => setForm((f) => (f ? { ...f, ...change } : f));
@@ -166,7 +166,7 @@ export function RequisitionsScreen() {
   }
 
   // The purchase order series, read again for each order made so the next number shown is current.
-  const series = useSeries(token, entityId, 'PURCHASE_ORDER', may.order, ordering?.key ?? null);
+  const series = useSeries(token, entityId, 'PURCHASE_ORDER', may.order, ordering?.key ?? null, ordering?.plan.orderDate);
   const planProblem = ordering ? orderPlanProblem(ordering.plan, locale, series !== null) : null;
   const editPlan = (change: Partial<OrderPlan>) => setOrdering((o) => (o ? { ...o, plan: { ...o.plan, ...change } } : o));
   const editPrice = (line: number, change: { unitPrice?: string; taxAmount?: string }) =>

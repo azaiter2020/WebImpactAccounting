@@ -105,14 +105,15 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [billing, setBilling] = useState<{ number: string; inexact: boolean } | null>(null);
 
   // Opened from a sales order (/ar/invoices?fromOrder=<id>): the form starts with what is left to invoice on it.
-  // The customer invoice series, read again after each save so the next number shown is current.
+  // The company's invoice series, read again after each save so the next number shown is current.
   const [series, setSeries] = useState<Series | null>(null);
+  const seriesDate = form?.invoiceDate;
   useEffect(() => {
-    if (kind !== 'ar' || !token || !entityId || !allowed.create) return;
+    if (!token || !entityId || !allowed.create) return;
     let current = true;
-    void seriesFor(token, entityId, 'AR_INVOICE').then((s) => { if (current) setSeries(s); });
+    void seriesFor(token, entityId, kind === 'ar' ? 'AR_INVOICE' : 'AP_INVOICE', seriesDate).then((s) => { if (current) setSeries(s); });
     return () => { current = false; };
-  }, [kind, token, entityId, allowed.create, formKey]);
+  }, [kind, token, entityId, allowed.create, formKey, seriesDate]);
 
   useEffect(() => {
     if (kind !== 'ar' || !token || !entityId || !allowed.create) return;
@@ -265,7 +266,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     if (grniAccountId) changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? matchLineToReceipt(l, receipt, grniAccountId) : l)) }));
   }
 
-  const numbered = kind === 'ar' && !editingId && series !== null;
+  const numbered = !editingId && series !== null;
   const problem = form ? invoiceFormProblem(form, kind, parties, baseCurrency, locale, numbered) : null;
   const totals = form ? invoiceTotals(form) : null;
   const edit = (change: Partial<InvoiceForm>) => changeForm((f) => ({ ...f, ...change }));

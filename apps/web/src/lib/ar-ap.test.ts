@@ -384,9 +384,9 @@ describe('cash and bank accounts', () => {
   const form = (over: Partial<CashAccountForm> = {}): CashAccountForm =>
     ({ code: ' BANK-2 ', name: ' Second bank ', accountType: 'BANK', currency: 'USD', glAccountId: 'g1', bankName: ' Byblos ', iban: '', ...over });
 
-  it('asks for the code, name, currency and ledger account', () => {
+  it('asks for the ledger account; a code left empty is given by its series', () => {
     expect(cashAccountProblem(form())).toBeNull();
-    expect(cashAccountProblem(form({ code: ' ' }))).toBe('code');
+    expect(cashAccountProblem(form({ code: ' ' }))).toBeNull();
     expect(cashAccountProblem(form({ glAccountId: '' }))).toBe('ledger');
   });
 

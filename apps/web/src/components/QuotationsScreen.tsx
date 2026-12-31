@@ -95,8 +95,8 @@ export function QuotationsScreen() {
 
   const reset = () => { setSubmitted(false); setError(''); setNotice(''); };
   // The quotation and sales order series, read again after each save so the next numbers shown are current.
-  const series = useSeries(token, entityId, 'SALES_QUOTATION', canCreate, formKey);
-  const orderSeries = useSeries(token, entityId, 'SALES_ORDER', canOrder, accepting?.key ?? formKey);
+  const series = useSeries(token, entityId, 'SALES_QUOTATION', canCreate, formKey, form?.orderDate);
+  const orderSeries = useSeries(token, entityId, 'SALES_ORDER', canOrder, accepting?.key ?? formKey, accepting?.orderDate);
   const numbered = !editing && series !== null;
   const problem = form ? quotationFormProblem(form, locale, numbered) : null;
   const edit = (change: Partial<QuotationForm>) => setForm((f) => (f ? { ...f, ...change } : f));

@@ -1,5 +1,7 @@
 'use client';
 
+import { SeriesHint } from '../../../components/SeriesHint';
+import { useSeries } from '../../../components/useSeries';
 import { CalendarRange, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -178,7 +180,7 @@ export default function PrepaymentsPage() {
         {editor && accounts && (
           <FormDialog title={editor.kind === 'new' ? t('amz.newTitle') : t('amz.editTitle', { code: editor.s.code })} onClose={() => setEditor(null)}>
             <p className="muted">{t('amz.formIntro')}</p>
-            <ScheduleFields form={editor.form} accounts={accounts} onChange={(form) => setEditor({ ...editor, form })} />
+            <ScheduleFields form={editor.form} isNew={editor.kind === 'new'} accounts={accounts} onChange={(form) => setEditor({ ...editor, form })} />
             <FormProblem problem={submitted && problem} form="amz" className="error" />
             <div className="actions">
               <button className="button" type="button" disabled={busy} onClick={() => void save()}>{t('amz.save')}</button>
@@ -281,8 +283,10 @@ export default function PrepaymentsPage() {
   );
 }
 
-function ScheduleFields({ form, accounts, onChange }: { form: ScheduleForm; accounts: Account[]; onChange: (f: ScheduleForm) => void }) {
+function ScheduleFields({ form, isNew, accounts, onChange }: { form: ScheduleForm; isNew: boolean; accounts: Account[]; onChange: (f: ScheduleForm) => void }) {
   const { locale, t } = useLocale();
+  const { token, entityId } = useSession();
+  const series = useSeries(token, entityId, 'PREPAYMENT', isNew, null, form.startMonth && `${form.startMonth}-01`);
   const edit = <K extends keyof ScheduleForm>(field: K, value: ScheduleForm[K]) => onChange({ ...form, [field]: value });
   const options = (side: 'balance' | 'pl') => accountsFor(accounts, form.kind, side).map((a) => <option key={a.id} value={a.id}>{a.code} {accountName(a, locale)}</option>);
   return (
@@ -295,7 +299,8 @@ function ScheduleFields({ form, accounts, onChange }: { form: ScheduleForm; acco
       </div>
       <div className="field">
         <label htmlFor="amz-code">{t('amz.col.code')}</label>
-        <input id="amz-code" required maxLength={50} value={form.code} onChange={(e) => edit('code', e.target.value)} />
+        <input id="amz-code" required={isNew && !series} maxLength={50} placeholder={isNew ? series?.next : undefined} aria-describedby={isNew && series ? 'amz-code-hint' : undefined} value={form.code} onChange={(e) => edit('code', e.target.value)} />
+        {isNew && <SeriesHint id="amz-code-hint" series={series} />}
       </div>
       <div className="field">
         <label htmlFor="amz-description">{t('amz.col.description')}</label>
