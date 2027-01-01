@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema } from '../../utils/refusal.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
 import { isoDate } from '../../utils/request-validation.js';
+import { SEES_COST } from '../../services/field-access.js';
 
 /**
  * Slow-moving stock: what is on hand today in each warehouse and has not gone
@@ -106,7 +107,7 @@ export async function slowStockRoutes(app: FastifyInstance) {
       tags: ['Inventory'],
       security: [{ bearerAuth: [] }],
     },
-    preHandler: [requireEntityContext, requirePermission('inventory.item.read')],
+    preHandler: [requireEntityContext, requirePermission('inventory.item.read'), requirePermission(SEES_COST)],
   }, async (request, reply) => {
     const { entityId } = request.params;
     const { asOfDate, days } = request.query;

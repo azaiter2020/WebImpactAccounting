@@ -33,7 +33,7 @@ import { invoiceEmailRoutes } from './invoice-emails.js';
 import { statementEmailRoutes } from './statement-emails.js';
 import { cashForecastRoutes } from './cash-forecast.js';
 import { creditLossRoutes } from './credit-loss.js';
-import { OVERRIDE_PERMISSION, creditExcess, creditLimitRoutes, customerCredit, overLimitRefusal } from './credit-limits.js';
+import { OVERRIDE_PERMISSION, creditExcess, creditLimitRoutes, customerCredit, overHiddenLimitRefusal, overLimitRefusal } from './credit-limits.js';
 import { invoiceFunctional } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, type PostingLine } from './document-posting.js';
 import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
@@ -52,6 +52,7 @@ import { ArApReconciliationOut } from './ledger-schemas.js';
 import { refusal } from '../../utils/refusal.js';
 import { businessToday } from '../../utils/business-day.js';
 import { takeSeriesNumber } from './document-series.js';
+import { SEES_CREDIT } from '../../services/field-access.js';
 
 const dateSchema = isoDate;
 const amountSchema = decimal('positive');
@@ -456,7 +457,10 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
           const excess = credit ? creditExcess(credit, valued.total) : null;
           if (credit && excess?.over) {
             const over = { after: excess.after, over: excess.over };
-            if (!given.overrideCreditLimit) throw new Refusal(422, overLimitRefusal(credit.name, credit, Money.toString(valued.total), over));
+            if (!given.overrideCreditLimit) {
+              throw new Refusal(422, request.user!.permissions.includes(SEES_CREDIT)
+                ? overLimitRefusal(credit.name, credit, Money.toString(valued.total), over) : overHiddenLimitRefusal(credit.name));
+            }
             if (!request.user!.permissions.includes(OVERRIDE_PERMISSION)) {
               throw new Refusal(403, refusal('credit_override_not_allowed', 'You may not post an invoice over a customer\'s credit limit'));
             }

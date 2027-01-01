@@ -17,7 +17,8 @@ const PartyBase = z.object({
 }).loose();
 
 export const CustomerOut = PartyBase.extend({
-  credit_limit: z.string(), price_list_id: id.nullable(),
+  /** Null: the reader may not see it. */
+  credit_limit: z.string().nullable(), price_list_id: id.nullable(),
   sales_hold: z.boolean(), sales_hold_reason: text, sales_hold_at: text, sales_hold_by_name: text,
 }).loose();
 

@@ -9,6 +9,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { GrniReconciliationOut, ReturnableReceiptsOut, ReturnsToCreditOut, UnmatchedReceiptsOut } from './ledger-schemas.js';
 import { Refusal, type PostingLine } from './document-posting.js';
 import { businessToday } from '../../utils/business-day.js';
+import { SEES_COST } from '../../services/field-access.js';
 
 /**
  * Supplier invoices matched to goods receipts (migration 20261214180000).
@@ -437,7 +438,7 @@ export async function goodsReceiptRoutes(fastify: FastifyInstance) {
   const grniReconciliationQuery = z.object({ asOfDate: isoDate.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/grni-reconciliation',
-    { schema: { querystring: grniReconciliationQuery, response: { 200: GrniReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read')] },
+    { schema: { querystring: grniReconciliationQuery, response: { 200: GrniReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('inventory.item.read'), requirePermission(SEES_COST)] },
     async (request: FastifyRequest<{ Params: { entityId: string } }>) => {
       const query = parseRequest(grniReconciliationQuery, request.query ?? {}, 'query');
       return reconcileGrni(pg, request.params.entityId, query.asOfDate ?? businessToday());

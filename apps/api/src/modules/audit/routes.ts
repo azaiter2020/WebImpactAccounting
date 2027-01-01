@@ -1,9 +1,10 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { Buffer } from 'node:buffer';
 import { z } from 'zod';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { requirePermission } from '../../middleware/auth.js';
+import { hideAudited } from '../../services/field-access.js';
 
 // Events are written by the database (migration 20261207110100) and by
 // services/audit.ts. These routes only read them, mounted at /api/v1/audit.
@@ -95,12 +96,13 @@ function toSummary(e: EventRow) {
   };
 }
 
-function toDetail(e: EventRow) {
+/** An event in full; what the reader may not see is left out of its states (services/field-access.ts). */
+function toDetail(request: FastifyRequest, e: EventRow) {
   return {
     ...toSummary(e),
     actorUserAgent: e.actor_user_agent,
-    beforeState: e.before_state,
-    afterState: e.after_state,
+    beforeState: hideAudited(request, e.subject_type, e.before_state),
+    afterState: hideAudited(request, e.subject_type, e.after_state),
     metadata: e.metadata ?? {},
     previousHash: hex(e.previous_hash),
     rowHash: hex(e.row_hash) ?? '',
@@ -221,7 +223,7 @@ export async function auditRoutes(app: FastifyInstance) {
        ORDER BY e.seq ASC`,
       [request.tenantContext!.tenantId, fromDate, toDate]
     );
-    const events = result.rows.map(toDetail);
+    const events = result.rows.map((e) => toDetail(request, e));
 
     let data: string;
     if (format === 'csv') {
@@ -257,6 +259,6 @@ export async function auditRoutes(app: FastifyInstance) {
       reply.code(404).send(refusal('audit_event_not_found', 'Audit event not found'));
       return;
     }
-    return toDetail(result.rows[0]);
+    return toDetail(request, result.rows[0]);
   });
 }

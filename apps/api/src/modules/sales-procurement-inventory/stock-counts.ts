@@ -12,6 +12,7 @@ import { QUANTITY_SCALE } from './inventory-valuation.js';
 import { InventoryRefused, StockCountListOut, StockCountOut } from './inventory-schemas.js';
 import { recordMovementIn, type EntityRequest } from './inventory-routes.js';
 import type { Queryable } from '../../plugins/queryable.js';
+import { SEES_COST } from '../../services/field-access.js';
 
 /**
  * Stock counts (migration 20261222230000): a sheet for one warehouse on a day,
@@ -221,6 +222,8 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
       const { entityId, countId } = parseRequest(CountParams, request.params);
       const body = (request.body as z.output<typeof LinesSchema>);
       const { tenantId, userId } = request.tenantContext!;
+      // Someone who may not see costs enters quantities only: a cost already on the sheet stays.
+      const seesCost = request.user!.permissions.includes(SEES_COST);
       try {
         await pg.transaction(async () => {
           const count = await openCount(entityId, countId);
@@ -232,8 +235,8 @@ export async function stockCountRoutes(fastify: FastifyInstance) {
             if (!item) throw new Refusal(404, refusal('item_not_found', 'Item not found'));
             const onSheet = (await pg.query('SELECT id FROM stock_count_line WHERE count_id = $1 AND item_id = $2', [countId, line.itemId])).rows[0];
             if (onSheet) {
-              await pg.query('UPDATE stock_count_line SET counted_quantity = $1, unit_cost = $2 WHERE id = $3',
-                [line.countedQuantity, line.unitCost ?? null, onSheet.id]);
+              await pg.query('UPDATE stock_count_line SET counted_quantity = $1, unit_cost = CASE WHEN $4 THEN $2 ELSE unit_cost END WHERE id = $3',
+                [line.countedQuantity, line.unitCost ?? null, onSheet.id, seesCost]);
               continue;
             }
             if (!item.is_active) throw new Refusal(400, refusal('item_inactive', `Item ${item.code} is not active`, { item: item.code }));

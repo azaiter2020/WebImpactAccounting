@@ -62,7 +62,7 @@ describe.skipIf(!integrationEnabled)('customer credit limits at posting', () => 
     await data.owner.query(
       `INSERT INTO role_permission (role_id, permission_id, scope_type, scope_id)
        SELECT $1, id, 'GLOBAL', '00000000-0000-0000-0000-000000000000' FROM permission
-       WHERE module = 'ar' AND action IN ('invoice.approve', 'invoice.read', 'customer.read')`,
+       WHERE module = 'ar' AND action IN ('invoice.approve', 'invoice.read', 'customer.read', 'customer.credit_read')`,
       [role]
     );
     const poster = await user('cl-poster');

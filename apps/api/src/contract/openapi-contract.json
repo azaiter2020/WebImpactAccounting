@@ -22776,6 +22776,7 @@
     "permissions",
     "permissions[].action",
     "permissions[].description",
+    "permissions[].grantable",
     "permissions[].id",
     "permissions[].module"
    ]
@@ -23550,7 +23551,9 @@
     "roles[].description",
     "roles[].id",
     "roles[].isSystem",
-    "roles[].name"
+    "roles[].name",
+    "roles[].permissionCount",
+    "roles[].users"
    ]
   }
  },
@@ -23558,13 +23561,101 @@
   "parameters": [],
   "body": [
    "description?",
-   "name"
+   "name",
+   "permissions?"
   ],
   "responses": {
    "201": [
     "description",
     "id",
-    "name"
+    "isSystem",
+    "name",
+    "permissionCount",
+    "permissions",
+    "users"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/roles/{id}": {
+  "parameters": [
+   "path:id"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "description",
+    "id",
+    "isSystem",
+    "name",
+    "permissionCount",
+    "permissions",
+    "users"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "PUT /api/v1/roles/{id}": {
+  "parameters": [
+   "path:id"
+  ],
+  "body": [
+   "description?",
+   "name",
+   "permissions"
+  ],
+  "responses": {
+   "200": [
+    "description",
+    "id",
+    "isSystem",
+    "name",
+    "permissionCount",
+    "permissions",
+    "users"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "DELETE /api/v1/roles/{id}": {
+  "parameters": [
+   "path:id"
+  ],
+  "body": null,
+  "responses": {
+   "204": [],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
    ]
   }
  },

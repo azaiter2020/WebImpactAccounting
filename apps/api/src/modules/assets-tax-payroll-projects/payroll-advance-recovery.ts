@@ -19,6 +19,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { refusal } from '../../utils/refusal.js';
 import { RunDetailOut } from './payroll-schemas.js';
 import { Refusal, type PostingLine } from '../ar-ap-cash/document-posting.js';
+import { SEES_PAY } from '../../services/field-access.js';
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 type Checked = RecoveryRow & { legal_entity_id: string; advance_employee_id: string; status: string; open: string; net_pay: string | null };
@@ -122,7 +123,7 @@ export async function payrollRecoveryRoutes(fastify: FastifyInstance, lockDraft:
   const pg = fastify.pg as unknown as Queryable;
   fastify.put<{ Params: { entityId: string; runId: string } }>(
     '/entities/:entityId/payroll-runs/:runId/advance-recoveries',
-    { schema: { body: RecoveriesSchema, response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.create')] },
+    { schema: { body: RecoveriesSchema, response: { 200: RunDetailOut } }, preHandler: [requireEntityContext, requirePermission('payroll.run.create'), requirePermission(SEES_PAY)] },
     async (request: FastifyRequest<{ Params: { entityId: string; runId: string } }>, reply) => {
       const { entityId, runId } = request.params;
       const body = (request.body as z.output<typeof RecoveriesSchema>);

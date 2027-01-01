@@ -9,11 +9,12 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { Money, type MoneyInput } from '@impact-erp/domain';
-import { requireAnyPermission } from '../../middleware/auth.js';
+import { requireAnyPermission, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema, refusal, type Refusal as RefusalBody } from '../../utils/refusal.js';
 import { partyBalance } from './ar-ap-reconciliation.js';
 import type { Queryable } from '../../plugins/queryable.js';
+import { SEES_CREDIT } from '../../services/field-access.js';
 
 export const OVERRIDE_PERMISSION = 'ar.credit.override';
 
@@ -68,6 +69,10 @@ export function overLimitRefusal(name: string, position: CreditPosition, invoice
   };
 }
 
+/** The same for someone who may not see credit limits: that it would pass the limit, without the figures. */
+export const overHiddenLimitRefusal = (name: string): RefusalBody =>
+  refusal('credit_limit_exceeded_hidden', `Posting this invoice would take ${name} over their credit limit`, { name });
+
 const PositionSchema = z.object({
   currency: z.string(), limit: z.string().nullable(), owed: z.string(), available: z.string().nullable(),
 });
@@ -82,7 +87,7 @@ export async function creditLimitRoutes(app: FastifyInstance) {
       response: { 200: PositionSchema, 404: RefusalSchema },
       tags: ['Accounts Receivable'], security: [{ bearerAuth: [] }],
     },
-    preHandler: [requireEntityContext, requireAnyPermission('ar.customer.read', 'ar.invoice.read')],
+    preHandler: [requireEntityContext, requireAnyPermission('ar.customer.read', 'ar.invoice.read'), requirePermission(SEES_CREDIT)],
   }, async (request, reply) => {
     const found = await customerCredit(fastify.pg, request.params.entityId, request.params.id);
     if (!found) return reply.code(404).send(refusal('customer_not_found', 'Customer not found'));

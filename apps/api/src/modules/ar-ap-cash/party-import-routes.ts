@@ -17,6 +17,7 @@ import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { toCsv } from '../../utils/csv-table.js';
 import { PARTY_CSV_COLUMNS, partiesFromCsv, samplePartyCsv, type PartyKind, type PartyProblem, type PartyRow } from './party-import.js';
+import { SEES_BANK, SEES_CREDIT, fieldRefusal } from '../../services/field-access.js';
 
 const SHAPE = {
   customer: { table: 'customer', path: 'customers', create: 'ar.customer.create', read: 'ar.customer.read', accountType: 'ASSET', importType: 'CUSTOMERS' },
@@ -58,6 +59,8 @@ export async function partyImportRoutes(app: FastifyInstance) {
       schema: { params: EntityParams, response: { 200: z.object({ csv: z.string(), count: z.number().int() }) }, tags: ['Receivables & payables'], security: [{ bearerAuth: [] }] },
       preHandler: [requireEntityContext, requirePermission(s.read)],
     }, async (request) => {
+      // Credit limits and bank details are left blank for someone who may not see them.
+      const sees = request.user!.permissions.includes(kind === 'customer' ? SEES_CREDIT : SEES_BANK);
       const extra = kind === 'customer' ? 'credit_limit' : 'withholding_tax_rate';
       const rows = (await fastify.pg.query(
         `SELECT p.code, p.name, p.name_ar, p.tax_id, p.email, p.phone, trim(p.currency) AS currency, p.payment_term_days,
@@ -70,8 +73,8 @@ export async function partyImportRoutes(app: FastifyInstance) {
       const plain = (v: string | null) => (v === null ? '' : v.includes('.') ? v.replace(/\.?0+$/, '') : v);
       return {
         csv: toCsv(PARTY_CSV_COLUMNS[kind], rows.map((r) => [
-          r.code, r.name, r.name_ar, r.tax_id, r.email, r.phone, r.currency, r.payment_term_days, r.account, plain(r.extra),
-          ...(kind === 'supplier' ? [r.bank_name, r.bank_account_name, r.bank_account_number, r.iban, r.swift_bic] : []),
+          r.code, r.name, r.name_ar, r.tax_id, r.email, r.phone, r.currency, r.payment_term_days, r.account, kind === 'customer' && !sees ? '' : plain(r.extra),
+          ...(kind === 'supplier' && !sees ? ['', '', '', '', ''] : kind === 'supplier' ? [r.bank_name, r.bank_account_name, r.bank_account_number, r.iban, r.swift_bic] : []),
         ])),
         count: rows.length,
       };
@@ -142,7 +145,9 @@ export async function partyImportRoutes(app: FastifyInstance) {
       const notInUse = currencies.length > 0 ? await currenciesNotInUse(fastify.pg, tenantId, currencies) : [];
 
       const ready: Array<{ row: PartyRow; account: Account }> = [];
+      const hidden = fieldRefusal(request, kind === 'customer' ? 'credit' : 'bank');
       for (const row of parsed.rows) {
+        if (hidden && (row.bank !== null || Number(row.creditLimit) > 0)) { fail(row, hidden.code!, hidden.error, hidden.details!); continue; }
         if (taken.has(row.code.toLowerCase())) { fail(row, `${kind}_code_used`, `That ${kind} code is already used`, { code: row.code }); continue; }
         if (row.currency && notInUse.includes(row.currency)) { fail(row, 'currency_not_used', `Not a currency this company uses: ${row.currency}`, { currencies: row.currency }); continue; }
         const account = row.account ? byCode.get(row.account.toLowerCase()) : fallback;
