@@ -1,6 +1,6 @@
 # Impact Accounting System: progress
 
-Where the application stands, what was decided on the way, and what is left. Updated 2026-12-30.
+Where the application stands, what was decided on the way, and what is left. Updated 2027-01-01.
 Older detail per task is in [the task register](phase-1/02_TASK_REGISTER.md).
 
 ## Status in short
@@ -13,6 +13,8 @@ decisions.
 
 | Work | Pull request |
 |---|---|
+| Customer relations, first version: leads, opportunities, calls and follow-ups, linked to customers and quotations | #36 |
+| Automatic numbering of documents and records, set under Document numbering | #34 |
 | Dark theme, chosen in the menu under the user's name or on the sign-in page; documents stay on white paper | #29 |
 | Wide tables no longer widen the whole page on a phone (14 screens) | #29 |
 | Darker grey text on print pages; row headings on payslip totals; two labels still English in Arabic | #29 |
@@ -28,6 +30,11 @@ reports, period close, audit trail, users and roles, and opening balances. See t
 
 | Decision | Reason |
 |---|---|
+| Leads and opportunities are marked lost, never deleted | The history stays, as it does elsewhere in the application |
+| A lead must become a customer before it gets a quotation | Quotations are made to customers, with a currency and terms |
+| Winning an opportunity does not make a sales order | Accepting the quotation already does, with its lines and prices |
+| Follow-up reminders are in the app only, each morning | No new email goes out without being asked for |
+| Customer relations is switched on and off with receivables | It works on customers and quotations |
 | Light stays the default theme; the browser's own dark setting is not followed | Nobody's screen changes unless they choose it |
 | The theme is kept in a cookie per browser, not on the account | No database change needed |
 | Printing is always light | Ink, and documents that go to customers |
@@ -46,13 +53,13 @@ All were found by opening every page signed in, on a disposable copy of the deve
 
 ## Tests
 
-Run on 2026-12-30, on the code of this document's pull request.
+Run on 2027-01-01, on the code of this document's pull request.
 
 | Check | Result |
 |---|---|
-| API tests, against PostgreSQL 17 and Redis | 1,669 passed; the load test is off by default |
-| Web unit tests | 1,026 passed |
-| Browser tests, English and Arabic, light and dark | 239 passed |
+| API tests, against PostgreSQL 17 and Redis | 1,681 passed; the load test is off by default |
+| Web unit tests | 1,041 passed |
+| Browser tests, English and Arabic, light and dark | 268 passed |
 | Lint, types, architecture boundaries, web-to-API addresses, licences, scripts | Passed |
 | Production builds of the API and the web app | Passed |
 | Every page opened signed in: 168 addresses in light and phone width, and in dark and Arabic on a phone | No error, no sideways scrolling, no pale text |

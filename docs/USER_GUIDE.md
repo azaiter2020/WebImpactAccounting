@@ -9,6 +9,7 @@ Setting up the server is a separate guide: [SERVER_SETUP.md](SERVER_SETUP.md).
 - [Who does what](#who-does-what)
 - [Setting up a company](#setting-up-a-company)
 - [Starting balances](#starting-balances)
+- [Leads and follow-ups](#leads-and-follow-ups)
 - [Selling](#selling)
 - [Buying](#buying)
 - [Stock](#stock)
@@ -49,7 +50,7 @@ people**.
 | **AR clerk** | Customers, customer invoices, receipts |
 | **AP clerk** | Suppliers, supplier invoices, payments |
 | **Cashier/treasury** | Receipts, cash accounts and transfers, bank reconciliation, releasing payment runs, paying back expense claims |
-| **Sales officer** | Customers, quotations, price lists, sales orders |
+| **Sales officer** | Leads, opportunities and follow-ups, customers, quotations, price lists, sales orders |
 | **Procurement officer** | Suppliers, requisitions, purchase orders |
 | **Warehouse operator** | Items, goods in and out, stock counts, requisitions |
 | **Production manager** | Production orders, requisitions |
@@ -110,6 +111,27 @@ in advance. After posting you find it under **Receipts** or **Payments**, with t
 it on an invoice or refund it.
 
 A posted file cannot be undone in one step. Check it carefully before posting.
+
+## Leads and follow-ups
+
+For people who might buy from you, before there is anything to invoice. Nothing here posts to the ledger.
+
+1. **Leads**: choose **New lead** for a company or person who is not a customer yet.
+2. Open the lead and use **Record a call or note** for what was said, and **Plan a follow-up** for what to do
+   next. Whoever it is given to is reminded in the app on the morning it is due.
+3. **New opportunity** records what they might buy, its expected value and its stage. **Opportunities** adds up
+   the open ones by stage.
+4. When it is time for a quotation, choose **Make a customer** on the lead: a new customer, or one you have
+   already. The opportunities and the history go with it. After that the lead itself can't be changed.
+5. On the opportunity, **New quotation** starts one for that customer. Quotations made before can be added too.
+6. Choose **Change** and set the stage to **Won** or **Lost**. A lost one needs the reason. Winning an opportunity
+   does not make an order: accept the quotation for that.
+
+**Follow-ups** lists what is still to do. It starts with your own; untick **Only mine** to see everyone's.
+Calls and follow-ups with a customer open from the customer's line under **Customers**.
+
+Leads and opportunities are never deleted: mark them lost. A lost one can be opened again by changing its stage.
+The administrator and the sales officer make changes; the finance director, executives and auditors can read.
 
 ## Selling
 
