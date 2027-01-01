@@ -31,6 +31,16 @@ export function compactAmount(amount: string | number): string {
   return `${sign}${rounded.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 }
 
+/**
+ * The last day of the newest period before today, when no period covers today:
+ * nothing dated today can be posted until the next year is added. Null while a
+ * period covers today, and when no period has ended yet.
+ */
+export function calendarEnded(periods: { startDate: string; endDate: string }[], today: string): string | null {
+  if (periods.some((p) => p.startDate <= today && today <= p.endDate)) return null;
+  return periods.reduce<string | null>((last, p) => (p.endDate < today && (!last || p.endDate > last) ? p.endDate : last), null);
+}
+
 export type ExpenseShare = { key: string; label: string; amount: number; share: number };
 
 /**
