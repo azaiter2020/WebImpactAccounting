@@ -53,9 +53,9 @@ export function invitationEmail(
   const { company, inviter, email, link } = details;
   if ((language ?? '').toLowerCase().startsWith('ar')) {
     return {
-      subject: `دعوة إلى ${company} على Impact ERP`,
+      subject: `دعوة إلى ${company} على Impact Accounting System`,
       body: [
-        `أضافك ${inviter} إلى ${company} على Impact ERP.`,
+        `أضافك ${inviter} إلى ${company} على Impact Accounting System.`,
         '',
         `لاختيار كلمة المرور وتسجيل الدخول افتح هذا الرابط خلال ${INVITE_DAYS} أيام:`,
         link,
@@ -65,9 +65,9 @@ export function invitationEmail(
     };
   }
   return {
-    subject: `You are invited to ${company} on Impact ERP`,
+    subject: `You are invited to ${company} on Impact Accounting System`,
     body: [
-      `${inviter} added you to ${company} on Impact ERP.`,
+      `${inviter} added you to ${company} on Impact Accounting System.`,
       '',
       `To choose your password and sign in, open this link within ${INVITE_DAYS} days:`,
       link,
@@ -82,7 +82,7 @@ export function resetEmail(language: string | undefined, link: string): { subjec
     return {
       subject: 'إعادة تعيين كلمة المرور',
       body: [
-        'طلب أحدهم إعادة تعيين كلمة المرور لحسابك في Impact ERP.',
+        'طلب أحدهم إعادة تعيين كلمة المرور لحسابك في Impact Accounting System.',
         '',
         `لاختيار كلمة مرور جديدة افتح هذا الرابط خلال ${RESET_MINUTES} دقيقة:`,
         link,
@@ -94,7 +94,7 @@ export function resetEmail(language: string | undefined, link: string): { subjec
   return {
     subject: 'Reset your password',
     body: [
-      'Someone asked to reset the password for your Impact ERP account.',
+      'Someone asked to reset the password for your Impact Accounting System account.',
       '',
       `To choose a new password, open this link within ${RESET_MINUTES} minutes:`,
       link,
@@ -172,7 +172,7 @@ export async function sendInvitation(
 
   const token = randomBytes(32).toString('base64url');
   const { subject, body } = invitationEmail(user.profile?.language, {
-    company: user.company ?? 'Impact ERP', inviter: user.inviter ?? 'Your administrator', email: user.email, link: resetLink(base, token, true),
+    company: user.company ?? 'Impact Accounting System', inviter: user.inviter ?? 'Your administrator', email: user.email, link: resetLink(base, token, true),
   });
   await db.transaction(async (client) => {
     await client.query(

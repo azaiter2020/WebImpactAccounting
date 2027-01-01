@@ -6,13 +6,13 @@ import { totp } from '../../utils/totp.js';
 import { relyingParty } from './webauthn.js';
 
 describe('relyingParty', () => {
-  const env = { CORS_ORIGIN: 'https://erp.example.com', WEBAUTHN_RP_NAME: 'Impact ERP' } as never;
+  const env = { CORS_ORIGIN: 'https://erp.example.com', WEBAUTHN_RP_NAME: 'Impact Accounting System' } as never;
   it('binds keys to the web app’s host by default', () => {
-    expect(relyingParty(env)).toEqual({ id: 'erp.example.com', name: 'Impact ERP', origins: ['https://erp.example.com'] });
+    expect(relyingParty(env)).toEqual({ id: 'erp.example.com', name: 'Impact Accounting System', origins: ['https://erp.example.com'] });
   });
   it('takes a configured domain and several origins', () => {
     expect(relyingParty({ ...(env as object), WEBAUTHN_RP_ID: 'example.com', WEBAUTHN_ORIGINS: 'https://erp.example.com, https://app.example.com' } as never))
-      .toEqual({ id: 'example.com', name: 'Impact ERP', origins: ['https://erp.example.com', 'https://app.example.com'] });
+      .toEqual({ id: 'example.com', name: 'Impact Accounting System', origins: ['https://erp.example.com', 'https://app.example.com'] });
   });
 });
 
@@ -57,7 +57,7 @@ describe.skipIf(!integrationEnabled)('MFA (WebAuthn security keys)', () => {
     expect((await call(app, 'POST', '/me/mfa/webauthn/options', { body: { password: PASSWORD } })).status).toBe(401);
 
     const options = await call(app, 'POST', '/me/mfa/webauthn/options', { token: accessToken, body: { password: PASSWORD } });
-    expect(options.body).toMatchObject({ rp: { id: rp().id, name: 'Impact ERP' }, user: { name: user.email }, attestation: 'none' });
+    expect(options.body).toMatchObject({ rp: { id: rp().id, name: 'Impact Accounting System' }, user: { name: user.email }, attestation: 'none' });
     const authenticator = key();
     const registration = authenticator.register(options.body);
     const added = await call(app, 'POST', '/me/mfa/webauthn', { token: accessToken, body: { response: registration, name: 'Office key' } });

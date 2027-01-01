@@ -73,7 +73,7 @@ describe('sending email through SMTP (nodemailer)', () => {
     const transport = await createEmailTransport({ NODE_ENV: 'production', MAIL_TRANSPORT: 'smtp', SMTP_URL: url }, log);
     expect(transport?.name).toBe('smtp');
     await transport!.send({
-      from: 'Impact ERP <no-reply@impact-erp.local>', to: 'controller@example.test',
+      from: 'Impact Accounting System <no-reply@impact-erp.local>', to: 'controller@example.test',
       subject: 'Period 2026-11 has ended', text: 'Close it when ready.',
     } as never);
 

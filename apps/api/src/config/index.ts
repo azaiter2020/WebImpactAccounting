@@ -38,7 +38,7 @@ const EnvSchema = z.object({
   // host name) and WEBAUTHN_ORIGINS the web addresses allowed to use it, comma-separated
   // (default: CORS_ORIGIN). Changing the domain later makes registered keys unusable.
   WEBAUTHN_RP_ID: z.string().min(1).optional(),
-  WEBAUTHN_RP_NAME: z.string().min(1).default('Impact ERP'),
+  WEBAUTHN_RP_NAME: z.string().min(1).default('Impact Accounting System'),
   WEBAUTHN_ORIGINS: z.string().min(1).optional(),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -83,7 +83,7 @@ const EnvSchema = z.object({
   WEBHOOK_ALLOW_PRIVATE: z.enum(['true', 'false']).optional(),
   // e.g. smtps://user:password@smtp.example.com:465 (TLS is verified).
   SMTP_URL: z.string().url().optional(),
-  MAIL_FROM: z.string().default('Impact ERP <no-reply@impact-erp.local>'),
+  MAIL_FROM: z.string().default('Impact Accounting System <no-reply@impact-erp.local>'),
   // Where links in emails point; defaults to CORS_ORIGIN (the web app).
   APP_URL: z.string().url().optional(),
 

@@ -210,9 +210,9 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
       <a className="skip-link no-print" href="#main" onClick={skipToContent}>{t('menu.skip')}</a>
       <aside className={sidebarClass} aria-label={t('menu.main')} ref={drawerRef} inert={drawer && !drawerOpen} onKeyDown={onDrawerKey}>
         <div className="sidebar-top">
-          <AppLink className="brand" href="/" title="Impact ERP">
+          <AppLink className="brand" href="/" title="Impact Accounting System">
             <BrandMark />
-            <span className="brand-text">Impact ERP<small>{t('brand.tagline')}</small></span>
+            <span className="brand-text">Impact Accounting System<small>{t('brand.tagline')}</small></span>
           </AppLink>
           <button type="button" className="drawer-close" aria-label={t('menu.close')} onClick={closeDrawer}>
             <X size={18} aria-hidden="true" />

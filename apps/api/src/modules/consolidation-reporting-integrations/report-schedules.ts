@@ -75,9 +75,9 @@ export function scheduledRunEmail(facts: ScheduledRunFacts, language: 'en' | 'ar
           ? `شُغّل التقرير المجدول «${schedule}» (${report}) في ${at} بالتوقيت العالمي.`
           : `تعذّر تشغيل التقرير المجدول «${schedule}» (${report}) في ${at} بالتوقيت العالمي: ${error ?? 'لم يُسجَّل سبب'}.`,
         '',
-        ok ? `افتحه في Impact ERP: ${link}` : 'راجع الجدولة وتقريرها في Impact ERP.',
+        ok ? `افتحه في Impact Accounting System: ${link}` : 'راجع الجدولة وتقريرها في Impact Accounting System.',
         ...(attachment === null ? [] : attachment === 'too_large'
-          ? ['', 'الأرقام أكبر من أن تُرفق: افتح التشغيل في Impact ERP.']
+          ? ['', 'الأرقام أكبر من أن تُرفق: افتح التشغيل في Impact Accounting System.']
           : ['', `الأرقام مرفقة في ملف CSV (${attachment}).`]),
         '',
         'تصلك هذه الرسالة لأنك ضمن قائمة مستلمي الجدولة.',
@@ -91,9 +91,9 @@ export function scheduledRunEmail(facts: ScheduledRunFacts, language: 'en' | 'ar
         ? `The scheduled report "${schedule}" (${report}) ran at ${at} UTC.`
         : `The scheduled report "${schedule}" (${report}) could not run at ${at} UTC: ${error ?? 'no reason was recorded'}.`,
       '',
-      ok ? `Open it in Impact ERP: ${link}` : 'Check the schedule and its report in Impact ERP.',
+      ok ? `Open it in Impact Accounting System: ${link}` : 'Check the schedule and its report in Impact Accounting System.',
       ...(attachment === null ? [] : attachment === 'too_large'
-        ? ['', 'The figures are too large to attach: open the run in Impact ERP.']
+        ? ['', 'The figures are too large to attach: open the run in Impact Accounting System.']
         : ['', `The figures are attached as a CSV file (${attachment}).`]),
       '',
       'You get this email because you are on the schedule\'s recipient list.',

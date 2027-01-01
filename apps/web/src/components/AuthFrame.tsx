@@ -15,7 +15,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
       <aside className="auth-aside" aria-hidden="true">
         <div className="brand">
           <BrandMark />
-          <span>Impact ERP<small>{t('brand.tagline')}</small></span>
+          <span>Impact Accounting System<small>{t('brand.tagline')}</small></span>
         </div>
         <div className="auth-pitch">
           <span className="auth-eyebrow">{t('signIn.eyebrow')}</span>
@@ -41,7 +41,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
             <li><ShieldCheck size={18} /><span><strong>{t('signIn.feature3Title')}</strong>{t('signIn.feature3')}</span></li>
           </ul>
         </div>
-        <div className="auth-foot">© {new Date().getFullYear()} Impact ERP · {t('brand.tagline')}</div>
+        <div className="auth-foot">© {new Date().getFullYear()} Impact Accounting System · {t('brand.tagline')}</div>
       </aside>
 
       <section className="auth-main">
@@ -56,7 +56,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         </div>
         <div className="auth-mobile-brand" aria-hidden="true">
           <BrandMark />
-          <strong>Impact ERP</strong>
+          <strong>Impact Accounting System</strong>
         </div>
         <div className="auth-card">{children}</div>
       </section>

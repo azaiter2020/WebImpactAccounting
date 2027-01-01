@@ -19,7 +19,7 @@ describe('reset link', () => {
   it('marks an invitation link as a welcome', () => {
     expect(resetLink('https://erp.example', 'abc', true)).toBe('https://erp.example/reset-password#token=abc&welcome=1');
     const en = invitationEmail('en', { company: 'Acme', inviter: 'Rania Haddad', email: 'a@b.test', link: 'L' });
-    expect(en.subject).toBe('You are invited to Acme on Impact ERP');
+    expect(en.subject).toBe('You are invited to Acme on Impact Accounting System');
     expect(en.body).toContain('Rania Haddad added you to Acme');
     expect(invitationEmail('ar', { company: 'Acme', inviter: 'R', email: 'a@b.test', link: 'L' }).body).toContain('خلال 7 أيام');
   });
@@ -261,7 +261,7 @@ describe.skipIf(!integrationEnabled)('invitations', () => {
     const queued = (await data.owner.query(
       `SELECT subject FROM email_message WHERE user_id = $1 AND kind = 'user_invitation'`, [created.body.id]
     )).rows;
-    expect(queued).toEqual([{ subject: expect.stringMatching(/^You are invited to test-invite-.+ on Impact ERP$/) }]);
+    expect(queued).toEqual([{ subject: expect.stringMatching(/^You are invited to test-invite-.+ on Impact Accounting System$/) }]);
     const request = (await data.owner.query(
       `SELECT purpose, expires_at > now() + interval '6 days' AS week FROM password_reset_request WHERE user_id = $1`, [created.body.id]
     )).rows[0];

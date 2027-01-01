@@ -2,7 +2,7 @@
 
 [العربية](PILOT_SETUP.ar.md)
 
-The company fills in **Pilot company setup.xlsx**. You then load it into Impact ERP in the order below.
+The company fills in **Pilot company setup.xlsx**. You then load it into Impact Accounting System in the order below.
 **Pilot company setup - example.xlsx** shows a filled-in file for an invented company.
 
 The workbook holds salaries and bank details. Keep it off shared folders, and never put a password in it.

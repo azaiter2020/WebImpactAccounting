@@ -1,4 +1,4 @@
-# Impact ERP: progress
+# Impact Accounting System: progress
 
 Where the application stands, what was decided on the way, and what is left. Updated 2026-12-30.
 Older detail per task is in [the task register](phase-1/02_TASK_REGISTER.md).
@@ -80,4 +80,4 @@ relies on one. The Arabic wording has not been read by an Arabic-speaking accoun
 
 - Lebanese rates and forms follow the public sources listed in [the sources document](lebanon/LEBANON_RULES_PUBLIC_SOURCES.md).
 - Total units are whatever the company counts (kilometres, hours, pieces); the application stores the number, not its unit.
-- The product name stays "Impact ERP" until it is decided.
+- The product is called Impact Accounting System (IAS), decided on 2027-01-01. On screens the full name is used, because IAS also stands for the International Accounting Standards the reports follow. Names inside the system (database, containers, packages) keep `impact-erp`.

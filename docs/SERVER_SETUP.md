@@ -1,6 +1,6 @@
 # Setting up a server
 
-For the person who installs and looks after Impact ERP on a server. Everything runs in Docker, from
+For the person who installs and looks after Impact Accounting System on a server. Everything runs in Docker, from
 `docker/docker-compose.yml`. Run the commands from the project folder.
 
 You need: a Linux server with Docker and Node.js 22, a domain name that points to it with ports 80 and 443

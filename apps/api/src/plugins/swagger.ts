@@ -24,11 +24,11 @@ async function swaggerPlugin(fastify: FastifyInstance) {
     },
     openapi: {
       info: {
-        title: 'Impact ERP API',
+        title: 'Impact Accounting System API',
         description: 'Enterprise Resource Planning API',
         version: '1.0.0',
         contact: {
-          name: 'Impact ERP',
+          name: 'Impact Accounting System',
           email: 'api@impact-erp.com',
         },
       },

@@ -1,4 +1,4 @@
-# Impact ERP
+# Impact Accounting System (IAS)
 
 A complete, international-ready enterprise resource planning platform with Lebanon as the first localization target.
 
@@ -190,7 +190,7 @@ impact-erp/
 
 ## License
 
-Proprietary - Impact ERP
+Proprietary - Impact Accounting System
 
 ## Phase Status
 
