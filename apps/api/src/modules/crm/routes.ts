@@ -28,9 +28,9 @@ const LIST_LIMIT = 1000;
 type Row = Record<string, unknown>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: Row[] }> };
 
-const EntityParams = z.object({ entityId: z.string().uuid() });
-const IdParams = EntityParams.extend({ id: z.string().uuid() });
-const QuotationParams = IdParams.extend({ quotationId: z.string().uuid() });
+const EntityParams = z.object({ entityId: z.guid() });
+const IdParams = EntityParams.extend({ id: z.guid() });
+const QuotationParams = IdParams.extend({ quotationId: z.guid() });
 
 const userName = (column: string) =>
   `(SELECT COALESCE(NULLIF(trim(concat_ws(' ', u.profile->>'firstName', u.profile->>'lastName')), ''), u.email) FROM "user" u WHERE u.id = ${column})`;

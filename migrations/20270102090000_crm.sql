@@ -119,7 +119,7 @@ INSERT INTO role_permission (role_id, permission_id, scope_type, scope_id, grant
 SELECT r.id, p.id, 'GLOBAL', '00000000-0000-0000-0000-000000000000', r.id, NOW()
 FROM role r
 JOIN permission p ON p.module = 'crm' AND (
-  (p.action = 'pipeline.read' AND r.name IN ('tenant_admin', 'sales_officer', 'finance_director', 'executive', 'auditor')) OR
+  (p.action = 'pipeline.read' AND r.name IN ('tenant_admin', 'sales_officer', 'finance_director', 'executive', 'auditor', 'external_auditor')) OR
   (p.action = 'pipeline.manage' AND r.name IN ('tenant_admin', 'sales_officer')))
 WHERE r.is_system AND r.tenant_id IS NULL
 ON CONFLICT DO NOTHING;

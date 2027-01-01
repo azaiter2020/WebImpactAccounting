@@ -77,6 +77,8 @@ describe.skipIf(!integrationEnabled)('customer relations', () => {
     expect((await across('crm/leads')).body.leads).toEqual([]);
     // Nobody from another company, and nobody who cannot open the screens, can be put in charge.
     for (const who of ['stranger', 'clerk']) expect((await crm('POST', 'leads', { name: 'X', ownerId: id[who] })).body.code).toBe('crm_person_unknown');
+    // Ids of accounts made before the strict format are ids too, as everywhere in the API.
+    expect((await crm('POST', 'leads', { name: 'X', ownerId: '33333333-3333-3333-3333-333333333333' })).body.code).toBe('crm_person_unknown');
     const people = (await crm('GET', 'people')).body.people.map((p: { id: string }) => p.id).sort();
     expect(people).toEqual([id['admin'], id['sales'], id['auditor']].sort());
   });

@@ -25,7 +25,7 @@ export const LeadBody = z.object({
   status: z.enum(['NEW', 'CONTACTED', 'QUALIFIED', 'LOST']).default('NEW'),
   lostReason: text(500),
   /** Left out: whoever adds it; on a change, the owner stays. */
-  ownerId: z.string().uuid().optional(),
+  ownerId: z.guid().optional(),
 });
 export const LeadCreate = LeadBody.extend({
   /** Empty: the next number of the company's series. */
@@ -34,11 +34,11 @@ export const LeadCreate = LeadBody.extend({
 
 /** An existing customer, or the terms of a new one named after the lead. */
 export const ConvertBody = z.object({
-  customerId: z.string().uuid().optional(),
+  customerId: z.guid().optional(),
   code: z.string().trim().max(50).default(''),
   currency: z.string().length(3).toUpperCase().optional(),
   paymentTermDays: z.number().int().min(0).max(3650).default(0),
-  accountId: z.string().uuid().optional(),
+  accountId: z.guid().optional(),
 });
 
 export const OpportunityBody = z.object({
@@ -49,13 +49,13 @@ export const OpportunityBody = z.object({
   note: text(2000),
   stage: z.enum(STAGES).default('NEW'),
   lostReason: text(500),
-  ownerId: z.string().uuid().optional(),
+  ownerId: z.guid().optional(),
 });
 export const OpportunityCreate = OpportunityBody.extend({
   number: z.string().trim().max(50).default(''),
   /** One of the two: who might buy. It stays. */
-  leadId: z.string().uuid().optional(),
-  customerId: z.string().uuid().optional(),
+  leadId: z.guid().optional(),
+  customerId: z.guid().optional(),
 });
 
 export const ActivityBody = z.object({
@@ -66,17 +66,17 @@ export const ActivityBody = z.object({
   day: isoDate,
   done: z.boolean(),
   /** Who is to do it (or did it). Left out: whoever adds it. */
-  assignedTo: z.string().uuid().optional(),
+  assignedTo: z.guid().optional(),
 });
 export const ActivityCreate = ActivityBody.extend({
-  leadId: z.string().uuid().optional(),
-  opportunityId: z.string().uuid().optional(),
-  customerId: z.string().uuid().optional(),
+  leadId: z.guid().optional(),
+  opportunityId: z.guid().optional(),
+  customerId: z.guid().optional(),
 });
 export const ActivityQuery = z.object({
-  leadId: z.string().uuid().optional(),
-  opportunityId: z.string().uuid().optional(),
-  customerId: z.string().uuid().optional(),
+  leadId: z.guid().optional(),
+  opportunityId: z.guid().optional(),
+  customerId: z.guid().optional(),
 });
 
 const id = z.string();

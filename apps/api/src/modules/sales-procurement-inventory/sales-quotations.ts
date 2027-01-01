@@ -37,7 +37,7 @@ const QuotationSchema = z.object({
   lines: z.array(OrderLineSchema).min(1).max(500),
   idempotencyKey: z.string().min(1).max(255),
   /** The customer's opportunity it is made for (crm/routes.ts). */
-  opportunityId: z.string().uuid().optional(),
+  opportunityId: z.guid().optional(),
 });
 const ChangeSchema = QuotationSchema.omit({ idempotencyKey: true, opportunityId: true });
 const AcceptSchema = z.object({
