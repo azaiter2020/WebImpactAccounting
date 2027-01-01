@@ -29,6 +29,7 @@ export function OrderPrintScreen({ kind }: { kind: Kind }) {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [error, setError] = useState('');
   const [pdfBusy, setPdfBusy] = useState(false);
+  const hasWarehouses = can(access, 'readWarehouses');
   const maySend = can(access, kind === 'ap' ? 'createPurchaseOrder' : 'createSalesOrder');
 
   useEffect(() => { setOrderId(new globalThis.URLSearchParams(globalThis.location.search).get('id')); }, []);
@@ -41,7 +42,7 @@ export function OrderPrintScreen({ kind }: { kind: Kind }) {
         getOrder(token, entityId, kind, orderId),
         loadSeller(token, entityId),
         listParties(token, entityId, kind) as Promise<PrintParty[]>,
-        can(access, 'readWarehouses') ? listWarehouses(token, entityId).catch(() => [] as Warehouse[]) : Promise.resolve([] as Warehouse[]),
+        hasWarehouses ? listWarehouses(token, entityId).catch(() => [] as Warehouse[]) : Promise.resolve([] as Warehouse[]),
       ]);
       if (!current) return;
       setOrder(o);
@@ -50,7 +51,7 @@ export function OrderPrintScreen({ kind }: { kind: Kind }) {
       setWarehouses(places);
     })().catch((e: unknown) => { if (current) setError(errorText(e, t, t('fail.loadTheOrder'))); });
     return () => { current = false; };
-  }, [token, entityId, kind, orderId, t]);
+  }, [token, entityId, hasWarehouses, kind, orderId, t]);
 
   const doc = order && company ? orderDocument(order, company, party, warehouses, locale) : null;
   const title = t(`oprint.${kind}.title`);
