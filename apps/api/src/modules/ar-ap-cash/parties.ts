@@ -130,7 +130,7 @@ const AssignAccountSchema = z.object({
   partyIds: z.array(z.string().uuid()).min(1).max(1000).optional(),
 });
 
-class Refused extends Error {
+export class Refused extends Error {
   constructor(readonly status: number, message: string, readonly code?: string, readonly details?: RefusalDetails) { super(message); }
 }
 
@@ -139,23 +139,25 @@ type CreateBody = z.infer<typeof CreateSchema.customer> & z.infer<typeof CreateS
 type UpdateBody = z.infer<typeof UpdateSchema.customer> & z.infer<typeof UpdateSchema.supplier>;
 type EntityRoute = { Params: { entityId: string } };
 
-export async function partyRoutes(fastify: FastifyInstance) {
-  /** Refuses an account that is not the entity's active control account of the right type. */
-  async function checkAccount(kind: Kind, entityId: string, accountId: string) {
-    const found = await fastify.pg.query(
-      `SELECT a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
-       WHERE a.id = $1 AND c.legal_entity_id = $2`,
-      [accountId, entityId]
-    );
-    const account = found.rows[0];
-    const s = SHAPE[kind];
-    if (!account) throw new Refused(400, `The ${s.account} account is not an account of this entity`, 'control_account_other', { controlKind: s.account });
-    if (!account.is_active) throw new Refused(400, `The ${s.account} account ${account.code} is not active`, 'control_account_inactive', { controlKind: s.account, account: account.code });
-    if (account.account_type !== s.accountType) {
-      throw new Refused(400, `The ${s.account} account ${account.code} must be ${s.accountType === 'ASSET' ? 'an asset' : 'a liability'} account`,
-        s.accountType === 'ASSET' ? 'control_account_not_asset' : 'control_account_not_liability', { controlKind: s.account, account: account.code });
-    }
+/** Refuses an account that is not the entity's active control account of the right type. */
+export async function checkControlAccount(fastify: FastifyInstance, kind: Kind, entityId: string, accountId: string) {
+  const found = await fastify.pg.query(
+    `SELECT a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
+     WHERE a.id = $1 AND c.legal_entity_id = $2`,
+    [accountId, entityId]
+  );
+  const account = found.rows[0];
+  const s = SHAPE[kind];
+  if (!account) throw new Refused(400, `The ${s.account} account is not an account of this entity`, 'control_account_other', { controlKind: s.account });
+  if (!account.is_active) throw new Refused(400, `The ${s.account} account ${account.code} is not active`, 'control_account_inactive', { controlKind: s.account, account: account.code });
+  if (account.account_type !== s.accountType) {
+    throw new Refused(400, `The ${s.account} account ${account.code} must be ${s.accountType === 'ASSET' ? 'an asset' : 'a liability'} account`,
+      s.accountType === 'ASSET' ? 'control_account_not_asset' : 'control_account_not_liability', { controlKind: s.account, account: account.code });
   }
+}
+
+export async function partyRoutes(fastify: FastifyInstance) {
+  const checkAccount = (kind: Kind, entityId: string, accountId: string) => checkControlAccount(fastify, kind, entityId, accountId);
 
   async function checkCurrency(request: FastifyRequest, currency: string | null | undefined) {
     if (!currency) return;

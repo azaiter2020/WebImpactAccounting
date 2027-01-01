@@ -70,6 +70,8 @@ const SERIES = {
   BOM: { table: 'bom', column: 'code', prefix: 'BOM-', digits: 4 },
   ASSET_CATEGORY: { table: 'asset_category', column: 'code', prefix: 'AC-', digits: 3 },
   CASH_ACCOUNT: { table: 'cash_account', column: 'code', prefix: 'CASH-', digits: 3 },
+  LEAD: { table: 'crm_lead', column: 'lead_number', prefix: 'L-' },
+  OPPORTUNITY: { table: 'crm_opportunity', column: 'opportunity_number', prefix: 'OP-' },
 } satisfies Record<string, Kind>;
 export type SeriesType = keyof typeof SERIES;
 export const SERIES_TYPES = Object.keys(SERIES) as [SeriesType, ...SeriesType[]];
@@ -205,7 +207,7 @@ const READERS = ['ar.series.manage', 'ar.invoice.create', 'ar.invoice.read',
   'purchase.requisition.create', 'cash.transfer.create', 'ap.claim.pay',
   'inventory.count.manage', 'inventory.landed_cost.create', 'manufacturing.order.create', 'payroll.run.create', 'assets.verification.manage', 'payroll.employee.manage', 'ar.customer.create', 'ap.supplier.create', 'inventory.item.create', 'assets.asset.create', 'projects.project.manage',
   'ap.invoice.create', 'inventory.warehouse.manage', 'sales.price.manage', 'manufacturing.bom.manage', 'assets.category.manage', 'cash.account.manage',
-  'accounting.amortization.manage', 'accounting.recurring.manage', 'ar.recurring.manage', 'ap.recurring.manage'];
+  'accounting.amortization.manage', 'accounting.recurring.manage', 'ar.recurring.manage', 'ap.recurring.manage', 'crm.pipeline.manage'];
 
 export async function documentSeriesRoutes(fastify: FastifyInstance): Promise<void> {
   const pg = fastify.pg as unknown as Queryable;

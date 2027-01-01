@@ -331,6 +331,8 @@ export class TestData {
           SELECT l.id FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id WHERE o.tenant_id = ANY($1::uuid[]))`, [this.tenants]);
         // Quotations name sales orders and items: clear them (and their lines) before both.
         await this.owner.query('DELETE FROM sales_quotation WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
+        // Customer relations name customers and each other: activities, then opportunities, then leads.
+        for (const table of ['crm_activity', 'crm_opportunity', 'crm_lead']) await this.owner.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [this.tenants]);
         await this.owner.query('DELETE FROM purchase_requisition WHERE tenant_id = ANY($1::uuid[])', [this.tenants]);
         // Price lists name items, and customers name price lists: unlink the customers, then clear the lists (and their prices).
         await this.owner.query('UPDATE customer SET price_list_id = NULL WHERE tenant_id = ANY($1::uuid[]) AND price_list_id IS NOT NULL', [this.tenants]);

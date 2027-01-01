@@ -7,6 +7,7 @@ import { runScheduledFxRevaluation } from '../modules/accounting/fx-revaluation.
 import { processManagementReportRun, resumeInterruptedRuns } from '../modules/consolidation-reporting-integrations/management-report-run.js';
 import { emailScheduledRun, runDueSchedules } from '../modules/consolidation-reporting-integrations/report-schedules.js';
 import { deliverDueWebhooks, dispatchOutbox, httpTransport } from '../modules/consolidation-reporting-integrations/webhooks.js';
+import { runFollowUpReminders } from '../modules/crm/follow-ups.js';
 import { runPeriodCloseReminders } from '../modules/notifications/period-close-reminders.js';
 import { configuredRateProvider, runRateFeed } from '../modules/platform/rate-feed.js';
 import { RATE_FEED_SCHEDULE, feedSetting } from '../modules/platform/rate-feed-routes.js';
@@ -42,6 +43,7 @@ async function scheduleJobs(boss: PgBoss): Promise<void> {
   // A payroll run posts its own accrual (payroll.ts); the old nightly accrual job did nothing.
   await boss.unschedule('payroll_accrual').catch(() => undefined);
   await boss.schedule('period_close_reminder', '0 9 * * 1-5', {});
+  await boss.schedule('crm_follow_ups', '0 8 * * *', {});
   await boss.schedule('email_delivery', '*/5 * * * *', {});
   await boss.schedule('report_schedule_tick', '* * * * *', {});
   await boss.schedule('recurring_journals', '30 1 * * *', {});
@@ -71,6 +73,7 @@ async function queuePlugin(fastify: FastifyInstance) {
     'email_delivery',
     'report_run',
     'report_schedule_tick',
+    'crm_follow_ups',
     'recurring_journals',
     'journal_auto_reversals',
     'amortization',
@@ -123,6 +126,13 @@ async function queuePlugin(fastify: FastifyInstance) {
     const results = await runPeriodCloseReminders(fastify, { today });
     fastify.log.info({ today, reminded: results.filter((r) => r.outcome === 'reminded').length, results }, 'Period close reminders done');
     if (results.some((r) => r.emailed)) await boss.send('email_delivery', {});
+  }));
+
+  // Each morning: reminds people of the customer follow-ups they have to do (crm/follow-ups.ts).
+  boss.work('crm_follow_ups', eachJob(async (data: { today?: string }) => {
+    const today = data?.today ?? businessToday();
+    const results = await runFollowUpReminders(fastify, { today });
+    if (results.length > 0) fastify.log.info({ today, results }, 'Follow-up reminders done');
   }));
 
   // Sends the queued emails (email_message), and retries failed ones. Without a
