@@ -35,7 +35,7 @@ export function confirmationEmail(language: string | undefined, link: string, em
     return {
       subject: 'تأكيد بريدك الإلكتروني',
       body: [
-        `لتأكيد أن ${email} هو بريدك في Impact ERP افتح هذا الرابط خلال ${CONFIRM_HOURS} ساعة:`,
+        `لتأكيد أن ${email} هو بريدك في Impact Accounting System افتح هذا الرابط خلال ${CONFIRM_HOURS} ساعة:`,
         link,
         '',
         'إن لم تطلب ذلك فتجاهل هذه الرسالة.',
@@ -45,7 +45,7 @@ export function confirmationEmail(language: string | undefined, link: string, em
   return {
     subject: 'Confirm your email address',
     body: [
-      `To confirm that ${email} is your address in Impact ERP, open this link within ${CONFIRM_HOURS} hours:`,
+      `To confirm that ${email} is your address in Impact Accounting System, open this link within ${CONFIRM_HOURS} hours:`,
       link,
       '',
       'If you did not ask, ignore this email.',

@@ -61,7 +61,7 @@ async function send(subject: string, text: string) {
   if (!alertEmail || !smtpUrl) return;
   const transport = nodemailer.createTransport(smtpUrl);
   try {
-    await transport.sendMail({ from: setting('MAIL_FROM') ?? 'Impact ERP <no-reply@impact-erp.local>', to: alertEmail, subject, text });
+    await transport.sendMail({ from: setting('MAIL_FROM') ?? 'Impact Accounting System <no-reply@impact-erp.local>', to: alertEmail, subject, text });
   } finally {
     transport.close();
   }
@@ -71,7 +71,7 @@ async function main() {
   const canSend = Boolean(alertEmail && smtpUrl);
   if (process.argv.includes('--test')) {
     if (!canSend) throw new Error('Set MAIL_TRANSPORT=smtp, SMTP_URL and ALERT_EMAIL first');
-    await send('Impact ERP: test alert', `Server: ${site}\n\nAlerts from this server reach you.`);
+    await send('Impact Accounting System: test alert', `Server: ${site}\n\nAlerts from this server reach you.`);
     log(`Test email sent to ${alertEmail}`);
     return;
   }

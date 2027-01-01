@@ -1,6 +1,6 @@
 <div dir="rtl">
 
-# استخدام نظام Impact ERP
+# استخدام نظام Impact Accounting System (IAS)
 
 [English](USER_GUIDE.md)
 

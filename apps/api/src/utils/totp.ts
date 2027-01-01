@@ -75,7 +75,7 @@ export function totpStep(secretBase32: string, code: string, timeMs = Date.now()
   return step;
 }
 
-export function buildOtpauthUrl(secretBase32: string, accountName: string, issuer = 'ImpactERP'): string {
+export function buildOtpauthUrl(secretBase32: string, accountName: string, issuer = 'Impact Accounting System'): string {
   const label = encodeURIComponent(`${issuer}:${accountName}`);
   return `otpauth://totp/${label}?secret=${secretBase32}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }

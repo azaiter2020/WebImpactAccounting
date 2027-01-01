@@ -18,7 +18,7 @@ test('the first Tab stop skips the menu and moves to the screen', async ({ page 
 
 test('the tab is named after the screen, in the language shown', async ({ page }) => {
   await openApp(page, '/journals');
-  await expect(page).toHaveTitle(/^Journals? .*Impact ERP$/);
+  await expect(page).toHaveTitle(/^Journals? .*Impact Accounting System$/);
 });
 
 test('a keyboard user sees which button has the focus', async ({ page }) => {
@@ -77,12 +77,12 @@ test('a menu link opens its screen without loading the app again', async ({ page
   await page.evaluate(() => { (globalThis as unknown as { kept: boolean }).kept = true; });
   await page.locator('aside.sidebar a[href="/accounts"]').click();
   await expect(page).toHaveURL(/\/accounts$/);
-  await expect(page).toHaveTitle('Chart of accounts · Impact ERP');
+  await expect(page).toHaveTitle('Chart of accounts · Impact Accounting System');
   await expect(page.locator('main table')).toBeVisible();
   expect(await page.evaluate(() => (globalThis as unknown as { kept?: boolean }).kept)).toBe(true);
   // Back to where they came from, and by the search.
   await page.goBack();
-  await expect(page).toHaveTitle(/^Journals? .*Impact ERP$/);
+  await expect(page).toHaveTitle(/^Journals? .*Impact Accounting System$/);
   await page.keyboard.press('Control+k');
   await page.getByRole('dialog').getByRole('combobox').fill('Chart of accounts');
   await page.keyboard.press('Enter');

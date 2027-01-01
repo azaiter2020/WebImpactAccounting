@@ -20,12 +20,12 @@ describe('monitor alerts', () => {
     const state: MonitorState = new Map();
     const alerts = rounds(state, DOWN, 10);
     expect(alerts.map(Boolean)).toEqual([false, false, true, false, false, false, false, false, false, false]);
-    expect(alerts[2]!.subject).toBe('Impact ERP: problem with API');
+    expect(alerts[2]!.subject).toBe('Impact Accounting System: problem with API');
     expect(alerts[2]!.text).toContain('- API: does not answer (since 2026-12-29 10:00 UTC)');
     expect(anythingDown(state)).toBe(true);
 
     const [over, quiet] = rounds(state, UP, 2, START + 10 * MINUTE);
-    expect(over!.subject).toBe('Impact ERP: working again: API');
+    expect(over!.subject).toBe('Impact Accounting System: working again: API');
     expect(quiet).toBeNull();
     expect(anythingDown(state)).toBe(false);
   });
@@ -54,7 +54,7 @@ describe('monitor alerts', () => {
     const both = [...DOWN, { name: 'Worker', problem: 'does not answer' }];
     const later = [1, 2, 3].map((i) => assess(state, both, told + (24 * 60 + i) * MINUTE, 'x'));
     expect(later.map(Boolean)).toEqual([false, false, true]);
-    expect(later[2]!.subject).toBe('Impact ERP: problem with API, Worker');
+    expect(later[2]!.subject).toBe('Impact Accounting System: problem with API, Worker');
   });
 });
 

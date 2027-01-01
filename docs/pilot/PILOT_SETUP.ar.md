@@ -4,7 +4,7 @@
 
 [English](PILOT_SETUP.md)
 
-تملأ الشركة ملف **Pilot company setup.ar.xlsx**، ثم تحمّله أنت إلى Impact ERP بالترتيب المبيّن أدناه.
+تملأ الشركة ملف **Pilot company setup.ar.xlsx**، ثم تحمّله أنت إلى Impact Accounting System بالترتيب المبيّن أدناه.
 أما **Pilot company setup - example.ar.xlsx** فهو الملف نفسه معبّأ لشركة وهمية.
 
 يحتوي الملف على الرواتب وبيانات الحسابات المصرفية. لا تضعه في مجلدات مشتركة، ولا تكتب فيه أي كلمة مرور.

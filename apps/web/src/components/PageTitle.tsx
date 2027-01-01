@@ -2,7 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 
-const APP_TITLE = 'Impact ERP';
+const APP_TITLE = 'Impact Accounting System';
 let shown = '';
 const listeners = new Set<() => void>();
 function show(title: string) {

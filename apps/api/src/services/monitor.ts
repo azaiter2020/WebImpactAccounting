@@ -60,7 +60,7 @@ export function assess(state: MonitorState, results: CheckResult[], now: number,
   if (!isNew && over.length === 0) return null;
   const names = (lines: string[]) => lines.map((line) => line.slice(0, line.indexOf(':'))).join(', ');
   return {
-    subject: down.length > 0 ? `Impact ERP: problem with ${names(down)}` : `Impact ERP: working again: ${names(over)}`,
+    subject: down.length > 0 ? `Impact Accounting System: problem with ${names(down)}` : `Impact Accounting System: working again: ${names(over)}`,
     text: [
       `Server: ${site}`,
       ...(down.length > 0 ? ['', 'Not working:', ...down.map((line) => `- ${line}`)] : []),

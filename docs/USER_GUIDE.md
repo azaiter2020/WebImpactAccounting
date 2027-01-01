@@ -1,4 +1,4 @@
-# Using Impact ERP
+# Using Impact Accounting System (IAS)
 
 [العربية](USER_GUIDE.ar.md)
 

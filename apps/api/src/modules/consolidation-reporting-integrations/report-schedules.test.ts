@@ -36,7 +36,7 @@ describe('a scheduled run\'s email', () => {
     const ar = scheduledRunEmail(facts, 'ar');
     expect(ar.subject).toBe('التقرير جاهز: Daily balance sheet');
     expect(ar.body).toContain('شُغّل التقرير المجدول «Morning BS» (Daily balance sheet) في 2026-12-22 06:00 بالتوقيت العالمي.');
-    expect(ar.body).toContain('افتحه في Impact ERP: https://erp.test/reports/custom');
+    expect(ar.body).toContain('افتحه في Impact Accounting System: https://erp.test/reports/custom');
     expect(ar.body).toContain('الأرقام مرفقة في ملف CSV (bs.csv).');
     const failed = scheduledRunEmail({ ...facts, ok: false, error: null, attachment: null }, 'ar');
     expect(failed.subject).toBe('تعذّر تشغيل التقرير: Daily balance sheet');
@@ -301,6 +301,14 @@ describe.skipIf(!integrationEnabled)('report schedules', () => {
     });
 
     it('runs a key ratios report on a schedule and attaches its ratios as a CSV file', async () => {
+      // The run is for the day it happens, which the company's 2026 calendar does not cover from 2027 on.
+      const year = new Date().getUTCFullYear();
+      if (year > 2026) {
+        await data.owner.query(
+          `WITH calendar AS (INSERT INTO fiscal_calendar (legal_entity_id, name, year, start_date, end_date)
+              VALUES ($1, 'FY' || $2::int, $2::int, make_date($2::int, 1, 1), make_date($2::int, 12, 31)) RETURNING id, start_date, end_date)
+           INSERT INTO period (fiscal_calendar_id, period_number, start_date, end_date, state) SELECT id, 1, start_date, end_date, 'OPEN' FROM calendar`, [T.entityId, year]);
+      }
       const kpiDefinition = await call(app, 'POST', '/reports/definitions', { token: adminToken, body: {
         code: 'KPI-MONTHLY', name: 'Monthly ratios', reportType: 'KPI', legalEntityId: T.entityId, layout: {},
       } });

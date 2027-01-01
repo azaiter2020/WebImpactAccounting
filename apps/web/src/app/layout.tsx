@@ -10,7 +10,7 @@ import { THEME_COOKIE, themeOr } from '../lib/theme';
 import './globals.css';
 
 export const metadata: Metadata = {
-  description: 'Accounts receivable, accounts payable and cash management',
+  description: 'Accounting, stock and payroll',
   // A private system: search engines have nothing to list.
   robots: { index: false, follow: false },
 };

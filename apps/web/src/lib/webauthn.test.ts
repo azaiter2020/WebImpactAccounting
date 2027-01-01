@@ -34,7 +34,7 @@ describe('options for the browser', () => {
 
   it('turns the registration challenge, user id and keys already added into bytes', () => {
     const options = creationOptions({
-      challenge: 'AQID', rp: { name: 'Impact ERP', id: 'erp.example' }, user: { id: 'BgcI', name: 'a@b.c', displayName: 'a@b.c' },
+      challenge: 'AQID', rp: { name: 'Impact Accounting System', id: 'erp.example' }, user: { id: 'BgcI', name: 'a@b.c', displayName: 'a@b.c' },
       excludeCredentials: [{ id: 'CQ', type: 'public-key' }],
     });
     expect([...options.user.id]).toEqual([6, 7, 8]);
