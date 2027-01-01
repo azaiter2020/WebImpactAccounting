@@ -1,6 +1,6 @@
 'use client';
 
-import { Contact, CirclePause, Download, FileText, Pencil, Plus, Printer, Search, Truck, Upload, Users } from 'lucide-react';
+import { Contact, CirclePause, Download, FileText, Pencil, Plus, Printer, Search, Truck, Upload, MessagesSquare, Users } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
@@ -10,6 +10,7 @@ import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
 import { PageHeader } from './PageHeader';
+import { CustomerActivitiesPanel } from './CrmActivities';
 import { PartyContactsPanel } from './PartyContacts';
 import { PartyImportPanel } from './PartyImportPanel';
 import { PartyHold } from './PartyHold';
@@ -57,6 +58,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const [importing, setImporting] = useState(false);
   /** The party whose contacts are open. */
   const [contactsOf, setContactsOf] = useState<PartyRecord | null>(null);
+  /** The customer whose calls and follow-ups are open (?activities= from a follow-up). */
+  const [activitiesOf, setActivitiesOf] = useState<string | null>(null);
+  useEffect(() => { if (kind === 'ar') setActivitiesOf(new globalThis.URLSearchParams(globalThis.location.search).get('activities')); }, [kind]);
   /** The party whose hold is open, for someone who may change the hold but not the party. */
   const [holdOfId, setHoldOfId] = useState<string | null>(null);
   /** The account chosen for the parties that have none. */
@@ -65,6 +69,8 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const canCreate = can(access, kind === 'ar' ? 'createCustomer' : 'createSupplier');
   const canEdit = can(access, kind === 'ar' ? 'editCustomer' : 'editSupplier');
   const canHold = can(access, kind === 'ar' ? 'holdCustomer' : 'holdSupplier');
+  const canActivities = kind === 'ar' && can(access, 'readCrm');
+  const active = canActivities ? records.find((r) => r.id === activitiesOf) : undefined;
   const holding = !canEdit && canHold ? records.find((r) => r.id === holdOfId) : undefined;
   // The customer or supplier series: one added without a code takes its next code.
   const [added, setAdded] = useState(0);
@@ -353,6 +359,11 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
             onClose={() => setContactsOf(null)} /></div>
         )}
 
+        {active && entityId && (
+          <div className="no-print"><CustomerActivitiesPanel key={active.id} token={token} entityId={entityId} canManage={can(access, 'manageCrm')}
+            customer={{ id: active.id, code: active.code, name: locale === 'ar' && active.name_ar ? active.name_ar : active.name }} onClose={() => setActivitiesOf(null)} /></div>
+        )}
+
         <section className="panel">
           <div className="toolbar">
             <h2>{t(`party.${kind}.list`)} <span className="tab-count">{shown.length}</span></h2>
@@ -405,7 +416,10 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                     <td><span className={r.is_active ? 'state state-open' : 'state state-future'}>{r.is_active ? t('party.active') : t('party.inactive')}</span>
                       {holdOf(r, kind).held && <span className="tag warn" title={holdOf(r, kind).reason ?? undefined}>{t(`hold.${kind}.tag`)}</span>}</td>
                     <td className="row-actions no-print"><button className="icon-button" type="button" onClick={() => setContactsOf(contactsOf?.id === r.id ? null : r)}
-                      aria-pressed={contactsOf?.id === r.id} title={t('pcon.open', { name: r.name })} aria-label={t('pcon.open', { name: r.name })}><Users size={16} aria-hidden="true" /></button>{canStatement && (
+                      aria-pressed={contactsOf?.id === r.id} title={t('pcon.open', { name: r.name })} aria-label={t('pcon.open', { name: r.name })}><Users size={16} aria-hidden="true" /></button>{canActivities && (
+                      <button className="icon-button" type="button" aria-pressed={activitiesOf === r.id} title={t('crm.act.open', { name: r.name })} aria-label={t('crm.act.open', { name: r.name })}
+                        onClick={() => setActivitiesOf(activitiesOf === r.id ? null : r.id)}><MessagesSquare size={16} aria-hidden="true" /></button>
+                    )}{canStatement && (
                       <Link className="icon-button" href={statementHref(kind, r.id)} title={t('stmt.open', { name: r.name })} aria-label={t('stmt.open', { name: r.name })}><FileText size={16} aria-hidden="true" /></Link>
                     )}{canEdit && (
                       <button className="icon-button" type="button" onClick={() => open(r)} title={t('party.edit', { code: r.code })} aria-label={t('party.edit', { code: r.code })}><Pencil size={16} aria-hidden="true" /></button>

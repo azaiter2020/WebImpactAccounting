@@ -6716,6 +6716,634 @@
    ]
   }
  },
+ "GET /api/v1/entities/{entityId}/crm/activities": {
+  "parameters": [
+   "path:entityId",
+   "query:customerId?",
+   "query:leadId?",
+   "query:opportunityId?"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "activities",
+    "activities[].assignedName",
+    "activities[].assignedTo",
+    "activities[].createdAt",
+    "activities[].createdBy",
+    "activities[].createdByName",
+    "activities[].day",
+    "activities[].details",
+    "activities[].done",
+    "activities[].doneAt",
+    "activities[].id",
+    "activities[].kind",
+    "activities[].subject",
+    "activities[].subject.id",
+    "activities[].subject.name",
+    "activities[].subject.number",
+    "activities[].subject.type",
+    "activities[].summary"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "POST /api/v1/entities/{entityId}/crm/activities": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "assignedTo?",
+   "customerId?",
+   "day",
+   "details?",
+   "done",
+   "kind",
+   "leadId?",
+   "opportunityId?",
+   "summary"
+  ],
+  "responses": {
+   "201": [
+    "assignedName",
+    "assignedTo",
+    "createdAt",
+    "createdBy",
+    "createdByName",
+    "day",
+    "details",
+    "done",
+    "doneAt",
+    "id",
+    "kind",
+    "subject",
+    "subject.id",
+    "subject.name",
+    "subject.number",
+    "subject.type",
+    "summary"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "PUT /api/v1/entities/{entityId}/crm/activities/{id}": {
+  "parameters": [
+   "path:entityId",
+   "path:id"
+  ],
+  "body": [
+   "assignedTo?",
+   "day",
+   "details?",
+   "done",
+   "kind",
+   "summary"
+  ],
+  "responses": {
+   "200": [
+    "assignedName",
+    "assignedTo",
+    "createdAt",
+    "createdBy",
+    "createdByName",
+    "day",
+    "details",
+    "done",
+    "doneAt",
+    "id",
+    "kind",
+    "subject",
+    "subject.id",
+    "subject.name",
+    "subject.number",
+    "subject.type",
+    "summary"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "DELETE /api/v1/entities/{entityId}/crm/activities/{id}": {
+  "parameters": [
+   "path:entityId",
+   "path:id"
+  ],
+  "body": null,
+  "responses": {
+   "200": []
+  }
+ },
+ "GET /api/v1/entities/{entityId}/crm/follow-ups": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "activities",
+    "activities[].assignedName",
+    "activities[].assignedTo",
+    "activities[].createdAt",
+    "activities[].createdBy",
+    "activities[].createdByName",
+    "activities[].day",
+    "activities[].details",
+    "activities[].done",
+    "activities[].doneAt",
+    "activities[].id",
+    "activities[].kind",
+    "activities[].subject",
+    "activities[].subject.id",
+    "activities[].subject.name",
+    "activities[].subject.number",
+    "activities[].subject.type",
+    "activities[].summary"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/crm/leads": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "leads",
+    "leads[].contactName",
+    "leads[].createdAt",
+    "leads[].customerCode",
+    "leads[].customerId",
+    "leads[].email",
+    "leads[].id",
+    "leads[].lostReason",
+    "leads[].name",
+    "leads[].nextFollowUp",
+    "leads[].note",
+    "leads[].number",
+    "leads[].ownerId",
+    "leads[].ownerName",
+    "leads[].phone",
+    "leads[].source",
+    "leads[].status"
+   ]
+  }
+ },
+ "POST /api/v1/entities/{entityId}/crm/leads": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "contactName?",
+   "email?",
+   "lostReason?",
+   "name",
+   "note?",
+   "number?",
+   "ownerId?",
+   "phone?",
+   "source?",
+   "status?"
+  ],
+  "responses": {
+   "201": [
+    "contactName",
+    "createdAt",
+    "customerCode",
+    "customerId",
+    "email",
+    "id",
+    "lostReason",
+    "name",
+    "nextFollowUp",
+    "note",
+    "number",
+    "ownerId",
+    "ownerName",
+    "phone",
+    "source",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/crm/leads/{id}": {
+  "parameters": [
+   "path:entityId",
+   "path:id"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "contactName",
+    "createdAt",
+    "customerCode",
+    "customerId",
+    "email",
+    "id",
+    "lostReason",
+    "name",
+    "nextFollowUp",
+    "note",
+    "number",
+    "ownerId",
+    "ownerName",
+    "phone",
+    "source",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "PUT /api/v1/entities/{entityId}/crm/leads/{id}": {
+  "parameters": [
+   "path:entityId",
+   "path:id"
+  ],
+  "body": [
+   "contactName?",
+   "email?",
+   "lostReason?",
+   "name",
+   "note?",
+   "ownerId?",
+   "phone?",
+   "source?",
+   "status?"
+  ],
+  "responses": {
+   "200": [
+    "contactName",
+    "createdAt",
+    "customerCode",
+    "customerId",
+    "email",
+    "id",
+    "lostReason",
+    "name",
+    "nextFollowUp",
+    "note",
+    "number",
+    "ownerId",
+    "ownerName",
+    "phone",
+    "source",
+    "status"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "POST /api/v1/entities/{entityId}/crm/leads/{id}/convert": {
+  "parameters": [
+   "path:entityId",
+   "path:id"
+  ],
+  "body": [
+   "accountId?",
+   "code?",
+   "currency?",
+   "customerId?",
+   "paymentTermDays?"
+  ],
+  "responses": {
+   "200": [
+    "customerCode",
+    "customerId",
+    "customerName",
+    "id"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/crm/opportunities": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "opportunities",
+    "opportunities[].closedAt",
+    "opportunities[].createdAt",
+    "opportunities[].currency",
+    "opportunities[].customerId",
+    "opportunities[].expectedClose",
+    "opportunities[].expectedValue",
+    "opportunities[].id",
+    "opportunities[].leadId",
+    "opportunities[].lostReason",
+    "opportunities[].nextFollowUp",
+    "opportunities[].note",
+    "opportunities[].number",
+    "opportunities[].ownerId",
+    "opportunities[].ownerName",
+    "opportunities[].partyCode",
+    "opportunities[].partyName",
+    "opportunities[].stage",
+    "opportunities[].title"
+   ]
+  }
+ },
+ "POST /api/v1/entities/{entityId}/crm/opportunities": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "currency",
+   "customerId?",
+   "expectedClose?",
+   "expectedValue?",
+   "leadId?",
+   "lostReason?",
+   "note?",
+   "number?",
+   "ownerId?",
+   "stage?",
+   "title"
+  ],
+  "responses": {
+   "201": [
+    "closedAt",
+    "createdAt",
+    "currency",
+    "customerId",
+    "expectedClose",
+    "expectedValue",
+    "id",
+    "leadId",
+    "lostReason",
+    "nextFollowUp",
+    "note",
+    "number",
+    "ownerId",
+    "ownerName",
+    "partyCode",
+    "partyName",
+    "stage",
+    "title"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/crm/opportunities/{id}": {
+  "parameters": [
+   "path:entityId",
+   "path:id"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "closedAt",
+    "createdAt",
+    "currency",
+    "customerId",
+    "expectedClose",
+    "expectedValue",
+    "id",
+    "leadId",
+    "lostReason",
+    "nextFollowUp",
+    "note",
+    "number",
+    "ownerId",
+    "ownerName",
+    "partyCode",
+    "partyName",
+    "quotations",
+    "quotations[].currency",
+    "quotations[].date",
+    "quotations[].id",
+    "quotations[].number",
+    "quotations[].status",
+    "quotations[].total",
+    "stage",
+    "title"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "PUT /api/v1/entities/{entityId}/crm/opportunities/{id}": {
+  "parameters": [
+   "path:entityId",
+   "path:id"
+  ],
+  "body": [
+   "currency",
+   "expectedClose?",
+   "expectedValue?",
+   "lostReason?",
+   "note?",
+   "ownerId?",
+   "stage?",
+   "title"
+  ],
+  "responses": {
+   "200": [
+    "closedAt",
+    "createdAt",
+    "currency",
+    "customerId",
+    "expectedClose",
+    "expectedValue",
+    "id",
+    "leadId",
+    "lostReason",
+    "nextFollowUp",
+    "note",
+    "number",
+    "ownerId",
+    "ownerName",
+    "partyCode",
+    "partyName",
+    "stage",
+    "title"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "PUT /api/v1/entities/{entityId}/crm/opportunities/{id}/quotations/{quotationId}": {
+  "parameters": [
+   "path:entityId",
+   "path:id",
+   "path:quotationId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "closedAt",
+    "createdAt",
+    "currency",
+    "customerId",
+    "expectedClose",
+    "expectedValue",
+    "id",
+    "leadId",
+    "lostReason",
+    "nextFollowUp",
+    "note",
+    "number",
+    "ownerId",
+    "ownerName",
+    "partyCode",
+    "partyName",
+    "quotations",
+    "quotations[].currency",
+    "quotations[].date",
+    "quotations[].id",
+    "quotations[].number",
+    "quotations[].status",
+    "quotations[].total",
+    "stage",
+    "title"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "DELETE /api/v1/entities/{entityId}/crm/opportunities/{id}/quotations/{quotationId}": {
+  "parameters": [
+   "path:entityId",
+   "path:id",
+   "path:quotationId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "closedAt",
+    "createdAt",
+    "currency",
+    "customerId",
+    "expectedClose",
+    "expectedValue",
+    "id",
+    "leadId",
+    "lostReason",
+    "nextFollowUp",
+    "note",
+    "number",
+    "ownerId",
+    "ownerName",
+    "partyCode",
+    "partyName",
+    "quotations",
+    "quotations[].currency",
+    "quotations[].date",
+    "quotations[].id",
+    "quotations[].number",
+    "quotations[].status",
+    "quotations[].total",
+    "stage",
+    "title"
+   ],
+   "400": [
+    "error"
+   ],
+   "404": [
+    "error"
+   ],
+   "409": [
+    "error"
+   ]
+  }
+ },
+ "GET /api/v1/entities/{entityId}/crm/people": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "people",
+    "people[].id",
+    "people[].name"
+   ]
+  }
+ },
  "GET /api/v1/entities/{entityId}/customers": {
   "parameters": [
    "path:entityId"
@@ -18759,6 +19387,7 @@
    "lines[].unitPrice",
    "lines[].warehouseId?",
    "note?",
+   "opportunityId?",
    "quotationDate",
    "quotationNumber?",
    "validUntil"

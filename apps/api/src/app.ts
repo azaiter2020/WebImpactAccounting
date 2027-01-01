@@ -23,6 +23,7 @@ import { arApCashRoutes } from './modules/ar-ap-cash/routes.js';
 import { salesProcurementInventoryRoutes } from './modules/sales-procurement-inventory/routes.js';
 import { assetsTaxPayrollProjectsRoutes } from './modules/assets-tax-payroll-projects/routes.js';
 import { consolidationReportingIntegrationsRoutes } from './modules/consolidation-reporting-integrations/routes.js';
+import { crmRoutes } from './modules/crm/routes.js';
 import { notificationRoutes } from './modules/notifications/routes.js';
 import { emailOutboxRoutes } from './modules/notifications/email-outbox.js';
 import { attachmentRoutes } from './modules/attachments/routes.js';
@@ -306,6 +307,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await fastify.register(salesProcurementInventoryRoutes, { prefix: '/api/v1' });
   await fastify.register(assetsTaxPayrollProjectsRoutes, { prefix: '/api/v1' });
   await fastify.register(consolidationReportingIntegrationsRoutes, { prefix: '/api/v1' });
+  await fastify.register(crmRoutes, { prefix: '/api/v1' });
   await fastify.register(notificationRoutes, { prefix: '/api/v1' });
   await fastify.register(emailOutboxRoutes, { prefix: '/api/v1' });
   await fastify.register(attachmentRoutes, { prefix: '/api/v1' });

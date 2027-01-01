@@ -8,6 +8,7 @@ import { parseRequest, orEmptyBody, isoDate } from '../../utils/request-validati
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { Refusal } from '../ar-ap-cash/document-posting.js';
+import { opportunityProblem } from '../crm/routes.js';
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { OrderLineSchema, orderTotals, referenceProblem } from './orders.js';
 import { AcceptedOut, EmailStateOut, OrderRefused, QuotationDetailOut, QuotationListOut, QuotationRefOut } from './order-schemas.js';
@@ -35,8 +36,10 @@ const QuotationSchema = z.object({
   note: z.string().trim().max(2000).optional(),
   lines: z.array(OrderLineSchema).min(1).max(500),
   idempotencyKey: z.string().min(1).max(255),
+  /** The customer's opportunity it is made for (crm/routes.ts). */
+  opportunityId: z.guid().optional(),
 });
-const ChangeSchema = QuotationSchema.omit({ idempotencyKey: true });
+const ChangeSchema = QuotationSchema.omit({ idempotencyKey: true, opportunityId: true });
 const AcceptSchema = z.object({
   /** Empty: the next number of the sales order series. */
   orderNumber: z.string().trim().max(100).default(''),
@@ -180,14 +183,16 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
         const existing = (await client.query('SELECT id, quotation_number, status FROM sales_quotation WHERE legal_entity_id = $1 AND idempotency_key = $2',
           [entityId, body.idempotencyKey])).rows[0];
         if (existing) return existing;
+        const mismatch = body.opportunityId ? await opportunityProblem(client, entityId, body.opportunityId, body.customerId) : null;
+        if (mismatch) throw mismatch;
         const number = body.quotationNumber || await takeSeriesNumber(client, entityId, 'SALES_QUOTATION', body.quotationDate);
         if (!number) throw new Refusal(400, refusal('quotation_number_needed', 'Give the quotation a number: the company has no numbering series for quotations'));
         const header = (await client.query(
           `INSERT INTO sales_quotation (tenant_id, legal_entity_id, customer_id, quotation_number, quotation_date, valid_until, currency,
-             subtotal, tax_amount, total_amount, note, idempotency_key, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, quotation_number, status`,
+             subtotal, tax_amount, total_amount, note, idempotency_key, created_by, opportunity_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id, quotation_number, status`,
           [tenantId, entityId, body.customerId, number, body.quotationDate, body.validUntil, body.currency,
-            Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total), body.note || null, body.idempotencyKey, userId]
+            Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total), body.note || null, body.idempotencyKey, userId, body.opportunityId ?? null]
         )).rows[0];
         await insertLines(client, 'sales_quotation_line', header.id, tenantId, entityId, linesOf(body, checked.lineAmounts));
         return header;
@@ -217,7 +222,9 @@ export async function salesQuotationRoutes(fastify: FastifyInstance) {
         if ('refused' in open) return open.refused;
         await client.query(
           `UPDATE sales_quotation SET customer_id = $2, quotation_number = COALESCE(NULLIF($3, ''), quotation_number), quotation_date = $4, valid_until = $5, currency = $6,
-             subtotal = $7, tax_amount = $8, total_amount = $9, note = $10, updated_at = now() WHERE id = $1`,
+             subtotal = $7, tax_amount = $8, total_amount = $9, note = $10,
+             -- An opportunity is one customer's: a quotation moved to another leaves it.
+             opportunity_id = CASE WHEN customer_id = $2 THEN opportunity_id END, updated_at = now() WHERE id = $1`,
           [quotationId, body.customerId, body.quotationNumber, body.quotationDate, body.validUntil, body.currency,
             Money.toString(checked.subtotal), Money.toString(checked.taxAmount), Money.toString(checked.total), body.note || null]
         );

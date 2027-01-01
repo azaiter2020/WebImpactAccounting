@@ -12,7 +12,7 @@
  * decision, so a plan does not switch anything off by itself.
  */
 export const MODULE_SWITCHES = {
-  receivables: ['ar', 'sales'],
+  receivables: ['ar', 'sales', 'crm'],
   payables: ['ap', 'purchase'],
   cash: ['cash'],
   inventory: ['inventory'],
