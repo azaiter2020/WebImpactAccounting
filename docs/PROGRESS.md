@@ -13,6 +13,7 @@ decisions.
 
 | Work | Pull request |
 |---|---|
+| Testing a webhook always answers with how the address replied | #38 |
 | The overview says when the fiscal calendar has run out, with a link to add the next year; the refusals say where to fix it | #37 |
 | Customer relations, first version: leads, opportunities, calls and follow-ups, linked to customers and quotations | #36 |
 | Automatic numbering of documents and records, set under Document numbering | #34 |
@@ -48,6 +49,7 @@ reports, period close, audit trail, users and roles, and opening balances. See t
 
 All were found by opening every page signed in, on a disposable copy of the development data, and pressing every button.
 
+- Testing a webhook could say "Make a signing secret for it first" when it had one, if the background sender picked the test up first. An automatic check failed once because of it.
 - On 1 January, with no 2027 year added, the overview still called December "Current period" and nothing said why documents were refused.
 - The line under the overview's greeting ended in a stray dot for people who cannot see reports.
 - An asset depreciated by units of production could not be registered or depreciated from the screens.
@@ -61,7 +63,7 @@ Run on 2027-01-01, on the code of this document's pull request.
 
 | Check | Result |
 |---|---|
-| API tests, against PostgreSQL 17 and Redis | 1,681 passed; the load test is off by default |
+| API tests, against PostgreSQL 17 and Redis | 1,682 passed; the load test is off by default |
 | Web unit tests | 1,042 passed |
 | Browser tests, English and Arabic, light and dark | 273 passed |
 | Lint, types, architecture boundaries, web-to-API addresses, licences, scripts | Passed |

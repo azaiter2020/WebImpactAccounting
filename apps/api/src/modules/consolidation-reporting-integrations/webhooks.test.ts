@@ -303,6 +303,21 @@ describe.skipIf(!integrationEnabled)('webhooks', () => {
     await call(app, 'DELETE', `/integrations/webhooks/${hook.id}`, { token: admin });
   });
 
+  it('sends its own test when the background sender runs in between', async () => {
+    const hook = await subscribe('Raced');
+    // Right after the test is queued, the sender takes everything that is due.
+    const raced = {
+      query: async (text: string, values?: unknown[]) => {
+        const result = await app.pg.system.query(text, values);
+        if (/INSERT INTO webhook_delivery/.test(text)) await deliverDueWebhooks(app.pg.system, local, { tenantId: T.tenantId });
+        return result;
+      },
+    } as unknown as typeof app.pg.system;
+    expect(await sendTestEvent(raced, local, T.tenantId, hook.id, randomUUID())).toMatchObject({ status: 'DELIVERED', httpStatus: 200 });
+    expect(r.got.filter((g) => JSON.parse(g.body).data?.subscriptionId === hook.id)).toHaveLength(1);
+    await call(app, 'DELETE', `/integrations/webhooks/${hook.id}`, { token: admin });
+  });
+
   it('answers a test sent through the API with what happened, for its own company only', async () => {
     const hook = await subscribe('Route test');
     const send = (id: string, token = admin) => call(app, 'POST', `/integrations/webhooks/${id}/test`, { token, body: {} });
