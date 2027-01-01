@@ -2,6 +2,7 @@
 
 import { apiErrorOf, errorText, hasMessage, readApiError, type ApiError } from './api-error';
 import { unitCount } from './approvals';
+import { subjectHref } from './crm';
 import type { Locale, MessageKey, Translate } from './i18n';
 
 export type Notification = {
@@ -99,6 +100,7 @@ const KIND_LABELS: Record<string, string> = {
   recurring_invoice_paused: 'Recurring invoice',
   journal_auto_reversal_waiting: 'Journal reversal',
   expense_claim_sent_back: 'Expense claim',
+  crm_follow_up: 'Follow-up',
 };
 
 /** The kind's name, in the reader's language when `t` is given and the catalogue has it. */
@@ -123,6 +125,13 @@ export function notificationLink(n: Pick<Notification, 'kind' | 'data'>): { href
   const claimId = n.data['claimId'];
   if (n.kind === 'expense_claim_sent_back' && typeof claimId === 'string' && /^[0-9a-f-]{36}$/i.test(claimId)) {
     return { href: `/ap/expense-claims?id=${claimId}`, label: 'Open expense claim', key: 'notif.link.expenseClaim' };
+  }
+  if (n.kind === 'crm_follow_up') {
+    for (const type of ['lead', 'opportunity', 'customer'] as const) {
+      const id = n.data[`${type}Id`];
+      if (typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) return { href: subjectHref({ type, id }), label: 'Open it', key: 'notif.link.followUp' };
+    }
+    return null;
   }
   const invoiceTemplateId = n.data['recurringInvoiceId'];
   if (n.kind === 'recurring_invoice_paused' && typeof invoiceTemplateId === 'string' && /^[0-9a-f-]{36}$/i.test(invoiceTemplateId)) {
@@ -196,6 +205,10 @@ export function notificationText(n: Pick<Notification, 'kind' | 'data' | 'title'
   if (n.kind === 'expense_claim_sent_back') {
     if (!text(d['number']) || !text(d['reason'])) return stored;
     return { title: t('notif.claimSentBack.title', { number: d['number'] }), body: t('notif.claimSentBack.body', { employee: text(d['employee']) ? d['employee'] : '—', reason: d['reason'] }) };
+  }
+  if (n.kind === 'crm_follow_up') {
+    if (!text(d['summary']) || !text(d['name']) || !text(d['day'])) return stored;
+    return { title: t('notif.followUp.title', { what: d['summary'] }), body: t('notif.followUp.body', { name: d['name'], date: d['day'] }) };
   }
   if (n.kind === 'journal_auto_reversal_waiting') {
     if (!text(d['number']) || !text(d['date']) || !text(d['error'])) return stored;

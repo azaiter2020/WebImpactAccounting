@@ -17,7 +17,7 @@ export type Access = {
  * is switched off rather than not open. Prefixes not listed are always on.
  */
 const MODULE_OF_PREFIX: Record<string, string> = {
-  ar: 'receivables', sales: 'receivables', ap: 'payables', purchase: 'payables', cash: 'cash', inventory: 'inventory',
+  ar: 'receivables', sales: 'receivables', crm: 'receivables', ap: 'payables', purchase: 'payables', cash: 'cash', inventory: 'inventory',
   manufacturing: 'manufacturing', assets: 'assets', payroll: 'payroll', projects: 'projects', budget: 'budgets', tax: 'tax',
   consolidation: 'consolidation', integration: 'integrations',
 };
@@ -45,6 +45,9 @@ export const ACCESS_REFRESH_MS = 60_000;
  * permission of the list the screen loads first.
  */
 export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
+  '/crm/leads': ['crm.pipeline.read'],
+  '/crm/opportunities': ['crm.pipeline.read'],
+  '/crm/follow-ups': ['crm.pipeline.read'],
   '/ar': ['ar.customer.read'],
   '/ap': ['ap.supplier.read'],
   '/ar/invoices': ['ar.invoice.read'],
@@ -215,6 +218,8 @@ export const ACTION_PERMISSIONS = {
   deleteRate: 'masterdata.exchangerate.update',
   fxPolicy: 'accounting.fx.policy',
   fxRevalue: 'accounting.fx.revalue',
+  readCrm: 'crm.pipeline.read',
+  manageCrm: 'crm.pipeline.manage',
   readCustomers: 'ar.customer.read',
   readSuppliers: 'ap.supplier.read',
   createCustomer: 'ar.customer.create',

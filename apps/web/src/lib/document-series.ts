@@ -10,7 +10,7 @@ import { readApiError } from './api-error';
 export type { SeriesReset };
 type Fetch = typeof fetch;
 export const SERIES_TYPES = ['AR_INVOICE', 'AR_CREDIT_NOTE', 'SALES_QUOTATION', 'SALES_ORDER', 'PURCHASE_ORDER', 'AR_RECEIPT', 'AP_PAYMENT', 'STOCK_MOVEMENT', 'PURCHASE_REQUISITION', 'CASH_TRANSFER', 'EMPLOYEE_CASH', 'REFUND', 'PAYMENT_RUN', 'STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER', 'PAYROLL_RUN', 'ASSET_COUNT', 'EMPLOYEE', 'CUSTOMER', 'SUPPLIER', 'ITEM', 'FIXED_ASSET', 'PROJECT',
-  'JOURNAL', 'AP_INVOICE', 'AP_CREDIT_NOTE', 'EXPENSE_CLAIM', 'EMPLOYEE_ADVANCE', 'RECURRING_JOURNAL', 'RECURRING_INVOICE', 'PREPAYMENT', 'WAREHOUSE', 'ITEM_CATEGORY', 'PRICE_LIST', 'BOM', 'ASSET_CATEGORY', 'CASH_ACCOUNT'] as const;
+  'JOURNAL', 'AP_INVOICE', 'AP_CREDIT_NOTE', 'EXPENSE_CLAIM', 'EMPLOYEE_ADVANCE', 'RECURRING_JOURNAL', 'RECURRING_INVOICE', 'PREPAYMENT', 'WAREHOUSE', 'ITEM_CATEGORY', 'PRICE_LIST', 'BOM', 'ASSET_CATEGORY', 'CASH_ACCOUNT', 'LEAD', 'OPPORTUNITY'] as const;
 export type SeriesType = (typeof SERIES_TYPES)[number];
 export type Series = {
   type: SeriesType;
@@ -38,7 +38,7 @@ export const SERIES_GROUPS: ReadonlyArray<{ key: 'sales' | 'purchases' | 'cash' 
   { key: 'accounting', types: ['JOURNAL', 'RECURRING_JOURNAL', 'RECURRING_INVOICE', 'PREPAYMENT'] },
   { key: 'inventory', types: ['STOCK_MOVEMENT', 'STOCK_COUNT', 'LANDED_COST', 'PRODUCTION_ORDER'] },
   { key: 'assets', types: ['ASSET_COUNT', 'PAYROLL_RUN'] },
-  { key: 'records', types: ['ITEM', 'ITEM_CATEGORY', 'WAREHOUSE', 'PRICE_LIST', 'BOM', 'CUSTOMER', 'SUPPLIER', 'CASH_ACCOUNT', 'EMPLOYEE', 'FIXED_ASSET', 'ASSET_CATEGORY', 'PROJECT'] },
+  { key: 'records', types: ['ITEM', 'ITEM_CATEGORY', 'WAREHOUSE', 'PRICE_LIST', 'BOM', 'LEAD', 'OPPORTUNITY', 'CUSTOMER', 'SUPPLIER', 'CASH_ACCOUNT', 'EMPLOYEE', 'FIXED_ASSET', 'ASSET_CATEGORY', 'PROJECT'] },
 ];
 
 export const seriesForm = (s: Series): SeriesForm => ({ prefix: s.prefix, startNumber: String(s.startNumber), nextNumber: String(s.nextNumber), digits: String(s.digits), reset: s.reset });

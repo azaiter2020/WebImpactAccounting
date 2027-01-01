@@ -10,7 +10,7 @@ import { THEME_COOKIE, themeOr } from '../lib/theme';
 import './globals.css';
 
 export const metadata: Metadata = {
-  description: 'Accounting, stock and payroll',
+  description: 'Accounting, stock, payroll and customer relations',
   // A private system: search engines have nothing to list.
   robots: { index: false, follow: false },
 };

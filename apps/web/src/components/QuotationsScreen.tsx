@@ -2,7 +2,7 @@
 
 import { FileSignature, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { FormDialog } from './FormDialog';
 import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
@@ -11,6 +11,7 @@ import { useLocale } from './LocaleProvider';
 import { useShownRecord } from './useShownRecord';
 import { PartyHoldNote } from './PartyHold';
 import { OrderLinesEditor } from './OrderLinesEditor';
+import { useRecordInAddress } from './useRecordInAddress';
 import { usePriceLookup } from './usePriceLookup';
 import { useSeries } from './useSeries';
 import { PageHeader } from './PageHeader';
@@ -23,6 +24,7 @@ import { can } from '../lib/access';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { listParties, type Party } from '../lib/ar-ap';
+import { getOpportunity } from '../lib/crm';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listWarehouses, type Warehouse } from '../lib/inventory';
 import { listOrderItems, type OrderItem } from '../lib/orders';
@@ -119,6 +121,19 @@ export function QuotationsScreen() {
     setSelected(null);
     reset();
   }
+
+  useRecordInAddress(Boolean(token && entityId), (id) => void open(id));
+  // From an opportunity: ?opportunity=<id> starts a quotation for its customer, once.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!token || !entityId || !canCreate || asked.current) return;
+    asked.current = true;
+    const id = new globalThis.URLSearchParams(globalThis.location.search).get('opportunity');
+    if (!id) return;
+    getOpportunity(token, entityId, id).then((o) => {
+      if (o.customerId) setForm({ ...newQuotationForm(localToday(new Date()), o.currency), partyId: o.customerId, opportunity: { id: o.id, number: o.number, title: o.title, customerId: o.customerId } });
+    }, (e: unknown) => setError(errorText(e, tr, tr('crm.opp.loadFailed'))));
+  }, [token, entityId, canCreate, tr]);
 
   function startEdit(q: QuotationDetail) {
     setForm(quotationEditForm(q));
@@ -233,6 +248,7 @@ export function QuotationsScreen() {
         {form && (
           <FormDialog title={editing ? tr('quo.editTitle', { number: editing.quotation_number }) : tr('quo.new')} onClose={() => { setForm(null); setEditing(null); }}>
             <p className="muted">{tr('quo.intro')}</p>
+            {form.opportunity && form.opportunity.customerId === form.partyId && <p>{tr('crm.opp.quotationFor', { number: form.opportunity.number, title: form.opportunity.title })}</p>}
             <form className="form" onSubmit={(e) => void save(e)}>
               <div className="field">
                 <label htmlFor="quo-party">{tr('inv.ar.party')}</label>

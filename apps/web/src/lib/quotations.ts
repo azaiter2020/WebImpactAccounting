@@ -24,7 +24,9 @@ export type Quotation = {
 export type QuotationDetail = Quotation & { lines: OrderLine[]; email: InvoiceEmail | null };
 
 /** The form: an order's (number and date are the quotation's) plus its validity and a note to the customer. */
-export type QuotationForm = OrderForm & { validUntil: string; note: string };
+export type QuotationForm = OrderForm & { validUntil: string; note: string;
+  /** A new one made for a customer's opportunity (lib/crm.ts). */
+  opportunity?: { id: string; number: string; title: string; customerId: string } };
 
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}/sales-quotations`;
 const headers = (token: string | null, json = false): Record<string, string> =>
@@ -110,6 +112,8 @@ export function quotationRequest(form: QuotationForm, idempotencyKey: string | n
   return {
     ...order, quotationNumber: orderNumber, quotationDate: orderDate, validUntil: form.validUntil,
     ...(form.note.trim() ? { note: form.note.trim() } : {}),
+    // Another customer chosen since: it is no longer for the opportunity.
+    ...(idempotencyKey && form.opportunity?.customerId === form.partyId ? { opportunityId: form.opportunity.id } : {}),
   };
 }
 

@@ -4,7 +4,7 @@
  * screens a search in the command menu finds.
  */
 import {
-  ArrowLeftRight, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, FileSpreadsheet, ChartColumn,
+  ArrowLeftRight, CalendarCheck2, Handshake, Target, UserPlus, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, FileSpreadsheet, ChartColumn,
   ChartLine, ChartPie, ClipboardList, ClipboardPen, Coins, Contact, Factory, FileInput, FileOutput, FileSignature, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, ListChecks, LayoutDashboard, LayoutList, ListTree, Network, Receipt,
   Gauge, Hash, Package, Percent, Repeat, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Tags, TrendingUp, Truck, Users, Wallet, Waves, Webhook, Mail, Paperclip, WalletMinimal, type LucideIcon,
 } from 'lucide-react';
@@ -28,6 +28,15 @@ export const SECTIONS: readonly NavSection[] = [
     links: [
       { key: 'overview', href: '/overview', label: 'Overview', icon: LayoutDashboard, keywords: 'dashboard home kpi summary' },
       { key: 'approvals', href: '/approvals', label: 'Approvals', icon: ClipboardCheck, keywords: 'inbox approve post review queue waiting' },
+    ],
+  },
+  {
+    title: 'Customer relations',
+    icon: Handshake,
+    links: [
+      { key: 'crm-leads', href: '/crm/leads', label: 'Leads', icon: UserPlus, keywords: 'crm lead prospect enquiry potential customer contact' },
+      { key: 'crm-opportunities', href: '/crm/opportunities', label: 'Opportunities', icon: Target, keywords: 'crm pipeline deal opportunity stage expected sale forecast' },
+      { key: 'crm-follow-ups', href: '/crm/follow-ups', label: 'Follow-ups', icon: CalendarCheck2, keywords: 'crm follow up reminder call meeting task activity to do' },
     ],
   },
   {
@@ -143,6 +152,7 @@ export const SECTIONS: readonly NavSection[] = [
 ];
 
 export type SidebarKey =
+  | 'crm-leads' | 'crm-opportunities' | 'crm-follow-ups'
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-sales' | 'ap-purchases' | 'ar-orders' | 'ar-quotations' | 'ar-price-lists' | 'ap-orders' | 'ap-requisitions' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ap-expense-claims' | 'ap-employee-advances' | 'ar-reminders' | 'cash-forecast'
   | 'accounts' | 'journals' | 'recurring-journals' | 'amortization' | 'opening-balances' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'phase4'
   | 'trial-balance' | 'general-ledger' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
@@ -158,11 +168,11 @@ const OTHER_SCREENS: Record<string, { section: string; label: string }> = {
 
 /** The menu in Arabic: section titles and screen labels by key (a first draft, see lib/i18n.ts). */
 const SECTION_AR: Record<string, string> = {
-  Workspace: 'مساحة العمل', Sales: 'المبيعات', Purchases: 'المشتريات', Accounting: 'المحاسبة', Reports: 'التقارير', Operations: 'العمليات',
+  Workspace: 'مساحة العمل', 'Customer relations': 'علاقات العملاء', Sales: 'المبيعات', Purchases: 'المشتريات', Accounting: 'المحاسبة', Reports: 'التقارير', Operations: 'العمليات',
   'Period close': 'إقفال الفترات', Settings: 'الإعدادات', Platform: 'المنصة', 'My account': 'حسابي',
 };
 const LABEL_AR: Record<string, string> = {
-  overview: 'نظرة عامة', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
+  overview: 'نظرة عامة', 'crm-leads': 'العملاء المحتملون', 'crm-opportunities': 'الفرص', 'crm-follow-ups': 'المتابعات', ar: 'العملاء', 'ar-invoices': 'فواتير العملاء', 'ar-receipts': 'المقبوضات', ap: 'الموردون',
   'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-sales': 'المبيعات حسب العميل', 'ap-purchases': 'المشتريات حسب المورّد', 'ar-orders': 'أوامر البيع', 'ar-quotations': 'عروض الأسعار', 'ar-price-lists': 'قوائم الأسعار', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-requisitions': 'طلبات الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', 'ap-payment-runs': 'الدفعات الجماعية', 'ap-expense-claims': 'مطالبات المصاريف', 'ap-employee-advances': 'سلف الموظفين', 'ar-reminders': 'تذكيرات الدفع', 'cash-forecast': 'توقعات النقدية', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', amortization: 'المصاريف المدفوعة مقدماً والإيرادات المؤجلة', 'opening-balances': 'الأرصدة الافتتاحية', approvals: 'الموافقات',
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'general-ledger': 'دفتر الأستاذ العام', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
