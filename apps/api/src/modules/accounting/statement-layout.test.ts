@@ -382,8 +382,8 @@ describe.skipIf(!integrationEnabled)('statement layouts', () => {
     expect(v1.body.layout.version).toBe(1);
     expect(amounts(v1.body.lines)).toMatchObject({ DEP: 50 });
 
-    expect((await run('PL-MGMT', 'version=9')).status).toBe(404);
-    expect((await run('NOPE', '')).status).toBe(404);
+    expect((await run('PL-MGMT', `periodId=${T.periodId}&version=9`)).status).toBe(404);
+    expect((await run('NOPE', `periodId=${T.periodId}`)).status).toBe(404);
   });
 
   it('lists the latest version of each layout, or every version of one', async () => {
