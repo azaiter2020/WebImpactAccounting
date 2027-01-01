@@ -301,7 +301,7 @@ async function sendOne(db: Db, transport: WebhookTransport, row: {
   return { id: row.id, status, httpStatus, error };
 }
 
-// The oldest delivery due of each subscription, except those in $4.
+// The oldest delivery due of each subscription, except those in $3.
 // A CTE, so the LIMIT holds: an IN (subquery) may be run again and claim more rows.
 const CLAIM = `
   WITH due AS (
@@ -310,10 +310,10 @@ const CLAIM = `
         SELECT d3.id FROM webhook_delivery d3
          WHERE d3.subscription_id = s2.id AND d3.status = 'PENDING' AND d3.next_attempt_at <= now()
            AND (d3.claimed_until IS NULL OR d3.claimed_until < now())
-           AND (s2.is_active OR d3.event_type = '${TEST_EVENT}') AND ($3::uuid IS NULL OR d3.id = $3::uuid)
+           AND (s2.is_active OR d3.event_type = '${TEST_EVENT}')
          ORDER BY d3.next_attempt_at, d3.id LIMIT 1) oldest ON true
       JOIN webhook_delivery d2 ON d2.id = oldest.id
-     WHERE s2.signing_secret IS NOT NULL AND ($1::uuid IS NULL OR s2.tenant_id = $1::uuid) AND s2.id <> ALL($4::uuid[])
+     WHERE s2.signing_secret IS NOT NULL AND ($1::uuid IS NULL OR s2.tenant_id = $1::uuid) AND s2.id <> ALL($3::uuid[])
        AND d2.status = 'PENDING' AND (d2.claimed_until IS NULL OR d2.claimed_until < now())
      ORDER BY d2.next_attempt_at
      LIMIT $2
@@ -325,7 +325,7 @@ const CLAIM = `
 
 /** Sends the deliveries that are due (all tenants, or one). Safe to run concurrently. */
 export async function deliverDueWebhooks(
-  db: Db, transport: WebhookTransport, options: { tenantId?: string; limit?: number; deliveryId?: string } = {}
+  db: Db, transport: WebhookTransport, options: { tenantId?: string; limit?: number } = {}
 ): Promise<DeliveryOutcome[]> {
   // Deliveries for a subscription switched off or removed meanwhile are not sent.
   await db.query(
@@ -341,7 +341,7 @@ export async function deliverDueWebhooks(
   const outcomes: DeliveryOutcome[] = [];
   const unreachable: string[] = [];
   while (outcomes.length < limit) {
-    const claimed = await db.query(CLAIM, [options.tenantId ?? null, Math.min(SIDE_BY_SIDE, limit - outcomes.length), options.deliveryId ?? null, unreachable]);
+    const claimed = await db.query(CLAIM, [options.tenantId ?? null, Math.min(SIDE_BY_SIDE, limit - outcomes.length), unreachable]);
     if (claimed.rows.length === 0) break;
     const sent = await Promise.all(claimed.rows.map((row: Parameters<typeof sendOne>[2]) => sendOne(db, transport, row)));
     outcomes.push(...sent);
@@ -351,18 +351,22 @@ export async function deliverDueWebhooks(
   return outcomes;
 }
 
-/** Queues a test delivery for a subscription (sent even while it is switched off) and sends it now. */
+/**
+ * Records a test delivery for a subscription (sent even while it is switched off) and sends it now.
+ * It is claimed as it is made, or the background sender could take it first and leave nothing to answer with.
+ * Null when the subscription has no signing secret.
+ */
 export async function sendTestEvent(db: Db, transport: WebhookTransport, tenantId: string, subscriptionId: string, userId: string): Promise<DeliveryOutcome | null> {
   const made = await db.query(
-    `INSERT INTO webhook_delivery (tenant_id, subscription_id, event_type, payload, status, next_attempt_at)
+    `INSERT INTO webhook_delivery (tenant_id, subscription_id, event_type, payload, status, next_attempt_at, attempts, claimed_until)
      SELECT s.tenant_id, s.id, $3::text, jsonb_build_object('id', gen_random_uuid(), 'type', $3::text, 'createdAt', to_jsonb(now()),
-              'tenantId', s.tenant_id, 'data', jsonb_build_object('subscriptionId', s.id, 'requestedBy', $4::uuid)), 'PENDING', now()
+              'tenantId', s.tenant_id, 'data', jsonb_build_object('subscriptionId', s.id, 'requestedBy', $4::uuid)), 'PENDING', now(), 1, now() + make_interval(secs => ${CLAIM_SECONDS})
        FROM webhook_subscription s WHERE s.id = $2 AND s.tenant_id = $1 AND s.signing_secret IS NOT NULL
-     RETURNING id`,
+     RETURNING id, subscription_id, event_type, payload, attempts,
+       (SELECT endpoint_url FROM webhook_subscription WHERE id = $2) AS endpoint_url,
+       (SELECT signing_secret FROM webhook_subscription WHERE id = $2) AS signing_secret`,
     [tenantId, subscriptionId, TEST_EVENT, userId]
   );
-  const id = made.rows[0]?.id as string | undefined;
-  if (!id) return null;
-  const [outcome] = await deliverDueWebhooks(db, transport, { tenantId, deliveryId: id, limit: 1 });
-  return outcome ?? null;
+  const claimed = made.rows[0] as Parameters<typeof sendOne>[2] | undefined;
+  return claimed ? sendOne(db, transport, claimed) : null;
 }
