@@ -247,6 +247,10 @@ director and one as controller (the chief accountant). The person who asks canno
 director asks, the administrator approves in their place. A period you
 **Lock** is much harder to open: it needs the external auditor's approval too.
 
+Before the last month of the year ends, add the next year under **Fiscal years** with **New fiscal year**, then choose
+**Open** for its first month under **Periods**. Until then nothing dated in the new year can be posted, and the
+**Overview** says so.
+
 The reports are under **Reports**: **Trial balance**, **Balance sheet**, **Profit and loss**, **Cash flow** and
 others. Choose **Print** for paper or, in the print window, a PDF. **Export CSV** gives a file for a spreadsheet.
 
@@ -266,6 +270,7 @@ document:
 
 - **You prepared it yourself.** Ask someone else to post or approve it.
 - **The period is closed or not open.** Check the date, or ask for the period to be opened.
+- **No fiscal period covers the date.** Check the date. If it is right, the year has to be added under **Fiscal years**.
 - **There is no exchange rate.** Record one under **Exchange rates** for that date or earlier.
 - **The movement is out of date order.** Use the date of the item's last movement in that warehouse, or a later one.
 - **A screen is missing from your menu.** Your role doesn't include it. Ask your administrator.
