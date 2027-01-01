@@ -6,7 +6,7 @@ import type { JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
 import { UUID } from '@impact-erp/domain';
 import { setDbActor } from '../plugins/database.js';
-import { moduleOfPermission } from '../services/modules.js';
+import { switchedOffModule } from '../services/modules.js';
 
 interface UserContext {
   userId: UUID;
@@ -70,7 +70,7 @@ export function setCurrentGrants(request: FastifyRequest, grants: CurrentGrants)
  * says so (module_switched_off), anything else is permission_denied.
  */
 function refuseMissing(reply: FastifyReply, user: UserContext, permissions: string[]): never {
-  const off = permissions.map(moduleOfPermission).find((m) => m !== null && (user.modulesOff ?? []).includes(m));
+  const off = permissions.map((p) => switchedOffModule(p, user.modulesOff ?? [])).find((m) => m !== null);
   if (off) {
     reply.code(403).send(refusal('module_switched_off', `The ${off} module is switched off for this company`, { module: off }));
   } else {

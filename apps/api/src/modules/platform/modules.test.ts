@@ -1,16 +1,23 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { TestData, call, integrationEnabled, login, startApp, type TestTenant } from '../../test/fixtures.js';
-import { MODULE_KEYS, moduleOfPermission, unmetNeeds } from '../../services/modules.js';
+import { MODULE_KEYS, modulesOfPermission, switchedOffModule, unmetNeeds } from '../../services/modules.js';
 
 describe('module switches', () => {
   it('names the switch that covers a permission, and none for the core', () => {
-    expect(moduleOfPermission('ar.invoice.create')).toBe('receivables');
-    expect(moduleOfPermission('sales.order.create')).toBe('receivables');
-    expect(moduleOfPermission('manufacturing.read')).toBe('manufacturing');
-    expect(moduleOfPermission('accounting.journal.post')).toBeNull();
-    expect(moduleOfPermission('audit.read')).toBeNull();
-    expect(moduleOfPermission('identity.user.manage')).toBeNull();
+    expect(modulesOfPermission('ar.invoice.create')).toEqual(['receivables']);
+    expect(modulesOfPermission('sales.order.create')).toEqual(['receivables']);
+    expect(modulesOfPermission('manufacturing.read')).toEqual(['manufacturing']);
+    expect(modulesOfPermission('accounting.journal.post')).toEqual(['ledger']);
+    for (const core of ['accounting.account.read', 'ar.series.manage', 'audit.read', 'identity.user.manage']) expect([core, modulesOfPermission(core)]).toEqual([core, []]);
+  });
+
+  it('keeps what two modules share while either is on', () => {
+    expect(modulesOfPermission('ar.customer.read')).toEqual(['receivables', 'crm']);
+    expect(switchedOffModule('ar.customer.read', ['receivables'])).toBeNull();
+    expect(switchedOffModule('sales.quotation.create', ['crm'])).toBeNull();
+    expect(switchedOffModule('ar.customer.read', ['receivables', 'crm'])).toBe('receivables');
+    expect(switchedOffModule('ar.invoice.read', ['receivables'])).toBe('receivables');
   });
 
   it('will not have manufacturing on while inventory is off', () => {
@@ -107,6 +114,28 @@ describe.skipIf(!integrationEnabled)('switching a tenant\'s modules', () => {
     const token = (await login(app, admin.email)).accessToken;
     expect((await modules(T.tenantId, 'GET', undefined, token)).status).toBe(403);
     expect((await modules(T.tenantId, 'PUT', { modules: { payroll: false } }, token)).status).toBe(403);
+  });
+
+  it('gives a company one package, or several together', async () => {
+    const token = (await login(app, admin.email)).accessToken;
+    const only = async (...on: string[]) => {
+      expect((await modules(T.tenantId, 'PUT', { modules: Object.fromEntries(MODULE_KEYS.map((k) => [k, on.includes(k)])) })).status).toBe(200);
+    };
+    const open = async (paths: string[]) => Object.fromEntries(await Promise.all(paths.map(async (p) =>
+      [p, (await call(app, 'GET', `/entities/${T.entityId}/${p}`, { token })).status === 200])));
+    const paths = ['customers', 'sales-quotations', 'ar-invoices', 'items', 'payroll-employees', 'suppliers', 'document-series'];
+
+    await only('crm');
+    expect(await open(paths)).toEqual({ 'customers': true, 'sales-quotations': true, 'ar-invoices': false, 'items': false, 'payroll-employees': false, 'suppliers': false, 'document-series': true });
+    await only('inventory');
+    expect(await open(paths)).toEqual({ 'customers': false, 'sales-quotations': false, 'ar-invoices': false, 'items': true, 'payroll-employees': false, 'suppliers': false, 'document-series': true });
+    await only('payroll');
+    expect(await open(paths)).toEqual({ 'customers': false, 'sales-quotations': false, 'ar-invoices': false, 'items': false, 'payroll-employees': true, 'suppliers': false, 'document-series': true });
+    await only('crm', 'inventory', 'payroll');
+    expect(await open(paths)).toEqual({ 'customers': true, 'sales-quotations': true, 'ar-invoices': false, 'items': true, 'payroll-employees': true, 'suppliers': false, 'document-series': true });
+    const off = await call(app, 'GET', `/entities/${T.entityId}/reports/trial-balance?asOfDate=2026-12-31`, { token });
+    expect(off.status).toBe(403);
+    await only(...MODULE_KEYS);
   });
 
   it('records each switch in the audit trail as the operator', async () => {
