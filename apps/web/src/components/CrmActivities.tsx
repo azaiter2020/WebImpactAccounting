@@ -94,7 +94,7 @@ export function ActivityList({ token, entityId, activities, canManage, subject, 
       <ScreenMessage text={error} />
       <ScreenMessage ok text={notice} />
       {canManage && subject && (
-        <div className="actions">
+        <div className="actions over-table">
           <button className="button secondary" type="button" onClick={() => start(null, newActivity(false, today))}><MessageSquarePlus size={16} aria-hidden="true" /> {t('crm.act.log')}</button>
           <button className="button secondary" type="button" onClick={() => start(null, newActivity(true, today))}><CalendarPlus size={16} aria-hidden="true" /> {t('crm.act.plan')}</button>
         </div>
@@ -154,7 +154,7 @@ export function ActivityList({ token, entityId, activities, canManage, subject, 
                 return (
                   <tr key={a.id}>
                     <td className="nowrap">{a.day}</td>
-                    <td><strong className="cell-title">{a.summary}</strong> <span className="muted">{t(`crm.kind.${a.kind}`)}</span>{a.details && <div className="muted pre-line">{a.details}</div>}</td>
+                    <td><strong className="cell-title" dir="auto">{a.summary}</strong> <span className="muted">{t(`crm.kind.${a.kind}`)}</span>{a.details && <div className="muted pre-line" dir="auto">{a.details}</div>}</td>
                     <td>{subject && subject.type === a.subject.type && subject.id === a.subject.id ? <span className="muted">{t(`crm.subject.${a.subject.type}`)}</span>
                       : <Link href={subjectHref(a.subject)}>{a.subject.number} {a.subject.name}</Link>}</td>
                     <td>{a.assignedName}</td>

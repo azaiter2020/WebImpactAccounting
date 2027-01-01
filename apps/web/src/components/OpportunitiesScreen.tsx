@@ -253,7 +253,7 @@ export function OpportunitiesScreen() {
               <dt>{t('crm.opp.value')}</dt><dd><strong>{formatAmount(selected.expectedValue)} {selected.currency}</strong></dd>
               {selected.expectedClose && <><dt>{t('crm.opp.expectedClose')}</dt><dd>{selected.expectedClose}{late(selected) && <> <span className="state tone-warning">{t('crm.opp.late')}</span></>}</dd></>}
               <dt>{t('crm.owner')}</dt><dd>{selected.ownerName}</dd>
-              {selected.note && <><dt>{t('crm.note')}</dt><dd className="pre-line">{selected.note}</dd></>}
+              {selected.note && <><dt>{t('crm.note')}</dt><dd className="pre-line" dir="auto">{selected.note}</dd></>}
             </dl>
 
             <h3>{t('crm.opp.quotations')}</h3>
@@ -288,7 +288,7 @@ export function OpportunitiesScreen() {
             )}
 
             <h3>{t('crm.act.title')}</h3>
-            <CrmActivities key={selected.id} token={token} entityId={entityId} subject={{ type: 'opportunity', id: selected.id }} canManage={canManage} onChanged={() => void load()} />
+            <CrmActivities key={selected.id} token={token} entityId={entityId} subject={{ type: 'opportunity', id: selected.id }} canManage={canManage} onChanged={() => { setNotice(''); void load(); }} />
             <RecordHistory token={token} subjectType="crm_opportunity" subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>
         )}

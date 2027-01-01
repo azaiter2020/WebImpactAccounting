@@ -282,7 +282,7 @@ export function LeadsScreen() {
               {selected.phone && <><dt>{t('crm.lead.phone')}</dt><dd><a href={`tel:${selected.phone.replace(/[^\d+]/g, '')}`} dir="ltr">{selected.phone}</a></dd></>}
               {selected.source && <><dt>{t('crm.lead.source')}</dt><dd>{t(`crm.source.${selected.source}`)}</dd></>}
               <dt>{t('crm.owner')}</dt><dd>{selected.ownerName}</dd>
-              {selected.note && <><dt>{t('crm.note')}</dt><dd className="pre-line">{selected.note}</dd></>}
+              {selected.note && <><dt>{t('crm.note')}</dt><dd className="pre-line" dir="auto">{selected.note}</dd></>}
             </dl>
             {itsOpportunities.length > 0 && (
               <>
@@ -295,7 +295,7 @@ export function LeadsScreen() {
               </>
             )}
             <h3>{t('crm.act.title')}</h3>
-            <CrmActivities key={selected.id} token={token} entityId={entityId} subject={{ type: 'lead', id: selected.id }} canManage={canManage} onChanged={() => void load()} />
+            <CrmActivities key={selected.id} token={token} entityId={entityId} subject={{ type: 'lead', id: selected.id }} canManage={canManage} onChanged={() => { setNotice(''); void load(); }} />
             <RecordHistory token={token} subjectType="crm_lead" subjectId={selected.id} canRead={can(access, 'readAudit')} />
           </section>
         )}

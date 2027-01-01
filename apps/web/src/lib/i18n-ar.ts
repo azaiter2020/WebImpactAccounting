@@ -2,7 +2,7 @@ import type { MessageKey } from './i18n';
 
 /** The Arabic text, typed against the English keys: one without a translation does not compile. Loaded by i18n.ts. */
 export const ar: Record<MessageKey, string> = {
-  'brand.tagline': 'المحاسبة والمخزون والرواتب وعلاقات العملاء',
+  'brand.tagline': 'محاسبة ومخزون ورواتب وعملاء',
   'workspace.choose': 'اختر كياناً',
   'workspace.legalEntity': 'كيان قانوني',
   'workspace.switch': 'تبديل الشركة أو الكيان القانوني',
