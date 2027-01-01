@@ -13,11 +13,11 @@ import { useSession } from '../../components/SessionProvider';
 import { usePageTitle } from '../../components/PageTitle';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
-import { canOpen } from '../../lib/access';
+import { can, canOpen } from '../../lib/access';
 import type { MessageKey, Translate } from '../../lib/i18n';
 import { listJournals, type JournalSummary } from '../../lib/journals';
 import { screenLabel } from '../../lib/navigation';
-import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin } from '../../lib/overview';
+import { balanceSheetDate, calendarEnded, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin } from '../../lib/overview';
 import { listPeriods, localToday, periodLabel, unposted, type Period } from '../../lib/periods';
 import { defaultPeriodId, fetchReport, money, type BalanceSheet, type CashFlow, type ProfitAndLoss, type ReportOptions } from '../../lib/reports';
 import { formatAmount, isNegativeAmount } from '../../lib/amounts';
@@ -88,6 +88,7 @@ export default function OverviewPage() {
     return list.find((p) => p.id === id) ?? null;
   }, [periods.data, today]);
   const periodId = period?.id ?? '';
+  const ended = useMemo(() => calendarEnded(periods.data ?? [], today), [periods.data, today]);
 
   // The P&L with the previous period beside it; without one (the first period) the API refuses, so ask again without.
   const pnl = useLoad<ProfitAndLoss>(signedIn && periodId && canReports ? async () => {
@@ -123,7 +124,7 @@ export default function OverviewPage() {
             <h1>{ready && user ? t(`overview.${partOfDay(hour)}`, { name: user.firstName || t('overview.there') }) : t('overview.title')}</h1>
             <p className="subtitle">
               {session?.entityName ?? t('overview.yourEntity')}
-              {period && <> · {periodLabel(period, locale)} · {currency}</>}
+              {period && <> · {periodLabel(period, locale)}{currency && <> · {currency}</>}</>}
             </p>
           </div>
           <div className="topbar-actions">
@@ -131,6 +132,13 @@ export default function OverviewPage() {
           </div>
         </div>
         <SessionNotice />
+
+        {ended && (
+          <p className="warning-text" role="status">
+            {t('overview.calendarEnded', { date: ended })}{' '}
+            {can(access, 'manageCalendar') ? <Link href="/fiscal-years">{t('overview.addNextYear')}</Link> : t('overview.askNextYear')}
+          </p>
+        )}
 
         {ready && signedIn && !periods.loading && periods.data && !period && (
           <div className="panel empty-state">
@@ -196,7 +204,7 @@ export default function OverviewPage() {
               {period && (
                 <section className="panel period-card" aria-labelledby="ov-period">
                   <div className="panel-head">
-                    <h2 id="ov-period">{t('overview.currentPeriod')}</h2>
+                    <h2 id="ov-period">{t(ended ? 'overview.latestPeriod' : 'overview.currentPeriod')}</h2>
                     <span className={`state state-${period.state.toLowerCase()}`}>{t(`state.${period.state}`)}</span>
                   </div>
                   <p className="period-name">{periodLabel(period, locale)} <span className="muted">FY{period.fiscalYear}</span></p>

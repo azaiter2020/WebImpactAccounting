@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceSheetDate, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin } from './overview';
+import { balanceSheetDate, calendarEnded, compactAmount, daysLeft, expenseBreakdown, partOfDay, profitMargin } from './overview';
 import type { ProfitAndLoss } from './reports';
 
 const section = (total: number) => ({ accounts: [], total: total.toFixed(4) });
@@ -69,6 +69,15 @@ describe('dates', () => {
     expect(balanceSheetDate(period, '2026-12-10')).toBe('2026-12-10');
     expect(balanceSheetDate(period, '2027-01-05')).toBe('2026-12-31');
     expect(balanceSheetDate(period, '2026-11-20')).toBe('2026-12-01');
+  });
+
+  it('says when the calendar ran out before today', () => {
+    const november = { startDate: '2026-11-01', endDate: '2026-11-30' };
+    const december = { startDate: '2026-12-01', endDate: '2026-12-31' };
+    expect(calendarEnded([december, november], '2026-12-31')).toBeNull();
+    expect(calendarEnded([december, november], '2027-01-01')).toBe('2026-12-31');
+    expect(calendarEnded([december], '2026-11-30')).toBeNull();
+    expect(calendarEnded([], '2027-01-01')).toBeNull();
   });
 
   it('greets by the hour', () => {
