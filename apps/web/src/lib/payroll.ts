@@ -25,7 +25,8 @@ export type Employee = {
   employment_status: string;
   contract_start_date: string;
   contract_end_date: string | null;
-  gross_salary: string;
+  /** Null: the reader may not see what people are paid. */
+  gross_salary: string | null;
   name_ar?: string | null;
   job_title?: string | null;
   termination_reason?: string | null;

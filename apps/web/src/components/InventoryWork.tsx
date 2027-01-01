@@ -5,7 +5,7 @@ import { ArrowRightLeft, Download, Plus, Printer, ScrollText } from 'lucide-reac
 import Link from 'next/link';
 import { errorText } from '../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
-import { formatAmount, isZeroAmount, sumAmounts } from '../lib/amounts';
+import { formatAmount, isZeroAmount, sumShown } from '../lib/amounts';
 import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
 import {
   INTERNAL_USE, ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, OTHER_MOVEMENTS, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
@@ -433,7 +433,7 @@ export function StockPanel({ stock, onCard, items = [], categories = [] }: {
               <tfoot>
                 <tr>
                   <th scope="row" colSpan={4}>{t('icat.stockTotal', { category: categoryPath(categories, category, locale) })}</th>
-                  <td className="number"><strong>{formatAmount(sumAmounts(rows.map((s) => s.value)))}</strong></td>
+                  <td className="number"><strong>{formatAmount(sumShown(rows.map((s) => s.value)))}</strong></td>
                   {onCard && <td />}
                 </tr>
               </tfoot>

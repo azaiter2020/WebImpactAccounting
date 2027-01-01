@@ -1385,3 +1385,9 @@ td .link-button { margin-top: 0; font-size: inherit; }
 .series-table td:first-child { min-width: 220px; }
 .series-table td:first-child { width: 40%; }
 .series-table th:not(:first-child), .series-table td:not(:first-child) { white-space: nowrap; }
+.role-module { border-top: 1px solid var(--border); padding: 8px 0; }
+.role-module > summary { cursor: pointer; font-size: 14px; }
+.role-module > .actions { margin: 8px 0; }
+.role-module > .check-label { display: flex; white-space: normal; padding: 4px 0; align-items: baseline; }
+.package-choice { align-items: baseline; }
+.package-choice .muted { display: block; font-size: 12.5px; }

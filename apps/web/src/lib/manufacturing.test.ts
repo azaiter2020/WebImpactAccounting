@@ -93,6 +93,8 @@ describe('order steps', () => {
     expect(orderActions({ status: 'DRAFT', wip_value: '0' }, both)).toEqual({ release: true, cancel: true, issue: false, returnMaterials: false, complete: false });
     expect(orderActions({ status: 'RELEASED', wip_value: '0.0000' }, both)).toEqual({ release: false, cancel: true, issue: true, returnMaterials: false, complete: false });
     expect(orderActions({ status: 'RELEASED', wip_value: '158.0000' }, both)).toEqual({ release: false, cancel: false, issue: true, returnMaterials: true, complete: true });
+    // Costs hidden: what the order holds is unknown, so each step is offered and the API answers.
+    expect(orderActions({ status: 'RELEASED', wip_value: null }, both)).toEqual({ release: false, cancel: true, issue: true, returnMaterials: true, complete: true });
     expect(orderActions({ status: 'COMPLETED', wip_value: '0' }, both)).toEqual({ release: false, cancel: false, issue: false, returnMaterials: false, complete: false });
   });
 

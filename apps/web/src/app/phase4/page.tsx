@@ -154,26 +154,28 @@ export default function PhaseFourPage() {
 
   const mayReadPayroll = can(access, 'readPayroll');
   const needsPayroll = mayReadPayroll && needs.payroll;
+  /** Runs, payslips and what is owed are all about pay. */
+  const seesPay = can(access, 'seePay');
   const loadPayroll = useCallback(async () => {
     if (!entityId || !needsPayroll) return;
     const [loadedEmployees, loadedRuns, loadedAccounts] = await Promise.all([
       settle('listEmployees', listEmployees(token, entityId), []),
-      settle('listRuns', listRuns(token, entityId), []),
+      seesPay ? settle('listRuns', listRuns(token, entityId), []) : Promise.resolve([]),
       settle('loadPayrollAccounts', loadPayrollAccounts(token, entityId), null),
     ]);
     setEmployees(loadedEmployees);
     setRuns(loadedRuns);
     setPayrollAccounts(loadedAccounts);
-  }, [entityId, token, needsPayroll, settle]);
+  }, [entityId, token, needsPayroll, seesPay, settle]);
   useEffect(() => { void loadPayroll(); }, [loadPayroll]);
 
   const beginPayroll = useLatest();
   const loadPayrollRec = useCallback(async () => {
-    if (!entityId || !payrollAsOf || !needsPayroll) return;
+    if (!entityId || !payrollAsOf || !needsPayroll || !seesPay) return;
     const latest = beginPayroll();
     const found = await settle('loadPayrollReconciliation', loadPayrollReconciliation(token, entityId, payrollAsOf), null);
     if (latest()) setPayrollRec(found);
-  }, [beginPayroll, entityId, token, payrollAsOf, needsPayroll, settle]);
+  }, [beginPayroll, entityId, token, payrollAsOf, needsPayroll, seesPay, settle]);
   useEffect(() => { void loadPayrollRec(); }, [loadPayrollRec]);
   const [payrollVersion, setPayrollVersion] = useState(0);
   const payrollChanged = useCallback(async () => { setPayrollVersion((v) => v + 1); await Promise.all([loadPayroll(), loadPayrollRec()]); }, [loadPayroll, loadPayrollRec]);
@@ -525,26 +527,26 @@ export default function PhaseFourPage() {
             <section className="kpi-row kpi-3" aria-label={t('pay.figures')}>
               <StatTile label={t('pay.emp.title')} icon={<Users size={16} />} value={String((employees ?? []).filter((e) => e.employment_status === 'ACTIVE').length)}
                 foot={<span className="muted">{t('pay.kpi.employeesFoot')}</span>} />
-              <StatTile label={t('pay.kpi.lastRun')} icon={<CircleDollarSign size={16} />} value={runs && runs[0] ? formatAmount(runs[0].gross_total) : '—'}
-                foot={<span className="muted">{runs && runs[0] ? t('pay.kpi.lastRunFoot', { number: runs[0].run_number, date: runs[0].payroll_date }) : t('pay.run.none')}</span>} />
-              <StatTile label={t('pay.rec.unpaid')} icon={<Receipt size={16} />} value={payrollRec ? formatAmount(payrollRec.unpaidNetPay) : '—'}
-                foot={<span className="muted">{t('pay.kpi.unpaidFoot', { date: payrollAsOf })}</span>} />
+              {seesPay && <StatTile label={t('pay.kpi.lastRun')} icon={<CircleDollarSign size={16} />} value={runs && runs[0] ? formatAmount(runs[0].gross_total) : '—'}
+                foot={<span className="muted">{runs && runs[0] ? t('pay.kpi.lastRunFoot', { number: runs[0].run_number, date: runs[0].payroll_date }) : t('pay.run.none')}</span>} />}
+              {seesPay && <StatTile label={t('pay.rec.unpaid')} icon={<Receipt size={16} />} value={payrollRec ? formatAmount(payrollRec.unpaidNetPay) : '—'}
+                foot={<span className="muted">{t('pay.kpi.unpaidFoot', { date: payrollAsOf })}</span>} />}
             </section>
-            <RunsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} runs={runs} employees={employees} chart={accounts}
+            {seesPay && <RunsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} runs={runs} employees={employees} chart={accounts}
               canRun={can(access, 'runPayroll')} canApprove={can(access, 'approvePayroll')} canPay={can(access, 'payPayroll')}
-              accountsSet={Boolean(payrollAccounts)} userId={session?.user?.id ?? null} openRunId={linked.run} />
+              accountsSet={Boolean(payrollAccounts)} userId={session?.user?.id ?? null} openRunId={linked.run} />}
             <EmployeesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} employees={employees}
               canManage={can(access, 'manageEmployees')} canManageItems={can(access, 'managePayItems')} />
             <LeavePanel key={linked.leave ?? 'leave'} token={token} entityId={entityId} employees={employees} notify={notify}
               canManage={can(access, 'manageLeave')} canApprove={can(access, 'approveLeave')} openLeaveId={linked.leave} />
             <PayItemsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayItems')} />
-            <RemittancesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
-              canRemit={can(access, 'remitPayroll')} version={payrollVersion} />
-            <PayrollSummaryPanel token={token} entityId={entityId} version={payrollVersion} />
+            {seesPay && <RemittancesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
+              canRemit={can(access, 'remitPayroll')} version={payrollVersion} />}
+            {seesPay && <PayrollSummaryPanel token={token} entityId={entityId} version={payrollVersion} />}
             <PayrollAccountsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
               current={payrollAccounts} canManage={can(access, 'managePayrollAccounts')} />
             <MinimumWagePanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayrollAccounts')} />
-            {payrollRec !== undefined && (
+            {seesPay && payrollRec !== undefined && (
               <PayrollLedgerPanel r={payrollRec} controls={
                 <div className="inline-form">
                   <label htmlFor="payroll-as-of">{t('cash.asOf')}</label>

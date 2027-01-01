@@ -59,7 +59,7 @@ export function movementDocument(movement: MovementDetail, company: PrintSeller,
     quantity: quantityText(movement.quantity),
     change: movement.type === 'COUNT' ? quantityText(movement.quantityChange) : null,
     // Goods in or out are valued as handed over; an adjustment keeps its sign (up or down).
-    unitCost: formatAmount(movement.unitCost), value: formatAmount(kind === 'other' ? movement.valueChange : movement.valueChange.replace(/^-/, '')), currency: (currency ?? '').trim(),
+    unitCost: formatAmount(movement.unitCost), value: formatAmount(kind === 'other' ? movement.valueChange : movement.valueChange?.replace(/^-/, '')), currency: (currency ?? '').trim(),
     journal: movement.journalNumber, order: movement.orderNumber, customer: movement.customerName,
     company: {
       name: company.legalName || company.name,

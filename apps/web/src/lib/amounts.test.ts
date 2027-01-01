@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { amountString, convert, formatAmount, formatDeducted, parseAmount, parseRate, rateString } from './amounts';
+import { amountString, convert, formatAmount, formatDeducted, parseAmount, parseRate, rateString, sumShown } from './amounts';
+
+describe('a figure hidden from the reader', () => {
+  it('is a dash, and so is a total it belongs to', () => {
+    expect(formatAmount(null)).toBe('—');
+    expect(sumShown(['1.5', '2'])).toBe('3.5');
+    expect(sumShown(['1.5', null])).toBeNull();
+  });
+});
 
 describe('parseAmount', () => {
   it('reads typed amounts as ten-thousandths', () => {

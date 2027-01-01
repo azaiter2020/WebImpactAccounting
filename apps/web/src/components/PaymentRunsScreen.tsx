@@ -4,6 +4,7 @@ import { Download, ListChecks, Mail, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { FormDialog } from './FormDialog';
+import { Hidden } from './Hidden';
 import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { ListLimit } from './ListLimit';
@@ -41,6 +42,7 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `run-${Date.now()}-${M
 /** Supplier payment runs: list the invoices due, have someone else release them as one payment per supplier. */
 export function PaymentRunsScreen() {
   const { token, entityId, access, session } = useSession();
+  const seesBank = can(access, 'seeBankDetails');
   const { locale, t } = useLocale();
   const userId = session?.user?.id ?? null;
   const mayPrepare = can(access, 'createPayment');
@@ -443,7 +445,7 @@ export function PaymentRunsScreen() {
               </FormDialog>
             )}
             {!changing && selected.payees && selected.payees.length > 0 && (() => {
-              const warnings = payeeWarnings(selected);
+              const warnings = payeeWarnings(selected, seesBank);
               const names = (list: typeof warnings.noBank) => list.map((p) => p.supplier.name).join(', ');
               const advice = adviceState(selected);
               const showAdvice = selected.status === 'RELEASED' && selected.payees.some((p) => p.payment);
@@ -451,10 +453,10 @@ export function PaymentRunsScreen() {
                 <div className="transfer-list">
                   <div className="panel-head">
                     <h3>{t('prun.payees')}</h3>
-                    <button className="button secondary" type="button"
+                    {seesBank && <button className="button secondary" type="button"
                       onClick={() => saveText(`transfers-${selected.runNumber}.csv`, transferListCsv(selected, locale))}>
                       <Download size={16} aria-hidden="true" /> {t('prun.download')}
-                    </button>
+                    </button>}
                   </div>
                   {selected.status !== 'CANCELLED' && <p className="muted">{t(selected.status === 'RELEASED' ? 'prun.payeesReleased' : 'prun.payeesDraft')}</p>}
                   {warnings.recent.length > 0 && <p className="warning-text" role="note">{t('prun.recentBank', { names: names(warnings.recent) })}</p>}
@@ -495,13 +497,13 @@ export function PaymentRunsScreen() {
                               {p.bank?.accountName && <div className="muted">{p.bank.accountName}</div>}
                             </td>
                             <td>
-                              {p.bank?.bankName || '—'}
+                              {seesBank ? p.bank?.bankName || '—' : <Hidden />}
                               {p.bank?.swiftBic && <div className="muted" dir="ltr">{p.bank.swiftBic}</div>}
                             </td>
                             <td>
                               {p.bank?.iban && <div className="nowrap" dir="ltr">{formatIban(p.bank.iban)}</div>}
                               {p.bank?.accountNumber && <div className="muted" dir="ltr">{p.bank.accountNumber}</div>}
-                              {!p.bank?.iban && !p.bank?.accountNumber && <span className="tag warn">—</span>}
+                              {!seesBank ? <Hidden /> : !p.bank?.iban && !p.bank?.accountNumber && <span className="tag warn">—</span>}
                               {p.bankChangedRecently && p.bankChangedAt && (
                                 <div className="warning-text">{t('prun.bankChangedOn', { date: p.bankChangedAt.slice(0, 10), name: p.bankChangedBy?.name ?? '' })}</div>
                               )}

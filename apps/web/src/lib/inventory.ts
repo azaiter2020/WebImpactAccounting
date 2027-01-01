@@ -119,7 +119,8 @@ export type Item = {
   barcode?: string | null;
   item_type: string;
   valuation_method: string;
-  standard_cost: string | number;
+  /** Costs and values are null for a reader who may not see them. */
+  standard_cost: string | number | null;
   is_active: boolean;
   base_uom: string;
   inventory_account_id?: string | null;
@@ -151,9 +152,9 @@ export type Movement = {
   from_warehouse: string | null;
   to_warehouse: string | null;
   quantity: string;
-  unit_cost: string;
+  unit_cost: string | null;
   quantity_change: string;
-  value_change: string;
+  value_change: string | null;
   journal_id: string | null;
   journal_number: string | null;
   /** The purchase order a receipt was recorded against, or the sales order an issue or return was. */
@@ -166,7 +167,7 @@ export type Movement = {
 export type StockRow = {
   warehouse_id: string; warehouse_code: string; warehouse_name: string;
   item_id: string; item_code: string; item_name: string;
-  quantity: string; value: string; average_cost: string;
+  quantity: string; value: string | null; average_cost: string | null;
 };
 
 export const MOVEMENT_TYPES = ['RECEIPT', 'ISSUE', 'TRANSFER', 'ADJUSTMENT', 'COUNT', 'RETURN', 'SUPPLIER_RETURN', 'WRITE_DOWN', 'WRITE_DOWN_REVERSAL'] as const;
@@ -193,7 +194,7 @@ export type MovementDetail = {
   item: { id: string; code: string; name: string; nameAr: string | null; uom: string | null };
   from: { code: string; name: string; nameAr: string | null } | null;
   to: { code: string; name: string; nameAr: string | null } | null;
-  quantity: string; unitCost: string; quantityChange: string; valueChange: string;
+  quantity: string; unitCost: string | null; quantityChange: string; valueChange: string | null;
   journalNumber: string | null; orderNumber: string | null; customerName: string | null; createdByName: string | null; createdAt: string;
 };
 
@@ -355,7 +356,7 @@ export function returnOrderLine(form: MovementForm, line: OrderLineToReturn | nu
 /** A goods receipt with goods that can still go back to the supplier, and the invoice (if any) holding it. */
 export type ReturnableReceipt = {
   id: string; movement_number: string; movement_date: string; item_id: string; item_code: string; item_name: string;
-  warehouse_id: string | null; unit_cost: string; returnable: string;
+  warehouse_id: string | null; unit_cost: string | null; returnable: string;
   supplier_name: string | null; invoice_number: string | null; invoice_status: string | null;
 };
 

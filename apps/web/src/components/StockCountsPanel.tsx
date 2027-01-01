@@ -12,6 +12,8 @@ import {
   cancelStockCount, changedLines, createStockCount, entriesOf, getStockCount, listStockCounts, newCountRequest, postStockCount, saveCounts,
   type CountEntry, type CountLineError, type NewCountForm, type StockCount, type StockCountStatus, type StockCountSummary,
 } from '../lib/stock-counts';
+import { can } from '../lib/access';
+import { useSession } from './SessionProvider';
 import { FormDialog } from './FormDialog';
 import { ScreenMessage } from './ScreenMessage';
 import { FormProblem } from './FormProblem';
@@ -30,6 +32,8 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
   token: string | null; entityId: string; items: Item[]; warehouses: Warehouse[]; canManage: boolean; canPost: boolean; onPosted: () => Promise<void> | void;
 }) {
   const { locale, t } = useLocale();
+  const { access } = useSession();
+  const seesCosts = can(access, 'seeCosts');
   const [counts, setCounts] = useState<StockCountSummary[] | null>(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -227,8 +231,8 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
                   <th className="number">{t('stc.expected')}</th>
                   {draft && <th className="number">{t('stc.onHand')}</th>}
                   <th className="number">{t('stc.counted')}</th>
-                  {editable && <th className="number">{t('stc.unitCost')}</th>}
-                  <th className="number">{t('stc.difference')}</th><th className="number">{t('stc.value')}</th>
+                  {editable && seesCosts && <th className="number">{t('stc.unitCost')}</th>}
+                  <th className="number">{t('stc.difference')}</th>{seesCosts && <th className="number">{t('stc.value')}</th>}
                   {open.status === 'POSTED' && <th>{t('stc.movement')}</th>}
                 </tr>
               </thead>
@@ -245,14 +249,14 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
                           onChange={(e) => setEntries((x) => ({ ...x, [l.itemId]: { ...x[l.itemId]!, counted: e.target.value } }))} />
                       ) : qty(l.counted)}
                     </td>
-                    {editable && (
+                    {editable && seesCosts && (
                       <td className="number">
                         <input id={`stc-line-${l.itemId}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: l.itemCode })} placeholder={t('stc.costHint')}
                           value={entries[l.itemId]?.unitCost ?? ''} onChange={(e) => setEntries((x) => ({ ...x, [l.itemId]: { ...x[l.itemId]!, unitCost: e.target.value } }))} />
                       </td>
                     )}
                     <td className={`number${l.difference && Number(l.difference) !== 0 ? ' strong' : ''}`}>{qty(l.difference)}</td>
-                    <td className="number">{l.differenceValue === null ? '—' : <bdi dir="ltr">{formatAmount(l.differenceValue)}</bdi>}</td>
+                    {seesCosts && <td className="number">{l.differenceValue === null ? '—' : <bdi dir="ltr">{formatAmount(l.differenceValue)}</bdi>}</td>}
                     {open.status === 'POSTED' && <td>{l.movementNumber}</td>}
                   </tr>
                 ))}
@@ -265,9 +269,9 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
                       <td className="number">—</td><td className="number">—</td>
                       <td className="number"><input id={`stc-line-${id}-count`} className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: it?.code ?? '' })} value={entries[id]!.counted}
                         onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, counted: e.target.value } }))} /></td>
-                      <td className="number"><input id={`stc-line-${id}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: it?.code ?? '' })} placeholder={t('stc.costHint')}
-                        value={entries[id]!.unitCost} onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, unitCost: e.target.value } }))} /></td>
-                      <td className="number">—</td><td className="number">—</td>
+                      {seesCosts && <td className="number"><input id={`stc-line-${id}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: it?.code ?? '' })} placeholder={t('stc.costHint')}
+                        value={entries[id]!.unitCost} onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, unitCost: e.target.value } }))} /></td>}
+                      <td className="number">—</td>{seesCosts && <td className="number">—</td>}
                     </tr>
                   );
                 })}

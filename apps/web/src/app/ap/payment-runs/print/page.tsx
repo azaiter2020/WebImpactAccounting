@@ -8,11 +8,12 @@ import { useSession } from '../../../../components/SessionProvider';
 import { errorText } from '../../../../lib/api-error';
 import { loadSeller, type PrintSeller } from '../../../../lib/invoice-print';
 import { getPaymentRun, type PaymentRunDetail } from '../../../../lib/payment-runs';
+import { can } from '../../../../lib/access';
 import { runDocument } from '../../../../lib/run-print';
 
 /** One supplier payment run laid out for whoever approves it to check and sign: print it or save it as a PDF. */
 export default function PrintPaymentRunPage() {
-  const { token, entityId } = useSession();
+  const { token, entityId, access } = useSession();
   const { locale, t } = useLocale();
   const [runId, setRunId] = useState<string | null | undefined>(undefined);
   const [run, setRun] = useState<PaymentRunDetail | null>(null);
@@ -30,7 +31,7 @@ export default function PrintPaymentRunPage() {
     return () => { current = false; };
   }, [token, entityId, runId, t]);
 
-  const doc = run && company ? runDocument(run, company, locale) : null;
+  const doc = run && company ? runDocument(run, company, locale, can(access, 'seeBankDetails')) : null;
   const heading = doc ? `${t('runprint.title')} ${doc.number}` : null;
   // The title names the file the print dialog saves.
   useEffect(() => { if (heading) globalThis.document.title = heading; }, [heading]);

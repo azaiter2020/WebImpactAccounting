@@ -202,7 +202,9 @@ export function displayName(user: Pick<User, 'firstName' | 'lastName' | 'email'>
  * "Tenant administration" for tenant_admin; the name itself when a role has no description.
  * In Arabic a known role's Arabic name.
  */
-export function roleLabel(role: Pick<Role, 'name' | 'description'>, locale: Locale = 'en'): string {
+export function roleLabel(role: Pick<Role, 'name' | 'description'> & { isSystem?: boolean }, locale: Locale = 'en'): string {
+  // A company's own role is called what the company called it.
+  if (role.isSystem === false) return role.name;
   if (locale !== 'en' && Object.hasOwn(MESSAGES.en, `role.${role.name}`)) return translate(locale, `role.${role.name}` as MessageKey);
   return role.description?.split(':')[0]?.trim() || role.name.replace(/_/g, ' ');
 }

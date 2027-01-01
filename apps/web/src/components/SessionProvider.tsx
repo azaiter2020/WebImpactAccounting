@@ -100,11 +100,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession(null);
   }, [session, setSession]);
 
+  // From the first render: a screen that asked before its reader's rights were known would ask for what they may not see.
+  const known = useMemo(() => access ?? (accessToken ? accessFromToken(accessToken) : null), [access, accessToken]);
+
   const value = useMemo<SessionContext>(() => ({
-    ready, session, setSession, signOut, access,
+    ready, session, setSession, signOut, access: known,
     token: session?.user?.passwordChangeRequired ? '' : session?.accessToken ?? '',
     entityId: session?.entityId ?? '',
-  }), [ready, session, setSession, signOut, access]);
+  }), [ready, session, setSession, signOut, known]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

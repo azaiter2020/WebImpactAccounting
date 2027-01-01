@@ -29,7 +29,7 @@ import { useSeries } from '../../components/useSeries';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
-import { formatAmount } from '../../lib/amounts';
+import { formatAmount, sumAmounts } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
   ADJUSTMENT_ACCOUNT_TYPES, GRNI_ACCOUNT_TYPES, PRICE_VARIANCE_ACCOUNT_TYPES, getInventoryAccounts, inventoryState, itemMatches, listLinesToDeliver, listLinesToReceive, listLinesToReturn, listIssueCustomers, listReturnableReceipts, updateItem, listMovements, listStock, listWarehouses,
@@ -95,6 +95,8 @@ export default function InventoryPage() {
   const [itemsAdded, setItemsAdded] = useState(0);
   const itemSeries = useSeries(token, entityId, 'ITEM', mayCreate, itemsAdded);
   const sides = priceSides(can(access, 'readSalesInvoices'), can(access, 'readPurchaseInvoices'));
+  /** What stock costs and is worth: without it, quantities only. */
+  const seesCosts = can(access, 'seeCosts');
   const mayManageAccounts = can(access, 'manageInventoryAccounts');
   const mayRecord = can(access, 'recordMovement');
   const mayLand = can(access, 'postLandedCosts');
@@ -170,20 +172,20 @@ export default function InventoryPage() {
 
   const begin = useLatest();
   const loadReconciliation = useCallback(async (): Promise<InventoryReconciliation | null> => {
-    if (!entityId || !asOf) return null;
+    if (!entityId || !asOf || !seesCosts) return null;
     const latest = begin();
     const data = await settle('loadInventoryReconciliation', loadInventoryReconciliation(token, entityId, asOf), null);
     if (latest()) setReconciliation(data);
     return data;
-  }, [entityId, token, asOf, settle, begin]);
+  }, [entityId, token, asOf, seesCosts, settle, begin]);
 
   const beginGrni = useLatest();
   const loadGrni = useCallback(async () => {
-    if (!entityId || !asOf || !grniNear) return;
+    if (!entityId || !asOf || !grniNear || !seesCosts) return;
     const latest = beginGrni();
     const goods = await settle('loadGrniReconciliation', loadGrniReconciliation(token, entityId, asOf), null);
     if (latest()) setGrni(goods);
-  }, [entityId, token, asOf, grniNear, settle, beginGrni]);
+  }, [entityId, token, asOf, grniNear, seesCosts, settle, beginGrni]);
 
   useEffect(() => { void loadInventory(); }, [loadInventory]);
   useEffect(() => { void loadReconciliation(); }, [loadReconciliation]);
@@ -203,8 +205,8 @@ export default function InventoryPage() {
   async function refresh() {
     setBusy(true);
     setMessage(null);
-    const [data] = await Promise.all([loadReconciliation(), loadGrni()]);
-    if (!data) setMessage({ text: t('stk.loadFailed'), ok: false });
+    const [data] = await Promise.all([loadReconciliation(), loadGrni(), ...(seesCosts ? [] : [loadStock()])]);
+    if (!data && seesCosts) setMessage({ text: t('stk.loadFailed'), ok: false });
     setBusy(false);
   }
 
@@ -292,8 +294,8 @@ export default function InventoryPage() {
         <section className="kpi-row kpi-3" aria-label={t('stk.figures')}>
           <StatTile label={t('stk.items')} icon={<Package size={16} />} value={items ? String(items.length) : '—'}
             foot={<span className="muted">{items ? t('stk.activeCount', { n: items.filter((i) => i.is_active).length }) : ''}</span>} />
-          <StatTile label={t('stk.onHand')} icon={<Hash size={16} />} value={r ? formatAmount(r.onHandQuantity, 0) : '—'} foot={<span className="muted">{t('stk.onHandFoot')}</span>} />
-          <StatTile label={t('stk.value')} icon={<Warehouse size={16} />} value={r ? formatAmount(r.stockValue) : '—'} foot={<span className="muted">{t('stk.valueFoot')}</span>} />
+          <StatTile label={t('stk.onHand')} icon={<Hash size={16} />} value={r ? formatAmount(r.onHandQuantity, 0) : !seesCosts && stock ? formatAmount(sumAmounts(stock.map((s) => s.quantity)), 0) : '—'} foot={<span className="muted">{t('stk.onHandFoot')}</span>} />
+          {seesCosts && <StatTile label={t('stk.value')} icon={<Warehouse size={16} />} value={r ? formatAmount(r.stockValue) : '—'} foot={<span className="muted">{t('stk.valueFoot')}</span>} />}
         </section>
 
         {mayCreate && importing && entityId && (
@@ -334,7 +336,7 @@ export default function InventoryPage() {
               <div className="field"><label htmlFor="valuationMethod">{t('stk.valuation')}</label><select id="valuationMethod" name="valuationMethod">{VALUATIONS.map((v) => <option key={v} value={v}>{valuationLabel(v)}</option>)}</select></div>
               <ProductionRoleField id="productionRole" name="productionRole" />
               <CategorySelect id="categoryId" name="categoryId" categories={categories ?? []} />
-              <div className="field"><label htmlFor="standardCost">{t('stk.standardCost')}</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>
+              {seesCosts && <div className="field"><label htmlFor="standardCost">{t('stk.standardCost')}</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>}
               <ItemAccountFields accounts={accounts} value={newItemAccounts} onChange={setNewItemAccounts} idPrefix="new-item" />
               <div className="actions">
                 <button className="button" type="submit" disabled={!entityId || busy}>{t('stk.create')}</button>
@@ -375,9 +377,9 @@ export default function InventoryPage() {
           {items && items.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('icat.category')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th><th>{t('stk.colValuation')}</th><th className="number">{t('stk.standardCost')}</th><th>{t('stk.ia.inventory')}</th><th>{t('stk.colStatus')}</th>{mayCreate && <th aria-label={t('stk.ia.edit')} />}</tr></thead>
+                <thead><tr><th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('icat.category')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th><th>{t('stk.colValuation')}</th>{seesCosts && <th className="number">{t('stk.standardCost')}</th>}<th>{t('stk.ia.inventory')}</th><th>{t('stk.colStatus')}</th>{mayCreate && <th aria-label={t('stk.ia.edit')} />}</tr></thead>
                 <tbody>
-                  {shown.length === 0 && <tr><td colSpan={mayCreate ? 10 : 9} className="empty">{t('stk.noMatch')}</td></tr>}
+                  {shown.length === 0 && <tr><td colSpan={(mayCreate ? 10 : 9) - (seesCosts ? 0 : 1)} className="empty">{t('stk.noMatch')}</td></tr>}
                   {shown.map((item) => (
                     <tr key={item.id}>
                       <td><span className="account-code">{item.code}</span></td>
@@ -392,7 +394,7 @@ export default function InventoryPage() {
                       <td>{typeLabel(item.item_type)}{item.production_role && <span className="muted"> · {t(`stk.role.${item.production_role}`)}</span>}</td>
                       <td>{item.base_uom}</td>
                       <td>{valuationLabel(item.valuation_method)}</td>
-                      <td className="number">{formatAmount(item.standard_cost)}</td>
+                      {seesCosts && <td className="number">{formatAmount(item.standard_cost)}</td>}
                       <td>{item.inventory_account_id
                         ? accounts ? accountLabel(accounts, item.inventory_account_id, locale) : '…'
                         : <span className="state tone-warning">{t('stk.ia.notSet')}</span>}</td>
@@ -423,19 +425,19 @@ export default function InventoryPage() {
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
             orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} returnableReceipts={returnableReceipts} issueCustomers={issueCustomers} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
-        {entityId && <WhenNear title={t('lc.title')}><LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} /></WhenNear>}
+        {entityId && seesCosts && <WhenNear title={t('lc.title')}><LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} /></WhenNear>}
         {entityId && <WhenNear title={t('stc.title')}><StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} /></WhenNear>}
         <StockPanel stock={stock} onCard={entityId ? openCard : undefined} items={items ?? []} categories={categories ?? []} />
         {entityId && <StockCardPanel ref={cardPanel} token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} />}
         {entityId && sides.length > 0 && <WhenNear hold={listsLoading} title={t('iprice.title')}><ItemPricesPanel token={token} entityId={entityId} items={items ?? []} sides={sides} /></WhenNear>}
-        {entityId && <WhenNear hold={listsLoading} title={t('stk.val.title')}><StockValuationPanel token={token} entityId={entityId} /></WhenNear>}
-        {entityId && <WhenNear hold={listsLoading} title={t('stk.slow.title')}><SlowStockPanel token={token} entityId={entityId} /></WhenNear>}
+        {entityId && seesCosts && <WhenNear hold={listsLoading} title={t('stk.val.title')}><StockValuationPanel token={token} entityId={entityId} /></WhenNear>}
+        {entityId && seesCosts && <WhenNear hold={listsLoading} title={t('stk.slow.title')}><SlowStockPanel token={token} entityId={entityId} /></WhenNear>}
         {entityId && <WhenNear hold={listsLoading} title={t('rord.title')}><ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} /></WhenNear>}
         {entityId && <ItemCategoriesPanel token={token} entityId={entityId} categories={categories} canManage={mayCreate} onChanged={loadInventory} notify={notify} />}
         {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
 
         {r && <StockLedgerPanel r={r} />}
-        {entityId && <WhenNear hold={listsLoading} title={t('stk.grni.title')} onNear={() => setGrniNear(true)}>{grni && <GrniPanel g={grni} />}</WhenNear>}
+        {entityId && seesCosts && <WhenNear hold={listsLoading} title={t('stk.grni.title')} onNear={() => setGrniNear(true)}>{grni && <GrniPanel g={grni} />}</WhenNear>}
         {entityId && <WhenNear hold={listsLoading} title={t('stk.acc.title')}><InventoryAccountsPanel token={token} entityId={entityId} accounts={accounts} canEdit={mayManageAccounts} onSaved={() => { void loadReconciliation(); void loadGrni(); }} /></WhenNear>}
       </main>
     </div>

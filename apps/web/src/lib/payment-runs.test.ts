@@ -147,6 +147,8 @@ describe('the transfer list', () => {
     expect(warnings.noBank.map((p) => p.supplier.code)).toEqual(['S1']);
     expect(warnings.recent.map((p) => p.supplier.code)).toEqual(['S2']);
     expect(payeeWarnings({ ...detail, status: 'CANCELLED' }).noBank).toEqual([]);
+    // Someone who may not see bank details is not told they are missing.
+    expect(payeeWarnings(detail, false)).toMatchObject({ noBank: [], recent: [{ supplier: { code: 'S2' } }] });
     expect(payeeWarnings({ ...run(), lines: [] })).toEqual({ noBank: [], recent: [] });
   });
 

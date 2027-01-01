@@ -435,9 +435,9 @@ export function OrderView({ token, entityId, order, may, notify, onChanged, onCl
         {order.status === 'COMPLETED' && (
           <>
             <dt>{t('mf.order.produced')}</dt><dd>{quantity(order.produced_quantity)} · {order.completed_date}</dd>
-            <dt>{t('mf.order.materialCost')}</dt><dd>{formatAmount(order.material_cost ?? '0')}</dd>
-            <dt>{t('mf.order.conversionCost')}</dt><dd>{formatAmount(order.conversion_cost ?? '0')}</dd>
-            <dt>{t('mf.order.finishedValue')}</dt><dd><strong>{formatAmount(order.finished_value ?? '0')}</strong>{perUnit && <span className="muted"> · {t('mf.order.perUnit', { cost: formatAmount(perUnit, 4) })}</span>}</dd>
+            <dt>{t('mf.order.materialCost')}</dt><dd>{formatAmount(order.material_cost)}</dd>
+            <dt>{t('mf.order.conversionCost')}</dt><dd>{formatAmount(order.conversion_cost)}</dd>
+            <dt>{t('mf.order.finishedValue')}</dt><dd><strong>{formatAmount(order.finished_value)}</strong>{perUnit && <span className="muted"> · {t('mf.order.perUnit', { cost: formatAmount(perUnit, 4) })}</span>}</dd>
             {order.completion_journal_number && <><dt>{t('stk.mv.colJournal')}</dt><dd>{order.completion_journal_number}</dd></>}
           </>
         )}
@@ -579,7 +579,9 @@ function CompleteStep({ order, busy, problem, setProblem, onSubmit, onCancel }: 
   const [conversion, setConversion] = useState('0');
   const [key] = useState(() => `ui-production-complete-${Date.now()}`);
   const { t } = useLocale();
-  const preview = unitCost({ finished_value: addDecimal(order.wip_value, conversion), produced_quantity: produced });
+  // With costs hidden there is nothing to preview.
+  const finished = order.wip_value === null ? null : addDecimal(order.wip_value, conversion);
+  const preview = unitCost({ finished_value: finished, produced_quantity: produced });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -600,11 +602,11 @@ function CompleteStep({ order, busy, problem, setProblem, onSubmit, onCancel }: 
         <div className="field"><label htmlFor="complete-conversion">{t('mf.order.conversionCost')}</label>
           <input id="complete-conversion" inputMode="decimal" value={conversion} onChange={(e) => setConversion(e.target.value)} />
           <p className="muted">{t('mf.order.conversionHint')}</p></div>
-        <ul className="fact-list full-line">
+        {finished !== null && <ul className="fact-list full-line">
           <li><span>{t('mf.order.materialCost')}</span><strong>{formatAmount(order.wip_value)}</strong></li>
-          <li><span>{t('mf.order.finishedValue')}</span><strong>{formatAmount(addDecimal(order.wip_value, conversion))}</strong></li>
+          <li><span>{t('mf.order.finishedValue')}</span><strong>{formatAmount(finished)}</strong></li>
           {preview && <li><span>{t('mf.order.unitCost')}</span><strong>{formatAmount(preview, 4)}</strong></li>}
-        </ul>
+        </ul>}
         <FormProblem problem={problem} form="complete" />
         <div className="actions">
           <button className="button" type="submit" disabled={busy}>{t('mf.order.completeSubmit')}</button>

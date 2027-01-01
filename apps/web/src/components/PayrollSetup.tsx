@@ -19,6 +19,9 @@ import { EmployeeClearancePanel } from './EmployeeClearance';
 import { EmptyState } from './EmptyState';
 import { LebanonPackPanel } from './LebanonPackPanel';
 import { ConfirmButton } from './ConfirmButton';
+import { Hidden } from './Hidden';
+import { useSession } from './SessionProvider';
+import { can } from '../lib/access';
 import { LoadProblem } from './LoadProblem';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
@@ -232,6 +235,13 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
 export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId, canManage, canManageItems, onClose }: Common & {
   employeeId: string; canManage: boolean; canManageItems: boolean; onClose: () => void;
 }) {
+  const { access } = useSession();
+  const seesPay = can(access, 'seePay');
+  const seesPersonal = can(access, 'seePersonalDetails');
+  // What the editor cannot show it does not offer to change.
+  const changesPay = seesPay && can(access, 'changePay');
+  const changesPersonal = seesPersonal && can(access, 'changePersonalDetails');
+  const changesItems = canManageItems && changesPay;
   const [employee, setEmployee] = useState<EmployeeDetail | null>(null);
   const [elements, setElements] = useState<PayElement[]>([]);
   const [giving, setGiving] = useState(false);
@@ -292,7 +302,8 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
         <dt>{t('pay.emp.start')}</dt><dd>{employee.contract_start_date}</dd>
         {employee.contract_end_date && (<><dt>{t('pe.end')}</dt><dd>{employee.contract_end_date}</dd></>)}
         {employee.termination_reason && (<><dt>{t('pe.reason')}</dt><dd>{employee.termination_reason}</dd></>)}
-        <dt>{t('pay.emp.salary')}</dt><dd>{formatAmount(employee.gross_salary)}</dd>
+        <dt>{t('pay.emp.salary')}</dt><dd>{seesPay ? formatAmount(employee.gross_salary) : <Hidden />}</dd>
+        {!seesPersonal && (<><dt>{t('pe.ssn')}</dt><dd><Hidden /></dd><dt>{t('pe.bank')}</dt><dd><Hidden /></dd></>)}
         {employee.social_security_number && (<><dt>{t('pe.ssn')}</dt><dd>{employee.social_security_number}</dd></>)}
         {employee.bank_account_ref && (<><dt>{t('pe.bank')}</dt><dd>{employee.bank_account_ref}</dd></>)}
       </dl>
@@ -302,8 +313,9 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
         <div className="actions">
           <button className="button secondary" type="button" onClick={() => { const form = {
             firstName: employee.first_name, lastName: employee.last_name, nameAr: employee.name_ar ?? '', jobTitle: employee.job_title ?? '',
-            grossSalary: String(Number(employee.gross_salary)), contractEndDate: employee.contract_end_date ?? '',
-            socialSecurityNumber: employee.social_security_number ?? '', bankAccountRef: employee.bank_account_ref ?? '',
+            contractEndDate: employee.contract_end_date ?? '',
+            ...(changesPay ? { grossSalary: String(Number(employee.gross_salary)) } : {}),
+            ...(changesPersonal ? { socialSecurityNumber: employee.social_security_number ?? '', bankAccountRef: employee.bank_account_ref ?? '' } : {}),
           }; setOpened(form); setDetails(form); }}>{t('pe.edit')}</button>
           <button className="button secondary" type="button" onClick={() => setEnding({ endDate: today(), reason: '' })}>{t('pe.endContract')}</button>
         </div>
@@ -318,11 +330,11 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
             {field('lastName', t('pay.emp.last'), { maxLength: 100 })}
             {field('nameAr', t('pe.nameAr'), { maxLength: 200, dir: 'rtl' })}
             {field('jobTitle', t('pe.jobTitle'), { maxLength: 200 })}
-            {field('grossSalary', t('pay.emp.salary'), { type: 'number', min: 0, step: '0.01' })}
+            {changesPay && field('grossSalary', t('pay.emp.salary'), { type: 'number', min: 0, step: '0.01' })}
             {field('contractEndDate', t('pe.contractEnd'), { type: 'date' })}
-            {field('socialSecurityNumber', t('pe.ssn'), { maxLength: 100 })}
-            {field('bankAccountRef', t('pe.bank'), { maxLength: 100 })}
-            <p className="muted full-line">{t('pe.salaryNote')}</p>
+            {changesPersonal && field('socialSecurityNumber', t('pe.ssn'), { maxLength: 100 })}
+            {changesPersonal && field('bankAccountRef', t('pe.bank'), { maxLength: 100 })}
+            {changesPay && <p className="muted full-line">{t('pe.salaryNote')}</p>}
             <div className="actions">
               <button className="button" type="submit" disabled={busy}>{t('pe.save')}</button>
               <button className="button secondary" type="button" onClick={() => setDetails(null)}>{t('p4.cancel')}</button>
@@ -342,7 +354,9 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
             <div className="field"><label htmlFor="pe-end-reason">{t('pe.reason')}</label><input id="pe-end-reason" maxLength={500} value={ending.reason} onChange={(e) => setEnding({ ...ending, reason: e.target.value })} autoFocus /></div>
             <p className="muted full-line">{t('pe.endNote')}</p>
             <LebanonNoticeNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} />
-            <LebanonIndemnityNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} monthlyWage={employee.gross_salary} />
+            {employee.gross_salary !== null && (
+              <LebanonIndemnityNote token={token} entityId={entityId} startDate={employee.contract_start_date} endDate={ending.endDate} monthlyWage={employee.gross_salary} />
+            )}
             <EmployeeClearancePanel token={token} entityId={entityId} employeeId={employeeId} version="ending" />
             <div className="actions">
               <button className="button danger" type="submit" disabled={busy}>{t('pe.endContract')}</button>
@@ -357,14 +371,14 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
       {employee.assignments.length > 0 && (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>{t('pi.code')}</th><th>{t('pi.name')}</th><th>{t('pe.own')}</th>{canManageItems && <th><span className="visually-hidden">{t('pr.lineActions')}</span></th>}</tr></thead>
+            <thead><tr><th>{t('pi.code')}</th><th>{t('pi.name')}</th><th>{t('pe.own')}</th>{changesItems && <th><span className="visually-hidden">{t('pr.lineActions')}</span></th>}</tr></thead>
             <tbody>
               {employee.assignments.map((a) => (
                 <tr key={a.elementId}>
                   <td><span className="account-code">{a.code}</span></td>
                   <td>{(locale === 'ar' && a.nameAr) || a.name}</td>
-                  <td>{a.excluded ? t('pe.excluded') : a.amount !== null ? formatAmount(a.amount) : a.rate !== null ? `${Number(a.rate)}%` : t('pe.itemDefault')}</td>
-                  {canManageItems && (
+                  <td>{a.excluded ? t('pe.excluded') : !seesPay ? <Hidden /> : a.amount !== null ? formatAmount(a.amount) : a.rate !== null ? `${Number(a.rate)}%` : t('pe.itemDefault')}</td>
+                  {changesItems && (
                     <td className="row-actions">
                       <ConfirmButton className="button secondary small" disabled={busy} label={t('pe.removeItem', { code: a.code })} question={t('pe.removeItemAsk', { code: a.code })}
                         onConfirm={() => void act(() => removeEmployeeItem(token, entityId, employeeId, a.elementId), t('pe.itemRemoved', { code: a.code }))}>
@@ -378,12 +392,12 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
           </table>
         </div>
       )}
-      {canManageItems && elements.length > 0 && (
+      {changesItems && elements.length > 0 && (
         <div className="actions">
           <button className="button secondary" type="button" onClick={() => { setProblem(''); setGiving(true); }}><Plus size={16} aria-hidden="true" /> {t('pe.giveItem')}</button>
         </div>
       )}
-      {canManageItems && giving && (
+      {changesItems && giving && (
         <FormDialog title={t('pe.giveItem')} onClose={() => setGiving(false)}>
           <form className="form" noValidate onSubmit={(e) => {
             e.preventDefault();

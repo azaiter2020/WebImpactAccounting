@@ -50,10 +50,13 @@ export function cardPlace(line: Pick<StockCardLine, 'fromWarehouse' | 'toWarehou
  * out, value change, balance, balance value; a warehouse's card drops the two
  * value columns.
  */
+/** Whether the card carries values: one of all warehouses does, for whoever may see what stock costs. */
+export const cardHasValues = (card: StockCard) => card.warehouse === null && card.opening.value !== null;
+
 export function stockCardCsv(card: StockCard, head: string[], typeName: (type: string) => string, words: { opening: string; closing: string }): string {
   const cell = csvField;
-  // Without values (one warehouse) the value change and balance value columns go.
-  const keep = (r: string[]) => (card.warehouse === null ? r : r.filter((_, i) => i !== 7 && i !== 9));
+  // Without values (one warehouse, or costs hidden) the value change and balance value columns go.
+  const keep = (r: string[]) => (cardHasValues(card) ? r : r.filter((_, i) => i !== 7 && i !== 9));
   const rows: string[][] = [
     head,
     [card.fromDate, '', words.opening, '', '', '', '', '', card.opening.quantity, card.opening.value ?? ''],

@@ -84,7 +84,7 @@ export type ProductionOrder = {
   created_by_name?: string | null;
   released_by_name?: string | null;
   completed_by_name?: string | null;
-  wip_value: string;
+  wip_value: string | null;
 };
 
 export type OrderLine = {
@@ -96,9 +96,9 @@ export type OrderLine = {
   uom: string;
   required_quantity: string;
   issued_quantity: string;
-  issued_value: string;
+  issued_value: string | null;
   on_hand: string;
-  average_cost: string;
+  average_cost: string | null;
 };
 
 export type OrderMovement = {
@@ -108,7 +108,7 @@ export type OrderMovement = {
   movement_type: string;
   item_code: string;
   quantity: string;
-  value_change: string;
+  value_change: string | null;
   journal_number: string | null;
 };
 
@@ -370,14 +370,16 @@ export function orderActions(
   order: Pick<ProductionOrder, 'status' | 'wip_value'>,
   may: { create: boolean; execute: boolean },
 ): { release: boolean; cancel: boolean; issue: boolean; returnMaterials: boolean; complete: boolean } {
+  // Costs hidden from the reader: what the order holds is not known here, and the API answers.
+  const unknown = order.wip_value === null;
   const holds = nonZero(order.wip_value);
   const released = order.status === 'RELEASED';
   return {
     release: may.create && order.status === 'DRAFT',
     cancel: may.create && (order.status === 'DRAFT' || released) && !holds,
     issue: may.execute && released,
-    returnMaterials: may.execute && released && holds,
-    complete: may.execute && released && holds,
+    returnMaterials: may.execute && released && (holds || unknown),
+    complete: may.execute && released && (holds || unknown),
   };
 }
 

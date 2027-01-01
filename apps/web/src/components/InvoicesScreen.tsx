@@ -177,7 +177,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   }, [token, entityId, mayReadItems, !!form]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A customer invoice waiting to be posted: what the customer owes against their limit.
-  const creditFor = kind === 'ar' && selected?.status === 'DRAFT' ? selected.partyId : null;
+  const creditFor = kind === 'ar' && can(access, 'seeCreditLimits') && selected?.status === 'DRAFT' ? selected.partyId : null;
   useEffect(() => {
     setCredit(null);
     if (!token || !entityId || !creditFor) return;
@@ -357,7 +357,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
       await reload();
       await open(invoice.id);
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'credit_limit_exceeded') setOverLimit(true);
+      if (e instanceof ApiError && (e.code === 'credit_limit_exceeded' || e.code === 'credit_limit_exceeded_hidden')) setOverLimit(true);
       setError(errorText(e, tr, tr('fail.postTheInvoice')));
     } finally {
       setBusy(false);

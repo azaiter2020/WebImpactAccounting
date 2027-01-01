@@ -59,6 +59,8 @@ describe('roles', () => {
   it('labels roles by their description, before any colon', () => {
     expect(roleLabel(ROLES[2]!)).toBe('External auditor');
     expect(roleLabel(ROLES[4]!)).toBe('reviewer');
+    // A company's own role is called what the company called it, whatever its description says.
+    expect(roleLabel({ name: 'Till', description: 'Front: takes payments', isSystem: false }, 'ar')).toBe('Till');
   });
 
   it('maps role names to ids, preferring the tenant\'s own role', () => {

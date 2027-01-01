@@ -5,6 +5,7 @@ import { errorText } from '../lib/api-error';
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { FormDialog } from './FormDialog';
+import { Hidden } from './Hidden';
 import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
@@ -42,6 +43,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
   const k = KIND_TEXT[kind];
   const p = PARTY_TEXT[kind];
   const { token, entityId, access } = useSession();
+  /** The sensitive part: a customer's credit limit, a supplier's bank details. */
+  const sees = can(access, kind === 'ar' ? 'seeCreditLimits' : 'seeBankDetails');
+  const sets = sees && can(access, kind === 'ar' ? 'changeCreditLimits' : 'changeBankDetails');
   const { locale, t } = useLocale();
   const [records, setRecords] = useState<PartyRecord[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -154,7 +158,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
         if (Object.keys(changes).length > 0) await updateParty(token, entityId, kind, editing.record.id, changes);
         setMessage({ text: t('party.saved', { name: editing.form.name.trim() }), ok: true });
       } else {
-        await createParty(token, entityId, kind, createPartyRequest(editing.form, kind));
+        await createParty(token, entityId, kind, createPartyRequest(editing.form, kind, sets));
         setAdded((n) => n + 1);
         setMessage({ text: t('party.created', { name: editing.form.name.trim() }), ok: true });
       }
@@ -294,9 +298,9 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                 {accounts.length === 0 && <span className="warning-text">{t(`party.${kind}.noAccounts`)}</span>}
               </div>
               <div className="field"><label htmlFor="party-terms">{t('party.terms')}</label><input id="party-terms" inputMode="numeric" value={form.paymentTermDays} onChange={(e) => change('paymentTermDays', e.target.value)} /></div>
-              <div className="field"><label htmlFor="party-extra">{t(`party.${kind}.extra`)}</label><input id="party-extra" inputMode="decimal" value={form.extra} onChange={(e) => change('extra', e.target.value)} />{kind === 'ar' && <span className="muted">{t('credit.limitHint')}</span>}</div>
-              {kind === 'ap' && (
-                <fieldset className="full-line form-group">
+              {(kind === 'ap' || (sees && (sets || editing.record))) && <div className="field"><label htmlFor="party-extra">{t(`party.${kind}.extra`)}</label><input id="party-extra" inputMode="decimal" value={form.extra} disabled={kind === 'ar' && !sets} onChange={(e) => change('extra', e.target.value)} />{kind === 'ar' && <span className="muted">{t('credit.limitHint')}</span>}</div>}
+              {kind === 'ap' && sees && (sets || editing.record) && (
+                <fieldset className="full-line form-group" disabled={!sets}>
                   <legend>{t('party.bank.title')}</legend>
                   <p className="muted">{t('party.bank.note')}</p>
                   <div className="form">
@@ -412,7 +416,7 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
                     <td>{r.currency || '—'}</td>
                     <td>{r.account_id ? accountName(r.account_id) : <span className="tag warn">{t('party.noneNeeded')}</span>}</td>
                     <td>{t('party.days', { count: r.payment_term_days })}</td>
-                    <td className="number">{kind === 'ar' ? formatAmount(r.credit_limit ?? '0') : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
+                    <td className="number">{kind === 'ar' ? sees ? formatAmount(r.credit_limit ?? '0') : <Hidden /> : `${formatAmount(r.withholding_tax_rate ?? '0')}%`}</td>
                     <td><span className={r.is_active ? 'state state-open' : 'state state-future'}>{r.is_active ? t('party.active') : t('party.inactive')}</span>
                       {holdOf(r, kind).held && <span className="tag warn" title={holdOf(r, kind).reason ?? undefined}>{t(`hold.${kind}.tag`)}</span>}</td>
                     <td className="row-actions no-print"><button className="icon-button" type="button" onClick={() => setContactsOf(contactsOf?.id === r.id ? null : r)}

@@ -16,7 +16,7 @@ import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can, canOpen } from '../../lib/access';
 import { errorText, readApiError } from '../../lib/api-error';
-import { formatAmount, sumAmounts } from '../../lib/amounts';
+import { formatAmount, sumShown } from '../../lib/amounts';
 import { listAccounts, type Account } from '../../lib/fx-revaluation';
 import { listWarehouses, type Item, type Warehouse } from '../../lib/inventory';
 import {
@@ -46,6 +46,7 @@ export default function ManufacturingPage() {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const { token, entityId, access } = useSession();
   const { t } = useLocale();
+  const seesCosts = can(access, 'seeCosts');
   const may = { create: can(access, 'createProductionOrder'), execute: can(access, 'executeProduction') };
   const mayManageBoms = can(access, 'manageBoms');
   const mayManageAccounts = can(access, 'manageManufacturingAccounts');
@@ -71,11 +72,11 @@ export default function ManufacturingPage() {
 
   const begin = useLatest();
   const loadWipNow = useCallback(async () => {
-    if (!entityId || !asOf) return;
+    if (!entityId || !asOf || !seesCosts) return;
     const latest = begin();
     const found = await settle('loadWip', loadWip(token, entityId, asOf), null);
     if (latest()) setWip(found);
-  }, [token, entityId, asOf, settle, begin]);
+  }, [token, entityId, asOf, seesCosts, settle, begin]);
 
   useEffect(() => { void loadOrders(); }, [loadOrders]);
   useEffect(() => { void loadBoms(); }, [loadBoms]);
@@ -119,9 +120,9 @@ export default function ManufacturingPage() {
   }
 
   const active = (orders ?? []).filter((o) => o.status === 'DRAFT' || o.status === 'RELEASED');
-  const wipTotal = sumAmounts(active.map((o) => o.wip_value));
+  const wipTotal = sumShown(active.map((o) => o.wip_value));
   const completed = (orders ?? []).filter((o) => o.status === 'COMPLETED');
-  const madeValue = sumAmounts(completed.map((o) => o.finished_value ?? '0'));
+  const madeValue = sumShown(completed.map((o) => o.finished_value));
   const newButton = section === 'orders' && may.create
     ? <button className="button" type="button" disabled={!entityId} onClick={() => { setAdding(true); setOpen(null); setMessage(null); }}><Plus size={16} aria-hidden="true" /> {t('mf.order.new')}</button>
     : undefined;
@@ -153,7 +154,7 @@ export default function ManufacturingPage() {
         <section className="kpi-row kpi-3" aria-label={t('mf.figures')}>
           <StatTile label={t('mf.kpi.open')} icon={<Factory size={16} />} value={orders ? String(active.length) : '—'}
             foot={<span className="muted">{t('mf.kpi.released', { n: active.filter((o) => o.status === 'RELEASED').length })}</span>} />
-          <StatTile label={t('mf.wip')} icon={<Layers size={16} />} value={orders ? formatAmount(wipTotal) : '—'} foot={<span className="muted">{t('mf.kpi.wipFoot')}</span>} />
+          {seesCosts && <StatTile label={t('mf.wip')} icon={<Layers size={16} />} value={orders ? formatAmount(wipTotal) : '—'} foot={<span className="muted">{t('mf.kpi.wipFoot')}</span>} />}
           <StatTile label={t('mf.kpi.made')} icon={<PackageCheck size={16} />} value={orders ? formatAmount(madeValue) : '—'}
             foot={<span className="muted">{t('mf.kpi.madeFoot', { n: completed.length })}</span>} />
         </section>
@@ -196,7 +197,7 @@ export default function ManufacturingPage() {
               <ManufacturingAccountsPanel key={settings?.updatedAt ?? 'none'} token={token} entityId={entityId} saved={settings} accounts={accounts}
                 canManage={mayManageAccounts} notify={notify} onSaved={async () => { await Promise.all([loadSettings(), loadWipNow()]); }} />
             )}
-            <WipPanel wip={wip} asOf={asOf} setAsOf={setAsOf} onOpen={(id) => void openOrder(id)} />
+            {seesCosts && <WipPanel wip={wip} asOf={asOf} setAsOf={setAsOf} onOpen={(id) => void openOrder(id)} />}
           </>
         )}
       </main>

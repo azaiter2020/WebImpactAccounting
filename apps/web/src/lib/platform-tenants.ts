@@ -198,3 +198,24 @@ export function toggleModule(current: TenantModule[], wanted: Record<string, boo
   }
   return next;
 }
+
+/** What a customer can take, alone or together: each package is a set of modules. */
+export const PACKAGES = {
+  accounting: ['ledger', 'receivables', 'payables', 'cash', 'tax', 'assets', 'budgets'],
+  crm: ['crm'],
+  stock: ['inventory'],
+  payroll: ['payroll'],
+} as const;
+export type PackageKey = keyof typeof PACKAGES;
+export const PACKAGE_KEYS = Object.keys(PACKAGES) as PackageKey[];
+
+/** Whether a package is taken whole ('on'), not at all ('off'), or only some of its modules ('some'). */
+export function packageState(wanted: Record<string, boolean>, which: PackageKey): 'on' | 'off' | 'some' {
+  const on = PACKAGES[which].filter((m) => key(wanted, m)).length;
+  return on === 0 ? 'off' : on === PACKAGES[which].length ? 'on' : 'some';
+}
+
+/** Taking or leaving a package: its modules are switched, with what they need or what needs them. */
+export function togglePackage(current: TenantModule[], wanted: Record<string, boolean>, which: PackageKey, on: boolean): Record<string, boolean> {
+  return PACKAGES[which].reduce<Record<string, boolean>>((next, m) => toggleModule(current, next, m, on), wanted);
+}

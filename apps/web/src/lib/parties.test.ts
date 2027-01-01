@@ -63,6 +63,11 @@ describe('customer and supplier forms', () => {
       paymentTermDays: 30, withholdingTaxRate: 5, accountId: 'pay',
       bankName: undefined, bankAccountName: undefined, bankAccountNumber: undefined, iban: undefined, swiftBic: undefined,
     });
+    // Without the right to set them, neither the credit limit nor the bank details are sent.
+    expect(createPartyRequest({ ...form, iban: 'LB62' }, 'ap', false)).not.toHaveProperty('iban');
+    expect(createPartyRequest(form, 'ap', false)).toMatchObject({ withholdingTaxRate: 5 });
+    expect(createPartyRequest(form, 'ar', false)).not.toHaveProperty('creditLimit');
+    expect(createPartyRequest(form, 'ar')).toHaveProperty('creditLimit', 5);
     // Customers have no bank details; a supplier's IBAN and SWIFT go as the API keeps them.
     expect(createPartyRequest({ ...form, iban: 'lb62 0999 0000 0001 0019 0122 9114' }, 'ar')).not.toHaveProperty('iban');
     expect(createPartyRequest({ ...form, iban: 'lb62 0999 0000 0001 0019 0122 9114', swiftBic: 'bltd lb bb', bankName: ' Bank ' }, 'ap'))
