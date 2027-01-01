@@ -13,6 +13,7 @@ decisions.
 
 | Work | Pull request |
 |---|---|
+| The overview says when the fiscal calendar has run out, with a link to add the next year; the refusals say where to fix it | #37 |
 | Customer relations, first version: leads, opportunities, calls and follow-ups, linked to customers and quotations | #36 |
 | Automatic numbering of documents and records, set under Document numbering | #34 |
 | Dark theme, chosen in the menu under the user's name or on the sign-in page; documents stay on white paper | #29 |
@@ -30,6 +31,7 @@ reports, period close, audit trail, users and roles, and opening balances. See t
 
 | Decision | Reason |
 |---|---|
+| The next fiscal year is not created automatically | Its dates and periods are the company's to confirm; the overview asks for it instead |
 | Leads and opportunities are marked lost, never deleted | The history stays, as it does elsewhere in the application |
 | A lead must become a customer before it gets a quotation | Quotations are made to customers, with a currency and terms |
 | Winning an opportunity does not make a sales order | Accepting the quotation already does, with its lines and prices |
@@ -46,6 +48,8 @@ reports, period close, audit trail, users and roles, and opening balances. See t
 
 All were found by opening every page signed in, on a disposable copy of the development data, and pressing every button.
 
+- On 1 January, with no 2027 year added, the overview still called December "Current period" and nothing said why documents were refused.
+- The line under the overview's greeting ended in a stray dot for people who cannot see reports.
 - An asset depreciated by units of production could not be registered or depreciated from the screens.
 - Import and export on the Consolidation screen accepted a job and then always failed.
 - On a phone, 14 screens scrolled sideways as a whole.
@@ -58,15 +62,13 @@ Run on 2027-01-01, on the code of this document's pull request.
 | Check | Result |
 |---|---|
 | API tests, against PostgreSQL 17 and Redis | 1,681 passed; the load test is off by default |
-| Web unit tests | 1,041 passed |
-| Browser tests, English and Arabic, light and dark | 268 passed |
+| Web unit tests | 1,042 passed |
+| Browser tests, English and Arabic, light and dark | 273 passed |
 | Lint, types, architecture boundaries, web-to-API addresses, licences, scripts | Passed |
 | Production builds of the API and the web app | Passed |
-| Every page opened signed in: 168 addresses in light and phone width, and in dark and Arabic on a phone | No error, no sideways scrolling, no pale text |
-| Every button pressed as administrator (384) and as chief accountant (286) | No crash; refusals were all correct rules |
-
-In one run, three API test files could not connect to the database because the computer was busy with a build. They passed when run
-again (28 of 28).
+| Every page opened signed in as administrator, in light on a desktop and in dark and Arabic on a phone; the customer pages also as sales officer | No error, no sideways scrolling, no pale text |
+| Every button pressed as administrator (384) and as chief accountant (286), before customer relations was added | No crash; refusals were all correct rules |
+| Buttons pressed on customer relations, journals, overview and fiscal years as administrator (92), and on the sales screens as sales officer (67) | No crash; refusals were all correct rules |
 
 Not tested: a real server with a real domain, mailbox and backups; many people at once; a screen reader used by a person who
 relies on one. The Arabic wording has not been read by an Arabic-speaking accountant.
