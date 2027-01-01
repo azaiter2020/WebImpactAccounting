@@ -123,16 +123,17 @@ describe.skipIf(!integrationEnabled)('switching a tenant\'s modules', () => {
     };
     const open = async (paths: string[]) => Object.fromEntries(await Promise.all(paths.map(async (p) =>
       [p, (await call(app, 'GET', `/entities/${T.entityId}/${p}`, { token })).status === 200])));
-    const paths = ['customers', 'sales-quotations', 'ar-invoices', 'items', 'payroll-employees', 'suppliers', 'document-series'];
+    const paths = ['customers', 'sales-quotations', 'ar-invoices', 'items', 'warehouses', 'payroll-employees', 'suppliers', 'document-series'];
 
+    // Quotations are made of items, so their list comes along; the stock does not.
     await only('crm');
-    expect(await open(paths)).toEqual({ 'customers': true, 'sales-quotations': true, 'ar-invoices': false, 'items': false, 'payroll-employees': false, 'suppliers': false, 'document-series': true });
+    expect(await open(paths)).toEqual({ 'customers': true, 'sales-quotations': true, 'ar-invoices': false, 'items': true, 'warehouses': false, 'payroll-employees': false, 'suppliers': false, 'document-series': true });
     await only('inventory');
-    expect(await open(paths)).toEqual({ 'customers': false, 'sales-quotations': false, 'ar-invoices': false, 'items': true, 'payroll-employees': false, 'suppliers': false, 'document-series': true });
+    expect(await open(paths)).toEqual({ 'customers': false, 'sales-quotations': false, 'ar-invoices': false, 'items': true, 'warehouses': true, 'payroll-employees': false, 'suppliers': false, 'document-series': true });
     await only('payroll');
-    expect(await open(paths)).toEqual({ 'customers': false, 'sales-quotations': false, 'ar-invoices': false, 'items': false, 'payroll-employees': true, 'suppliers': false, 'document-series': true });
+    expect(await open(paths)).toEqual({ 'customers': false, 'sales-quotations': false, 'ar-invoices': false, 'items': false, 'warehouses': false, 'payroll-employees': true, 'suppliers': false, 'document-series': true });
     await only('crm', 'inventory', 'payroll');
-    expect(await open(paths)).toEqual({ 'customers': true, 'sales-quotations': true, 'ar-invoices': false, 'items': true, 'payroll-employees': true, 'suppliers': false, 'document-series': true });
+    expect(await open(paths)).toEqual({ 'customers': true, 'sales-quotations': true, 'ar-invoices': false, 'items': true, 'warehouses': true, 'payroll-employees': true, 'suppliers': false, 'document-series': true });
     const off = await call(app, 'GET', `/entities/${T.entityId}/reports/trial-balance?asOfDate=2026-12-31`, { token });
     expect(off.status).toBe(403);
     await only(...MODULE_KEYS);

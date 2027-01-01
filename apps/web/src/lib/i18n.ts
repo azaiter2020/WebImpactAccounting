@@ -7025,7 +7025,7 @@ const en = {
   'pkg.stock': 'Stock',
   'pkg.payroll': 'Payroll',
   'pkg.accounting.note': 'Books, sales, purchases, cash and bank, tax, fixed assets and budgets',
-  'pkg.crm.note': 'Leads, opportunities, follow-ups, customers, quotations and price lists',
+  'pkg.crm.note': 'Leads, opportunities, follow-ups, customers, items, quotations and price lists',
   'pkg.stock.note': 'Items, warehouses, movements and stock counts',
   'pkg.payroll.note': 'Employees, leave, payroll runs and payslips',
   'perm.inventory.item.cost_read': 'See what stock costs: unit costs, stock values and sales margins',

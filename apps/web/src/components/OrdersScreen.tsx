@@ -48,6 +48,8 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const { token, entityId, access } = useSession();
   const { locale, t: tr } = useLocale();
   const screen = kind === 'ar' ? 'ar-orders' : 'ap-orders';
+  /** A company without stock has none. */
+  const hasWarehouses = can(access, 'readWarehouses');
   const canCreate = can(access, kind === 'ar' ? 'createSalesOrder' : 'createPurchaseOrder');
   const [baseCurrency, setBaseCurrency] = useState('');
   const [parties, setParties] = useState<Party[]>([]);
@@ -80,11 +82,11 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
     watch('listEntities', listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
     watch('listParties', listParties(token, entityId, kind).then(keep(setParties)));
     watch('listOrderItems', listOrderItems(token, entityId).then(keep(setItems)));
-    watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
+    if (hasWarehouses) watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
     watch('listCurrencies', listCurrencies(token).then(keep(setCurrencies)));
     listOrders(token, entityId, kind).then(keep(setOrders), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheOrders'))); });
     return () => { current = false; };
-  }, [token, entityId, kind, tr, watch]);
+  }, [token, entityId, kind, hasWarehouses, tr, watch]);
 
   // An order named in the address (from its printout or a requisition) opens on load.
   useRecordInAddress(Boolean(token && entityId), (id) => {

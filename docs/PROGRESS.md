@@ -13,6 +13,8 @@ decisions.
 
 | Work | Pull request |
 |---|---|
+| Packages: a customer takes accounting, CRM, stock or payroll, alone or together; operators tick them for each customer | #39 |
+| Roles and permissions: a company makes its own roles, down to single sensitive fields (stock costs, credit limits, suppliers' bank details, pay, employees' personal numbers) | #39 |
 | Testing a webhook always answers with how the address replied | #38 |
 | The overview says when the fiscal calendar has run out, with a link to add the next year; the refusals say where to fix it | #37 |
 | Customer relations, first version: leads, opportunities, calls and follow-ups, linked to customers and quotations | #36 |
@@ -37,7 +39,12 @@ reports, period close, audit trail, users and roles, and opening balances. See t
 | A lead must become a customer before it gets a quotation | Quotations are made to customers, with a currency and terms |
 | Winning an opportunity does not make a sales order | Accepting the quotation already does, with its lines and prices |
 | Follow-up reminders are in the app only, each morning | No new email goes out without being asked for |
-| Customer relations is switched on and off with receivables | It works on customers and quotations |
+| Customer relations is switched on and off by itself | It can be sold alone; customers and quotations come with it |
+| The accounting package is the ledger, sales, purchases, cash, tax, fixed assets and budgets | What a company needs to keep its books; manufacturing, projects, consolidation and integrations stay extra |
+| The list of items is there for whoever sells or buys, without the stock | Quotations and orders are made of items |
+| Ready-made roles keep what they could see and change before | Nobody loses a figure on the day of the update |
+| Only ready-made roles carry user administration | Whoever can change users or roles could make themselves administrator |
+| Hidden costs and pay can still be read in the journals by whoever may open the ledger | Hiding them there would break the books for an accountant |
 | Light stays the default theme; the browser's own dark setting is not followed | Nobody's screen changes unless they choose it |
 | The theme is kept in a cookie per browser, not on the account | No database change needed |
 | Printing is always light | Ink, and documents that go to customers |
@@ -63,12 +70,13 @@ Run on 2027-01-01, on the code of this document's pull request.
 
 | Check | Result |
 |---|---|
-| API tests, against PostgreSQL 17 and Redis | 1,682 passed; the load test is off by default |
-| Web unit tests | 1,042 passed |
-| Browser tests, English and Arabic, light and dark | 273 passed |
+| API tests, against PostgreSQL 17 and Redis | 1,698 passed; the load test is off by default |
+| Web unit tests | 1,056 passed |
+| Browser tests, English and Arabic, light and dark | 280 passed |
 | Lint, types, architecture boundaries, web-to-API addresses, licences, scripts | Passed |
 | Production builds of the API and the web app | Passed |
 | Every page opened signed in as administrator, in light on a desktop and in dark and Arabic on a phone; the customer pages also as sales officer | No error, no sideways scrolling, no pale text |
+| Every menu screen opened with each package alone and in combination, and as someone without any sensitive right | No error, no hidden figure shown |
 | Every button pressed as administrator (384) and as chief accountant (286), before customer relations was added | No crash; refusals were all correct rules |
 | Buttons pressed on customer relations, journals, overview and fiscal years as administrator (92), and on the sales screens as sales officer (67) | No crash; refusals were all correct rules |
 

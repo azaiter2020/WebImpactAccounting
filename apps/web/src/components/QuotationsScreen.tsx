@@ -48,6 +48,8 @@ export function QuotationsScreen() {
   const { token, entityId, access } = useSession();
   const { locale, t: tr } = useLocale();
   const canCreate = can(access, 'createQuotation');
+  /** A company without stock has none. */
+  const hasWarehouses = can(access, 'readWarehouses');
   const canOrder = can(access, 'createSalesOrder');
   const [baseCurrency, setBaseCurrency] = useState('');
   const [parties, setParties] = useState<Party[]>([]);
@@ -78,11 +80,11 @@ export function QuotationsScreen() {
     watch('listEntities', listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
     watch('listParties', listParties(token, entityId, 'ar').then(keep(setParties)));
     watch('listOrderItems', listOrderItems(token, entityId).then(keep(setItems)));
-    watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
+    if (hasWarehouses) watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
     watch('listCurrencies', listCurrencies(token).then(keep(setCurrencies)));
     listQuotations(token, entityId).then(keep(setQuotations), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheQuotations'))); });
     return () => { current = false; };
-  }, [token, entityId, tr, watch]);
+  }, [token, entityId, hasWarehouses, tr, watch]);
 
   async function open(id: string) {
     setError('');

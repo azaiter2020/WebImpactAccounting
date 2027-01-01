@@ -95,6 +95,8 @@ export default function InventoryPage() {
   const [itemsAdded, setItemsAdded] = useState(0);
   const itemSeries = useSeries(token, entityId, 'ITEM', mayCreate, itemsAdded);
   const sides = priceSides(can(access, 'readSalesInvoices'), can(access, 'readPurchaseInvoices'));
+  /** Without stock (the company sells or buys, and keeps none), this is the list of items and their prices. */
+  const hasStock = access?.modulesOff ? !access.modulesOff.includes('inventory') : can(access, 'readWarehouses');
   /** What stock costs and is worth: without it, quantities only. */
   const seesCosts = can(access, 'seeCosts');
   const mayManageAccounts = can(access, 'manageInventoryAccounts');
@@ -143,6 +145,7 @@ export default function InventoryPage() {
 
   const loadStock = useCallback(async () => {
     if (!entityId) return;
+    if (!hasStock) { setStock([]); return; }
     const [w, m, st, lines, deliveries, returnable, receipts, customers] = await Promise.all([
       settle('listWarehouses', listWarehouses(token, entityId), []),
       settle('listMovements', listMovements(token, entityId), []),
@@ -161,7 +164,7 @@ export default function InventoryPage() {
     setReturnLines(returnable);
     setReturnableReceipts(receipts);
     setIssueCustomers(customers);
-  }, [entityId, token, mayReadOrders, mayReadSalesOrders, mayRecord, settle]);
+  }, [entityId, token, hasStock, mayReadOrders, mayReadSalesOrders, mayRecord, settle]);
 
   useEffect(() => {
     if (!token || !entityId) return;
@@ -278,11 +281,11 @@ export default function InventoryPage() {
       <main className="main">
         <PageHeader screen="inventory" title="Inventory"
           actions={<div className="inline-form">
-            <label htmlFor="stock-as-of">{t('cash.asOf')}</label>
-            <input id="stock-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
-            <button className="button secondary" type="button" onClick={() => void refresh()} disabled={!entityId || busy}>
+            {hasStock && <label htmlFor="stock-as-of">{t('cash.asOf')}</label>}
+            {hasStock && <input id="stock-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />}
+            {hasStock && <button className="button secondary" type="button" onClick={() => void refresh()} disabled={!entityId || busy}>
               <RefreshCw size={16} aria-hidden="true" className={busy ? 'spin' : undefined} /> {t('cash.refresh')}
-            </button>
+            </button>}
             {items && items.length > 0 && (
               <button className="button secondary" type="button" onClick={() => void downloadItems()}><Download size={16} aria-hidden="true" /> {t('exp.button')}</button>
             )}
@@ -294,7 +297,7 @@ export default function InventoryPage() {
         <section className="kpi-row kpi-3" aria-label={t('stk.figures')}>
           <StatTile label={t('stk.items')} icon={<Package size={16} />} value={items ? String(items.length) : '—'}
             foot={<span className="muted">{items ? t('stk.activeCount', { n: items.filter((i) => i.is_active).length }) : ''}</span>} />
-          <StatTile label={t('stk.onHand')} icon={<Hash size={16} />} value={r ? formatAmount(r.onHandQuantity, 0) : !seesCosts && stock ? formatAmount(sumAmounts(stock.map((s) => s.quantity)), 0) : '—'} foot={<span className="muted">{t('stk.onHandFoot')}</span>} />
+          {hasStock && <StatTile label={t('stk.onHand')} icon={<Hash size={16} />} value={r ? formatAmount(r.onHandQuantity, 0) : !seesCosts && stock ? formatAmount(sumAmounts(stock.map((s) => s.quantity)), 0) : '—'} foot={<span className="muted">{t('stk.onHandFoot')}</span>} />}
           {seesCosts && <StatTile label={t('stk.value')} icon={<Warehouse size={16} />} value={r ? formatAmount(r.stockValue) : '—'} foot={<span className="muted">{t('stk.valueFoot')}</span>} />}
         </section>
 
@@ -421,24 +424,24 @@ export default function InventoryPage() {
           )}
         </section>
 
-        {entityId && (
+        {entityId && hasStock && (
           <MovementsPanel token={token} entityId={entityId} items={items} warehouses={warehouses} movements={movements}
             orderLines={orderLines} deliveryLines={deliveryLines} returnLines={returnLines} returnableReceipts={returnableReceipts} issueCustomers={issueCustomers} baseCurrency={baseCurrency} canRecord={mayRecord} onRecorded={afterMovement} notify={notify} />
         )}
         {entityId && seesCosts && <WhenNear title={t('lc.title')}><LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} /></WhenNear>}
-        {entityId && <WhenNear title={t('stc.title')}><StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} /></WhenNear>}
-        <StockPanel stock={stock} onCard={entityId ? openCard : undefined} items={items ?? []} categories={categories ?? []} />
-        {entityId && <StockCardPanel ref={cardPanel} token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} />}
+        {entityId && hasStock && <WhenNear title={t('stc.title')}><StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} /></WhenNear>}
+        {hasStock && <StockPanel stock={stock} onCard={entityId ? openCard : undefined} items={items ?? []} categories={categories ?? []} />}
+        {entityId && hasStock && <StockCardPanel ref={cardPanel} token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} />}
         {entityId && sides.length > 0 && <WhenNear hold={listsLoading} title={t('iprice.title')}><ItemPricesPanel token={token} entityId={entityId} items={items ?? []} sides={sides} /></WhenNear>}
         {entityId && seesCosts && <WhenNear hold={listsLoading} title={t('stk.val.title')}><StockValuationPanel token={token} entityId={entityId} /></WhenNear>}
         {entityId && seesCosts && <WhenNear hold={listsLoading} title={t('stk.slow.title')}><SlowStockPanel token={token} entityId={entityId} /></WhenNear>}
-        {entityId && <WhenNear hold={listsLoading} title={t('rord.title')}><ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} /></WhenNear>}
+        {entityId && hasStock && <WhenNear hold={listsLoading} title={t('rord.title')}><ReorderPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} baseCurrency={baseCurrency} canManage={mayManageReorder} canOrder={mayDraftOrders} /></WhenNear>}
         {entityId && <ItemCategoriesPanel token={token} entityId={entityId} categories={categories} canManage={mayCreate} onChanged={loadInventory} notify={notify} />}
-        {entityId && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
+        {entityId && hasStock && <WarehousesPanel token={token} entityId={entityId} warehouses={warehouses} canManage={mayManageWarehouses} onChanged={loadStock} notify={notify} />}
 
         {r && <StockLedgerPanel r={r} />}
         {entityId && seesCosts && <WhenNear hold={listsLoading} title={t('stk.grni.title')} onNear={() => setGrniNear(true)}>{grni && <GrniPanel g={grni} />}</WhenNear>}
-        {entityId && <WhenNear hold={listsLoading} title={t('stk.acc.title')}><InventoryAccountsPanel token={token} entityId={entityId} accounts={accounts} canEdit={mayManageAccounts} onSaved={() => { void loadReconciliation(); void loadGrni(); }} /></WhenNear>}
+        {entityId && hasStock && <WhenNear hold={listsLoading} title={t('stk.acc.title')}><InventoryAccountsPanel token={token} entityId={entityId} accounts={accounts} canEdit={mayManageAccounts} onSaved={() => { void loadReconciliation(); void loadGrni(); }} /></WhenNear>}
       </main>
     </div>
   );

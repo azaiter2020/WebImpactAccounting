@@ -16,9 +16,11 @@ export type Access = {
  * What each module switch covers, by how a permission's name starts (API services/modules.ts): one two
  * modules cover is there while either is on. Names not covered are always on.
  */
+/** The list of items is there for whoever sells or buys, with stock or without. */
+const ITEMS = ['inventory.item.read', 'inventory.item.create'];
 const MODULE_COVERS: Record<string, readonly string[]> = {
   ledger: ['accounting.journal', 'accounting.report', 'accounting.recurring', 'accounting.amortization', 'accounting.fx', 'accounting.postingrule', 'report'],
-  receivables: ['ar', 'sales'], payables: ['ap', 'purchase'], crm: ['crm', 'ar.customer', 'sales.quotation', 'sales.price'],
+  receivables: ['ar', 'sales', ...ITEMS], payables: ['ap', 'purchase', ...ITEMS], crm: ['crm', 'ar.customer', 'sales.quotation', 'sales.price', ...ITEMS],
   cash: ['cash', 'accounting.reconcile'], inventory: ['inventory'], manufacturing: ['manufacturing'], assets: ['assets'], payroll: ['payroll'],
   projects: ['projects'], budgets: ['budget'], tax: ['tax'], consolidation: ['consolidation'], integrations: ['integration'],
 };
@@ -28,7 +30,9 @@ const startsWith = (permission: string, start: string) => permission === start |
 export function switchedOff(permission: string, off: readonly string[]): string | null {
   if (startsWith(permission, 'ar.series')) return null;
   const covering = Object.keys(MODULE_COVERS).filter((key) => MODULE_COVERS[key]!.some((start) => startsWith(permission, start)));
-  return covering.length > 0 && covering.every((key) => off.includes(key)) ? covering[0]! : null;
+  if (covering.length === 0 || !covering.every((key) => off.includes(key))) return null;
+  const part = permission.slice(0, permission.indexOf('.'));
+  return covering.find((key) => MODULE_COVERS[key]!.includes(part)) ?? covering[0]!;
 }
 
 /**
@@ -269,6 +273,7 @@ export const ACTION_PERMISSIONS = {
   manageReorderLevels: 'inventory.reorder.manage',
   manageStockCounts: 'inventory.count.manage',
   postStockCounts: 'inventory.count.post',
+  readWarehouses: 'inventory.warehouse.read',
   manageWarehouses: 'inventory.warehouse.manage',
   createAsset: 'assets.asset.create',
   manageAssetCategories: 'assets.category.manage',
@@ -312,6 +317,8 @@ export const ACTION_PERMISSIONS = {
   createProductionOrder: 'manufacturing.order.create',
   executeProduction: 'manufacturing.order.execute',
   manageManufacturingAccounts: 'manufacturing.accounts.manage',
+  readAssets: 'assets.asset.read',
+  readTaxSummary: 'tax.report.read',
   readBudgets: 'budget.read',
   manageBudgets: 'budget.manage',
   approveBudgets: 'budget.approve',

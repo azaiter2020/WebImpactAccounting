@@ -30,7 +30,7 @@ import { useSession } from '../../components/SessionProvider';
 import { useSeries } from '../../components/useSeries';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
-import { can } from '../../lib/access';
+import { can, type Action } from '../../lib/access';
 import { assetCardPrintHref } from '../../lib/asset-card-print';
 import { formatAmount, sumAmounts, typedAmount } from '../../lib/amounts';
 import { errorText, readApiError } from '../../lib/api-error';
@@ -51,6 +51,8 @@ import { TabList } from '../../components/TabList';
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
 const SECTIONS: Section[] = ['assets', 'tax', 'payroll', 'projects', 'budgets'];
+/** What opens each tab. */
+const OPENS = { assets: 'readAssets', tax: 'readTaxSummary', payroll: 'readPayroll', projects: 'readProjects', budgets: 'readBudgets' } as const satisfies Record<Section, Action>;
 const ASSET_TONE = { ACTIVE: 'tone-success', DRAFT: 'tone-neutral', FULLY_DEPRECIATED: 'tone-info', DISPOSED: 'tone-neutral', IMPAIRED: 'tone-warning' } as const;
 const COST_TYPES = ['LABOR', 'MATERIAL', 'EXPENSE', 'OTHER'] as const;
 const amount = (value: unknown) => formatAmount(String(value ?? 0));
@@ -61,14 +63,18 @@ const words = (value: unknown) => text(value).charAt(0) + text(value).slice(1).t
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `p4-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export default function PhaseFourPage() {
-  const [section, setSection] = useState<Section>('assets');
+  const { token, entityId, session, access } = useSession();
+  const offered = SECTIONS.filter((key) => can(access, OPENS[key]));
+  // Opened by hand or named in the address; else the first the reader may open.
+  const [chosen, setSection] = useState<Section | null>(null);
+  const section = chosen ?? offered[0] ?? 'assets';
+  // Nothing loads before the address is read: it may name another tab.
+  const [addressRead, setAddressRead] = useState(false);
   // Each tab's figures load when it is first opened, not all of them with the page.
   const [seen, setSeen] = useState<ReadonlySet<Section>>(new Set());
-  const openSection = useCallback((next: Section) => {
-    setSection(next);
-    setSeen((now) => (now.has(next) ? now : new Set(now).add(next)));
-  }, []);
-  const needs = { assets: seen.has('assets'), payroll: seen.has('payroll'), projects: seen.has('projects') };
+  useEffect(() => { if (addressRead) setSeen((now) => (now.has(section) ? now : new Set(now).add(section))); }, [section, addressRead]);
+  const needed = (key: Section) => addressRead && (seen.has(key) || section === key) && offered.includes(key);
+  const needs = { assets: needed('assets'), payroll: needed('payroll'), projects: needed('projects') };
   /** The lists that have been asked for and answered, so an empty one is not shown before its answer. */
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   // A budget or payroll run named in the address (from the approvals inbox) opens on load.
@@ -76,11 +82,12 @@ export default function PhaseFourPage() {
   useEffect(() => {
     const params = new URL(globalThis.location.href).searchParams;
     const named = params.get('section');
-    openSection(named && (SECTIONS as string[]).includes(named) ? named as Section : 'assets');
+    if (named && (SECTIONS as string[]).includes(named)) setSection(named as Section);
+    setAddressRead(true);
     const id = (key: string) => { const v = params.get(key); return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null; };
     const from = params.get('from');
     setLinked({ budget: id('budget'), run: id('run'), leave: id('leave'), project: id('project'), time: id('time') ? { projectId: id('time')!, from: from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '' } : null });
-  }, [openSection]);
+  }, []);
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   // The project chosen on the cost form, whose open tasks it offers.
@@ -113,7 +120,6 @@ export default function PhaseFourPage() {
   const [payrollAccounts, setPayrollAccounts] = useState<PayrollAccounts | null | undefined>(undefined);
   const [payrollAsOf, setPayrollAsOf] = useState(today);
   const [payrollRec, setPayrollRec] = useState<PayrollReconciliation | null | undefined>(undefined);
-  const { token, entityId, access, session } = useSession();
   const { t, locale } = useLocale();
   const loads = useLoads();
   const { settle, watch } = loads;
@@ -285,9 +291,9 @@ export default function PhaseFourPage() {
         <ScreenMessage ok={message?.ok} text={message?.text} />
 
         <TabList className="tabs section-tabs" aria-label={t('p4.area')}>
-          {SECTIONS.map((key) => (
+          {offered.map((key) => (
             <button key={key} type="button" role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'}
-              onClick={() => { openSection(key); setAdding(false); }}>{t(`p4.tab.${key}`)}</button>
+              onClick={() => { setSection(key); setAdding(false); }}>{t(`p4.tab.${key}`)}</button>
           ))}
         </TabList>
 

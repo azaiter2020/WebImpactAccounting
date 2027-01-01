@@ -41,7 +41,7 @@ export function OrderPrintScreen({ kind }: { kind: Kind }) {
         getOrder(token, entityId, kind, orderId),
         loadSeller(token, entityId),
         listParties(token, entityId, kind) as Promise<PrintParty[]>,
-        listWarehouses(token, entityId).catch(() => [] as Warehouse[]),
+        can(access, 'readWarehouses') ? listWarehouses(token, entityId).catch(() => [] as Warehouse[]) : Promise.resolve([] as Warehouse[]),
       ]);
       if (!current) return;
       setOrder(o);

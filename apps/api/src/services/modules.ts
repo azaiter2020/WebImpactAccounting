@@ -2,7 +2,7 @@
  * Modules a platform operator can switch off for a tenant (T-046). Each switch covers the
  * permissions of that part of the product, named by how they start ('crm', 'accounting.journal').
  * A permission that two switches cover (customers, for receivables and for customer relations) is
- * there while either is on. A tenant
+ * there while either is on: the list of items is there for whoever sells or buys, with stock or without. A tenant
  * has every module unless an entitlement row switches it off (enabled = false), so a
  * tenant with no rows has everything.
  *
@@ -17,9 +17,9 @@
  */
 export const MODULE_SWITCHES = {
   ledger: ['accounting.journal', 'accounting.report', 'accounting.recurring', 'accounting.amortization', 'accounting.fx', 'accounting.postingrule', 'report'],
-  receivables: ['ar', 'sales'],
-  payables: ['ap', 'purchase'],
-  crm: ['crm', 'ar.customer', 'sales.quotation', 'sales.price'],
+  receivables: ['ar', 'sales', 'inventory.item.read', 'inventory.item.create'],
+  payables: ['ap', 'purchase', 'inventory.item.read', 'inventory.item.create'],
+  crm: ['crm', 'ar.customer', 'sales.quotation', 'sales.price', 'inventory.item.read', 'inventory.item.create'],
   cash: ['cash', 'accounting.reconcile'],
   inventory: ['inventory'],
   manufacturing: ['manufacturing'],
@@ -59,7 +59,10 @@ export function modulesOfPermission(permission: string): ModuleKey[] {
 /** The switch to name when a permission is gone because everything that covers it is off, else null. */
 export function switchedOffModule(permission: string, off: readonly string[]): ModuleKey | null {
   const covering = modulesOfPermission(permission);
-  return covering.length > 0 && covering.every((key) => off.includes(key)) ? covering[0]! : null;
+  if (covering.length === 0 || !covering.every((key) => off.includes(key))) return null;
+  // Of several, the one whose own part it is: items are inventory's, though selling needs them too.
+  const part = permission.slice(0, permission.indexOf('.'));
+  return covering.find((key) => (MODULE_SWITCHES[key] as readonly string[]).includes(part)) ?? covering[0]!;
 }
 
 /**

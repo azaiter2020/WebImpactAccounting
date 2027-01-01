@@ -76,6 +76,15 @@ test('someone who may not see credit limits finds them hidden, and sends none', 
   await expect(page.getByRole('dialog').getByLabel('Credit limit')).toHaveCount(0);
 });
 
+test('a company with payroll alone opens the shared screen on payroll', async ({ page }) => {
+  const without = ['assets.asset.read', 'tax.report.read', 'projects.project.read', 'budget.read'];
+  const asked: string[] = [];
+  await openApp(page, '/phase4', { permissions: ['payroll.run.read'], without, answers: (call) => { asked.push(call.path); return null; } });
+  await expect(page.getByRole('tab')).toHaveText(['Payroll']);
+  await expect(page.getByRole('heading', { name: /^Employees/ })).toBeVisible();
+  expect(asked.filter((p) => /assets|depreciation|project/.test(p))).toEqual([]);
+});
+
 test('someone in payroll who may not see pay finds the people and no amounts', async ({ page }) => {
   const employee = { id: id(41), employee_number: 'E-1', first_name: 'Maya', last_name: 'Test', name_ar: null, job_title: 'Clerk', contract_start_date: '2026-01-01', contract_end_date: null, employment_status: 'ACTIVE', gross_salary: null };
   const asked: string[] = [];
