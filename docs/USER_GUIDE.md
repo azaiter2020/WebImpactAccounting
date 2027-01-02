@@ -25,7 +25,8 @@ Setting up the server is a separate guide: [SERVER_SETUP.md](SERVER_SETUP.md).
 - Sign in with your email and password. If you have more than one company, choose where to work.
 - The menu shows only the screens your role may open. **Search screens…** finds a screen by name.
 - **Settings**, at the end of the menu, shows every setting you may open as an icon: company, currencies and taxes,
-  people and access, records, and your own account.
+  people and access, records, and your own account. **View by** shows them by category, as extra large, large or
+  small icons, or as a list with details.
 - **العربية** switches the screens to Arabic; **English** switches back.
 - **Dark theme**, in the menu under your name, turns the screens dark; **Light theme** turns them back.
   Printed documents stay on white paper.
