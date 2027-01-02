@@ -107,7 +107,7 @@ export const InventoryAccountsOut = z.object({
 export const InventoryStockOut = z.object({
   stock: z.array(z.object({
     warehouse_id: id, warehouse_code: z.string(), warehouse_name: z.string(), item_id: id, item_code: z.string(), item_name: z.string(),
-    quantity: amount, value: amount, average_cost: amount.nullable(),
+    quantity: amount, value: amount.nullable(), average_cost: amount.nullable(),
   }).loose()),
 });
 

@@ -30,7 +30,7 @@ import { useSession } from '../../components/SessionProvider';
 import { useSeries } from '../../components/useSeries';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
-import { can } from '../../lib/access';
+import { can, type Action } from '../../lib/access';
 import { assetCardPrintHref } from '../../lib/asset-card-print';
 import { formatAmount, sumAmounts, typedAmount } from '../../lib/amounts';
 import { errorText, readApiError } from '../../lib/api-error';
@@ -51,6 +51,8 @@ import { TabList } from '../../components/TabList';
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
 const SECTIONS: Section[] = ['assets', 'tax', 'payroll', 'projects', 'budgets'];
+/** What opens each tab. */
+const OPENS = { assets: 'readAssets', tax: 'readTaxSummary', payroll: 'readPayroll', projects: 'readProjects', budgets: 'readBudgets' } as const satisfies Record<Section, Action>;
 const ASSET_TONE = { ACTIVE: 'tone-success', DRAFT: 'tone-neutral', FULLY_DEPRECIATED: 'tone-info', DISPOSED: 'tone-neutral', IMPAIRED: 'tone-warning' } as const;
 const COST_TYPES = ['LABOR', 'MATERIAL', 'EXPENSE', 'OTHER'] as const;
 const amount = (value: unknown) => formatAmount(String(value ?? 0));
@@ -61,14 +63,18 @@ const words = (value: unknown) => text(value).charAt(0) + text(value).slice(1).t
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `p4-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export default function PhaseFourPage() {
-  const [section, setSection] = useState<Section>('assets');
+  const { token, entityId, session, access } = useSession();
+  const offered = SECTIONS.filter((key) => can(access, OPENS[key]));
+  // Opened by hand or named in the address; else the first the reader may open.
+  const [chosen, setSection] = useState<Section | null>(null);
+  const section = chosen ?? offered[0] ?? 'assets';
+  // Nothing loads before the address is read: it may name another tab.
+  const [addressRead, setAddressRead] = useState(false);
   // Each tab's figures load when it is first opened, not all of them with the page.
   const [seen, setSeen] = useState<ReadonlySet<Section>>(new Set());
-  const openSection = useCallback((next: Section) => {
-    setSection(next);
-    setSeen((now) => (now.has(next) ? now : new Set(now).add(next)));
-  }, []);
-  const needs = { assets: seen.has('assets'), payroll: seen.has('payroll'), projects: seen.has('projects') };
+  useEffect(() => { if (addressRead) setSeen((now) => (now.has(section) ? now : new Set(now).add(section))); }, [section, addressRead]);
+  const needed = (key: Section) => addressRead && (seen.has(key) || section === key) && offered.includes(key);
+  const needs = { assets: needed('assets'), payroll: needed('payroll'), projects: needed('projects') };
   /** The lists that have been asked for and answered, so an empty one is not shown before its answer. */
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set());
   // A budget or payroll run named in the address (from the approvals inbox) opens on load.
@@ -76,11 +82,12 @@ export default function PhaseFourPage() {
   useEffect(() => {
     const params = new URL(globalThis.location.href).searchParams;
     const named = params.get('section');
-    openSection(named && (SECTIONS as string[]).includes(named) ? named as Section : 'assets');
+    if (named && (SECTIONS as string[]).includes(named)) setSection(named as Section);
+    setAddressRead(true);
     const id = (key: string) => { const v = params.get(key); return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null; };
     const from = params.get('from');
     setLinked({ budget: id('budget'), run: id('run'), leave: id('leave'), project: id('project'), time: id('time') ? { projectId: id('time')!, from: from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : '' } : null });
-  }, [openSection]);
+  }, []);
   const [assets, setAssets] = useState<SummaryItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   // The project chosen on the cost form, whose open tasks it offers.
@@ -113,7 +120,6 @@ export default function PhaseFourPage() {
   const [payrollAccounts, setPayrollAccounts] = useState<PayrollAccounts | null | undefined>(undefined);
   const [payrollAsOf, setPayrollAsOf] = useState(today);
   const [payrollRec, setPayrollRec] = useState<PayrollReconciliation | null | undefined>(undefined);
-  const { token, entityId, access, session } = useSession();
   const { t, locale } = useLocale();
   const loads = useLoads();
   const { settle, watch } = loads;
@@ -154,26 +160,28 @@ export default function PhaseFourPage() {
 
   const mayReadPayroll = can(access, 'readPayroll');
   const needsPayroll = mayReadPayroll && needs.payroll;
+  /** Runs, payslips and what is owed are all about pay. */
+  const seesPay = can(access, 'seePay');
   const loadPayroll = useCallback(async () => {
     if (!entityId || !needsPayroll) return;
     const [loadedEmployees, loadedRuns, loadedAccounts] = await Promise.all([
       settle('listEmployees', listEmployees(token, entityId), []),
-      settle('listRuns', listRuns(token, entityId), []),
+      seesPay ? settle('listRuns', listRuns(token, entityId), []) : Promise.resolve([]),
       settle('loadPayrollAccounts', loadPayrollAccounts(token, entityId), null),
     ]);
     setEmployees(loadedEmployees);
     setRuns(loadedRuns);
     setPayrollAccounts(loadedAccounts);
-  }, [entityId, token, needsPayroll, settle]);
+  }, [entityId, token, needsPayroll, seesPay, settle]);
   useEffect(() => { void loadPayroll(); }, [loadPayroll]);
 
   const beginPayroll = useLatest();
   const loadPayrollRec = useCallback(async () => {
-    if (!entityId || !payrollAsOf || !needsPayroll) return;
+    if (!entityId || !payrollAsOf || !needsPayroll || !seesPay) return;
     const latest = beginPayroll();
     const found = await settle('loadPayrollReconciliation', loadPayrollReconciliation(token, entityId, payrollAsOf), null);
     if (latest()) setPayrollRec(found);
-  }, [beginPayroll, entityId, token, payrollAsOf, needsPayroll, settle]);
+  }, [beginPayroll, entityId, token, payrollAsOf, needsPayroll, seesPay, settle]);
   useEffect(() => { void loadPayrollRec(); }, [loadPayrollRec]);
   const [payrollVersion, setPayrollVersion] = useState(0);
   const payrollChanged = useCallback(async () => { setPayrollVersion((v) => v + 1); await Promise.all([loadPayroll(), loadPayrollRec()]); }, [loadPayroll, loadPayrollRec]);
@@ -283,9 +291,9 @@ export default function PhaseFourPage() {
         <ScreenMessage ok={message?.ok} text={message?.text} />
 
         <TabList className="tabs section-tabs" aria-label={t('p4.area')}>
-          {SECTIONS.map((key) => (
+          {offered.map((key) => (
             <button key={key} type="button" role="tab" aria-selected={section === key} className={section === key ? 'tab active' : 'tab'}
-              onClick={() => { openSection(key); setAdding(false); }}>{t(`p4.tab.${key}`)}</button>
+              onClick={() => { setSection(key); setAdding(false); }}>{t(`p4.tab.${key}`)}</button>
           ))}
         </TabList>
 
@@ -525,26 +533,26 @@ export default function PhaseFourPage() {
             <section className="kpi-row kpi-3" aria-label={t('pay.figures')}>
               <StatTile label={t('pay.emp.title')} icon={<Users size={16} />} value={String((employees ?? []).filter((e) => e.employment_status === 'ACTIVE').length)}
                 foot={<span className="muted">{t('pay.kpi.employeesFoot')}</span>} />
-              <StatTile label={t('pay.kpi.lastRun')} icon={<CircleDollarSign size={16} />} value={runs && runs[0] ? formatAmount(runs[0].gross_total) : '—'}
-                foot={<span className="muted">{runs && runs[0] ? t('pay.kpi.lastRunFoot', { number: runs[0].run_number, date: runs[0].payroll_date }) : t('pay.run.none')}</span>} />
-              <StatTile label={t('pay.rec.unpaid')} icon={<Receipt size={16} />} value={payrollRec ? formatAmount(payrollRec.unpaidNetPay) : '—'}
-                foot={<span className="muted">{t('pay.kpi.unpaidFoot', { date: payrollAsOf })}</span>} />
+              {seesPay && <StatTile label={t('pay.kpi.lastRun')} icon={<CircleDollarSign size={16} />} value={runs && runs[0] ? formatAmount(runs[0].gross_total) : '—'}
+                foot={<span className="muted">{runs && runs[0] ? t('pay.kpi.lastRunFoot', { number: runs[0].run_number, date: runs[0].payroll_date }) : t('pay.run.none')}</span>} />}
+              {seesPay && <StatTile label={t('pay.rec.unpaid')} icon={<Receipt size={16} />} value={payrollRec ? formatAmount(payrollRec.unpaidNetPay) : '—'}
+                foot={<span className="muted">{t('pay.kpi.unpaidFoot', { date: payrollAsOf })}</span>} />}
             </section>
-            <RunsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} runs={runs} employees={employees} chart={accounts}
+            {seesPay && <RunsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} runs={runs} employees={employees} chart={accounts}
               canRun={can(access, 'runPayroll')} canApprove={can(access, 'approvePayroll')} canPay={can(access, 'payPayroll')}
-              accountsSet={Boolean(payrollAccounts)} userId={session?.user?.id ?? null} openRunId={linked.run} />
+              accountsSet={Boolean(payrollAccounts)} userId={session?.user?.id ?? null} openRunId={linked.run} />}
             <EmployeesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} employees={employees}
               canManage={can(access, 'manageEmployees')} canManageItems={can(access, 'managePayItems')} />
             <LeavePanel key={linked.leave ?? 'leave'} token={token} entityId={entityId} employees={employees} notify={notify}
               canManage={can(access, 'manageLeave')} canApprove={can(access, 'approveLeave')} openLeaveId={linked.leave} />
             <PayItemsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayItems')} />
-            <RemittancesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
-              canRemit={can(access, 'remitPayroll')} version={payrollVersion} />
-            <PayrollSummaryPanel token={token} entityId={entityId} version={payrollVersion} />
+            {seesPay && <RemittancesPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
+              canRemit={can(access, 'remitPayroll')} version={payrollVersion} />}
+            {seesPay && <PayrollSummaryPanel token={token} entityId={entityId} version={payrollVersion} />}
             <PayrollAccountsPanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} chart={accounts}
               current={payrollAccounts} canManage={can(access, 'managePayrollAccounts')} />
             <MinimumWagePanel token={token} entityId={entityId} notify={notify} onChanged={payrollChanged} canManage={can(access, 'managePayrollAccounts')} />
-            {payrollRec !== undefined && (
+            {seesPay && payrollRec !== undefined && (
               <PayrollLedgerPanel r={payrollRec} controls={
                 <div className="inline-form">
                   <label htmlFor="payroll-as-of">{t('cash.asOf')}</label>

@@ -10,6 +10,7 @@ import { partyImportRoutes } from './party-import-routes.js';
 import { ibanProblem, isValidSwift, normalizeIban, normalizeSwift } from '@impact-erp/domain/bank-account';
 import { AMOUNT_LIMIT } from '../../utils/decimal.js';
 import { AssignedOut, PARTY_LIST_OUT, PARTY_OUT, PartyCreatedOut, PartyRefused, partyRow } from './party-schemas.js';
+import { fieldRefusal, type FieldChange } from '../../services/field-access.js';
 
 /**
  * Customers and suppliers: create, list, edit. Registered inside arApCashRoutes
@@ -86,6 +87,12 @@ const UpdateSchema = {
     iban: nullableText(42), swiftBic: nullableText(14),
   }),
 };
+
+/** Refuses a credit limit or bank details from someone who may not change them. */
+function mayChange(request: FastifyRequest, field: FieldChange) {
+  const hidden = fieldRefusal(request, field);
+  if (hidden) throw new Refused(403, hidden.error, hidden.code, hidden.details);
+}
 
 /** A supplier's bank details: column and request field. */
 const BANK_FIELDS = [
@@ -206,6 +213,8 @@ export async function partyRoutes(fastify: FastifyInstance) {
           await checkCurrency(request, body.currency);
           if (body.accountId) await checkAccount(kind, request.params.entityId, body.accountId);
           const bank = kind === 'supplier' ? Object.entries(bankDetails(body)).filter(([, v]) => v !== null) : [];
+          if (bank.length > 0) mayChange(request, 'bank');
+          if (kind === 'customer' && body.creditLimit > 0) mayChange(request, 'credit');
           // The reply is sent after the transaction: a reply sent inside it would hold the commit.
           const made = await fastify.pg.transaction(async () => {
             const code = body.code || await takeSeriesNumber(fastify.pg as never, request.params.entityId, kind === 'customer' ? 'CUSTOMER' : 'SUPPLIER') || '';
@@ -283,6 +292,8 @@ export async function partyRoutes(fastify: FastifyInstance) {
           const current = (await fastify.pg.query(`${listSelect(kind)} WHERE p.id = $1 AND p.legal_entity_id = $2`, [partyId, entityId])).rows[0];
           if (!current) throw new Refused(404, `${kind === 'customer' ? 'Customer' : 'Supplier'} not found`, `${kind}_not_found`);
 
+          if (kind === 'customer' && body.creditLimit !== undefined) mayChange(request, 'credit');
+          if (kind === 'supplier' && BANK_FIELDS.some(([, field]) => body[field] !== undefined)) mayChange(request, 'bank');
           const fields: Array<[string, unknown]> = [];
           const set = (column: string, value: unknown) => { if (value !== undefined) fields.push([column, value === '' ? null : value]); };
           set('name', body.name);

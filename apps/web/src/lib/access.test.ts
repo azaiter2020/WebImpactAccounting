@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ACTION_PERMISSIONS, SCREEN_PERMISSIONS, accessFromToken, can, canOpen, loadAccess, reopenDecisions, sameAccess, screenBlocked } from './access';
+import { ACTION_PERMISSIONS, SCREEN_PERMISSIONS, accessFromToken, can, canOpen, loadAccess, reopenDecisions, sameAccess, screenBlocked, switchedOff } from './access';
 
 const tokenWith = (payload: object) =>
   `h.${globalThis.btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.s`;
@@ -86,6 +86,12 @@ describe('screens not open', () => {
     expect(screenBlocked('/phase4', { ...base, modulesOff: ['payroll'] })).toEqual({ reason: 'denied' });
     expect(screenBlocked('/phase4', { ...base, modulesOff: ['assets', 'projects', 'tax', 'payroll', 'budgets'] }))
       .toEqual({ reason: 'off', module: 'assets' });
+  });
+
+  it('keeps the list of items for a company that sells or buys without stock, and names inventory once nothing needs it', () => {
+    expect(switchedOff('inventory.item.read', ['inventory', 'payables', 'crm'])).toBeNull();
+    expect(switchedOff('inventory.warehouse.read', ['inventory'])).toBe('inventory');
+    expect(switchedOff('inventory.item.read', ['inventory', 'payables', 'crm', 'receivables'])).toBe('inventory');
   });
 
   it('reads the modules switched off from /me, and notices when they change', async () => {

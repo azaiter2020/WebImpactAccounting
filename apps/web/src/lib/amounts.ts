@@ -55,8 +55,12 @@ export function amountString(scaled: bigint): string {
   return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
-/** An exact decimal string (or a number) with thousands separators, rounded to `places` (half away from zero). */
-export function formatAmount(value: string | number, places = 2): string {
+/** What a figure left out of the API's answer is shown as: one the reader may not see (access.ts, seeCosts and the rest). */
+export const HIDDEN = '—';
+
+/** An exact decimal string (or a number) with thousands separators, rounded to `places` (half away from zero); HIDDEN when there is none. */
+export function formatAmount(value: string | number | null | undefined, places = 2): string {
+  if (value === null || value === undefined) return HIDDEN;
   const text = typeof value === 'number' ? numberText(value) : value.trim();
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
   if (!match) return text;
@@ -122,6 +126,10 @@ export const isNegativeAmount = (value: string | number | null | undefined) => s
 /** a - b, exactly, as a decimal string. */
 export const subtractAmounts = (a: string | number | null | undefined, b: string | number | null | undefined) =>
   amountString(scaledAmount(a) - scaledAmount(b));
+
+/** The sum of figures that may be hidden: null when one of them is. */
+export const sumShown = (values: Array<string | number | null | undefined>) =>
+  (values.some((v) => v === null || v === undefined) ? null : sumAmounts(values));
 
 /** The sum of amounts from the API, exactly, as a decimal string. */
 export const sumAmounts = (values: Array<string | number | null | undefined>) =>

@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requireAnyPermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
-import { moduleOfPermission } from '../../services/modules.js';
+import { switchedOffModule } from '../../services/modules.js';
+import { SEES_PAY } from '../../services/field-access.js';
 
 /**
  * Work outside journals waiting for the reader's approval: budgets, payroll runs,
@@ -79,10 +80,8 @@ const NAME = (alias: string) =>
 
 /** The kinds the user may approve now: a permission held (for a reopen request, any capacity) and its module on. */
 export function approvableKinds(user: Pick<User, 'permissions' | 'modulesOff'>): ApprovalKind[] {
-  return (Object.keys(APPROVAL_KINDS) as ApprovalKind[]).filter((kind) => permissionsOf(kind).some((permission) => {
-    const module = moduleOfPermission(permission);
-    return user.permissions.includes(permission) && !(module && (user.modulesOff ?? []).includes(module));
-  }));
+  return (Object.keys(APPROVAL_KINDS) as ApprovalKind[]).filter((kind) => (kind !== 'payroll_run' || user.permissions.includes(SEES_PAY)) && permissionsOf(kind).some((permission) =>
+    user.permissions.includes(permission) && switchedOffModule(permission, user.modulesOff ?? []) === null));
 }
 
 const QUERIES: Record<ApprovalKind, string> = {

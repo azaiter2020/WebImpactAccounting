@@ -1,9 +1,11 @@
+import { SEES_PAY } from '../../services/field-access.js';
+
 /**
  * Who may see what an employee is paid. Net pay sits in the ledger as lines on the net pay account
  * tagged with the employee, so screens open to people without payroll access (employee balances, a
  * journal's lines) must leave out those lines, or whose they are.
  */
-export const SEES_PAY = 'payroll.run.read';
+export { SEES_PAY };
 
 export const seesPay = (user: { permissions: string[] } | null | undefined): boolean => Boolean(user?.permissions.includes(SEES_PAY));
 

@@ -10,6 +10,7 @@ import { ELEMENT_CALCULATIONS, ELEMENT_KINDS, elementProblem, type EmployeeEleme
 import { AssignmentOut, ElementListOut, ElementOut, EmployeeDetailOut, EmployeeOut } from './payroll-schemas.js';
 import { isoDate } from '../../utils/request-validation.js';
 import type { Queryable } from '../../plugins/queryable.js';
+import { fieldRefusal } from '../../services/field-access.js';
 
 /**
  * The payroll set-up: pay items (earnings, deductions, employer contributions),
@@ -123,6 +124,8 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
   const read = [requireEntityContext, requirePermission('payroll.run.read')];
   const manageElements = [requireEntityContext, requirePermission('payroll.element.manage')];
   const manageEmployees = [requireEntityContext, requirePermission('payroll.employee.manage')];
+  /** What one employee's pay items are: their own amounts and rates. */
+  const changePay = [...manageElements, requirePermission('payroll.employee.pay_update')];
 
   const findElement = async (entityId: string, id: string) =>
     (await pg.query(`SELECT ${ELEMENT_COLUMNS} FROM payroll_element WHERE id = $1 AND legal_entity_id = $2`, [id, entityId])).rows[0];
@@ -155,7 +158,7 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
     return reply.code(201).send(elementBody(created));
   });
 
-  fastify.patch<{ Params: { entityId: string; elementId: string } }>('/entities/:entityId/payroll-elements/:elementId', { schema: { body: ElementUpdate, response: { 200: ElementOut } }, preHandler: manageElements }, async (request: Req<{ entityId: string; elementId: string }>, reply) => {
+  fastify.patch<{ Params: { entityId: string; elementId: string } }>('/entities/:entityId/payroll-elements/:elementId', { schema: { body: ElementUpdate, response: { 200: ElementOut } }, preHandler: changePay }, async (request: Req<{ entityId: string; elementId: string }>, reply) => {
     const { entityId, elementId } = request.params;
     const body = (request.body as z.output<typeof ElementUpdate>);
     const current = await findElement(entityId, elementId);
@@ -199,6 +202,9 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
   fastify.patch<{ Params: { entityId: string; employeeId: string } }>('/entities/:entityId/payroll-employees/:employeeId', { schema: { body: EmployeeUpdate, response: { 200: EmployeeOut } }, preHandler: manageEmployees }, async (request: Req<{ entityId: string; employeeId: string }>, reply) => {
     const { entityId, employeeId } = request.params;
     const body = (request.body as z.output<typeof EmployeeUpdate>);
+    const hidden = (body.grossSalary !== undefined ? fieldRefusal(request, 'pay') : null)
+      ?? (body.socialSecurityNumber !== undefined || body.bankAccountRef !== undefined ? fieldRefusal(request, 'personal') : null);
+    if (hidden) return reply.code(403).send(hidden);
     const pick = <T>(value: T | undefined, was: T) => (value === undefined ? was : value);
     // Read under a lock: a field not sent keeps the value another person saved a moment ago.
     const saved = await fastify.pg.transaction(async () => {
@@ -244,7 +250,7 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
   });
 
   // An item on one employee: their own amount or rate, or excluded from an item that applies to all.
-  fastify.put<{ Params: { entityId: string; employeeId: string; elementId: string } }>('/entities/:entityId/payroll-employees/:employeeId/elements/:elementId', { schema: { body: Assignment, response: { 200: AssignmentOut } }, preHandler: manageElements }, async (request: Req<{ entityId: string; employeeId: string; elementId: string }>, reply) => {
+  fastify.put<{ Params: { entityId: string; employeeId: string; elementId: string } }>('/entities/:entityId/payroll-employees/:employeeId/elements/:elementId', { schema: { body: Assignment, response: { 200: AssignmentOut } }, preHandler: changePay }, async (request: Req<{ entityId: string; employeeId: string; elementId: string }>, reply) => {
     const { entityId, employeeId, elementId } = request.params;
     const body = (request.body as z.output<typeof Assignment>);
     if (!(await findEmployee(entityId, employeeId))) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
@@ -272,7 +278,7 @@ export async function payrollSetupRoutes(fastify: FastifyInstance) {
     return reply.code(200).send({ employeeId, elementId, amount: body.amount ?? null, rate: body.rate ?? null, excluded: body.excluded });
   });
 
-  fastify.delete<{ Params: { entityId: string; employeeId: string; elementId: string } }>('/entities/:entityId/payroll-employees/:employeeId/elements/:elementId', { preHandler: manageElements }, async (request: Req<{ entityId: string; employeeId: string; elementId: string }>, reply) => {
+  fastify.delete<{ Params: { entityId: string; employeeId: string; elementId: string } }>('/entities/:entityId/payroll-employees/:employeeId/elements/:elementId', { preHandler: changePay }, async (request: Req<{ entityId: string; employeeId: string; elementId: string }>, reply) => {
     const { entityId, employeeId, elementId } = request.params;
     if (!(await findEmployee(entityId, employeeId))) return reply.code(404).send(refusal('payroll_employee_not_found', 'Employee not found'));
     await pg.query('DELETE FROM payroll_employee_element WHERE employee_id = $1 AND element_id = $2', [employeeId, elementId]);

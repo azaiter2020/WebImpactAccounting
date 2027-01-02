@@ -12,6 +12,8 @@ import {
   type Employee, type EmployeeForm, type PayrollAccounts, type PayrollReconciliation, type PayrollRun, type RunForm, type RunProblem,
 } from '../lib/payroll';
 import { today } from '../lib/reconciliation';
+import { can } from '../lib/access';
+import { useSession } from './SessionProvider';
 import { FormDialog } from './FormDialog';
 import { EmptyState } from './EmptyState';
 import { FormProblem } from './FormProblem';
@@ -113,6 +115,8 @@ export function PayrollAccountsPanel({ token, entityId, notify, onChanged, chart
 export function EmployeesPanel({ token, entityId, notify, onChanged, employees, canManage, canManageItems }: Common & {
   employees: Employee[] | null; canManage: boolean; canManageItems: boolean;
 }) {
+  const { access } = useSession();
+  const setsPay = can(access, 'changePay');
   const [form, setForm] = useState<EmployeeForm | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [added, setAdded] = useState(0);
@@ -166,7 +170,7 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
             <div className="field"><label htmlFor="emp-name-ar">{t('pe.nameAr')}</label><input id="emp-name-ar" dir="rtl" maxLength={200} value={form.nameAr ?? ''} onChange={(e) => set({ nameAr: e.target.value })} /></div>
             <div className="field"><label htmlFor="emp-job">{t('pe.jobTitle')}</label><input id="emp-job" maxLength={200} value={form.jobTitle ?? ''} onChange={(e) => set({ jobTitle: e.target.value })} /></div>
             <div className="field"><label htmlFor="emp-start">{t('pay.emp.start')}</label><input id="emp-start" type="date" value={form.contractStartDate} onChange={(e) => set({ contractStartDate: e.target.value })} /></div>
-            <div className="field"><label htmlFor="emp-salary">{t('pay.emp.salary')}</label><input id="emp-salary" type="number" min="0" step="0.01" value={form.grossSalary} onChange={(e) => set({ grossSalary: e.target.value })} /></div>
+            {setsPay && <div className="field"><label htmlFor="emp-salary">{t('pay.emp.salary')}</label><input id="emp-salary" type="number" min="0" step="0.01" value={form.grossSalary} onChange={(e) => set({ grossSalary: e.target.value })} /></div>}
             <FormProblem problem={problem} form="emp" />
             <div className="actions">
               <button className="button" type="submit" disabled={busy}>{t('pay.emp.save')}</button>

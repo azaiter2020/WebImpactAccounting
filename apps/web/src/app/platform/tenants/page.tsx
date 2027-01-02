@@ -12,9 +12,9 @@ import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { can, canOpen } from '../../../lib/access';
 import {
-  PLANS, STEP_STATUS, administratorFormProblem, createTenant, editTenantForm, filterTenants, getTenantModules, inviteFirstAdministrator, lifecycleSteps,
-  listTenants, moduleChanges, needsFirstAdministrator, newAdministratorForm, newTenantForm, setTenantModules, sortTenants, tenantChanges,
-  tenantFormProblem, toggleModule, unmetModuleNeed, updateTenant,
+  PACKAGE_KEYS, PLANS, STEP_STATUS, administratorFormProblem, createTenant, editTenantForm, filterTenants, getTenantModules, inviteFirstAdministrator, lifecycleSteps,
+  listTenants, moduleChanges, needsFirstAdministrator, newAdministratorForm, newTenantForm, packageState, setTenantModules, sortTenants, tenantChanges,
+  tenantFormProblem, toggleModule, togglePackage, unmetModuleNeed, updateTenant,
   type AdministratorForm, type LifecycleStep, type Tenant, type TenantForm, type TenantModule, type TenantStatus,
 } from '../../../lib/platform-tenants';
 import { FormProblem } from '../../../components/FormProblem';
@@ -322,6 +322,22 @@ function ModulesForm({ tenant, state, mayEdit, busy, onChange, onSubmit, onCance
   return (
     <form className="form" onSubmit={onSubmit}>
       <p className="muted full-line">{t('ten.modulesIntro', { name: tenant.name })}</p>
+      <fieldset className="full-line form-group" aria-describedby={`${tenant.id}-packages`}>
+        <legend>{t('pkg.title')}</legend>
+        <p className="muted" id={`${tenant.id}-packages`}>{t('pkg.intro', { name: tenant.name })}</p>
+        <div className="module-switches">
+          {PACKAGE_KEYS.map((p) => {
+            const taken = packageState(state.wanted, p);
+            return (
+              <label key={p} className="check-label package-choice">
+                <input type="checkbox" checked={taken === 'on'} disabled={!mayEdit || busy} ref={(box) => { if (box) box.indeterminate = taken === 'some'; }}
+                  onChange={(e) => onChange(togglePackage(current, state.wanted, p, e.target.checked))} />
+                <span><strong>{t(`pkg.${p}`)}</strong><span className="muted">{t(`pkg.${p}.note`)}</span></span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
       <fieldset className="full-line module-switches" aria-label={t('ten.modules')}>
         {current.map((m) => (
           <label key={m.key} className="check-label">

@@ -35,7 +35,7 @@ export type RunDocument = {
 const present = (value: string | null | undefined): value is string => !!value && value.trim() !== '';
 const day = (value: string | null | undefined) => (value ? value.slice(0, 10) : '');
 
-export function runDocument(run: PaymentRunDetail, company: PrintSeller, locale: Locale = 'en'): RunDocument {
+export function runDocument(run: PaymentRunDetail, company: PrintSeller, locale: Locale = 'en', /** Whether the reader may see bank details. */ seesBank = true): RunDocument {
   const T = (key: MessageKey, params?: Record<string, string>) => translate(locale, key, params);
   const currency = run.currency.trim();
   const steps: RunDocument['steps'] = [{ label: 'prun.preparedBy', name: run.preparedBy.name, on: day(run.createdAt) }];
@@ -60,8 +60,8 @@ export function runDocument(run: PaymentRunDetail, company: PrintSeller, locale:
       const account = [p.bank?.iban ? formatIban(p.bank.iban) : null, p.bank?.accountNumber ?? null].filter(present);
       return {
         name: `${p.supplier.code} ${p.supplier.name}`, holder: p.bank?.accountName?.trim() ?? '',
-        bank: [p.bank?.bankName, p.bank?.swiftBic].filter(present).join(' · '),
-        account: account.join(' · '), amount: formatAmount(p.amount), missing: account.length === 0,
+        bank: !seesBank ? T('fld.hidden') : [p.bank?.bankName, p.bank?.swiftBic].filter(present).join(' · '),
+        account: seesBank ? account.join(' · ') : T('fld.hidden'), amount: formatAmount(p.amount), missing: seesBank && account.length === 0,
       };
     }),
     total: formatAmount(run.total), inWords: currency ? amountInWords(run.total, currency, locale) : null, invoices: run.lines.length,

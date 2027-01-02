@@ -23,7 +23,8 @@ export type PartyRecord = {
   currency: string | null;
   payment_term_days: number;
   /** Customers: the credit limit. Suppliers: the withholding tax rate (percent). */
-  credit_limit?: string;
+  /** Null: the reader may not see it. */
+  credit_limit?: string | null;
   withholding_tax_rate?: string;
   account_id: string | null;
   is_active: boolean;
@@ -126,7 +127,7 @@ export async function updateParty(
 }
 
 /** A stored amount without its trailing zeros ('1000.0000' -> '1000'). */
-function plain(value: string | undefined): string {
+function plain(value: string | null | undefined): string {
   if (!value) return '0';
   const parsed = parseAmount(value);
   return parsed === null ? value : amountString(parsed);
@@ -184,7 +185,7 @@ export function partyFormProblem(form: PartyForm, kind: Kind, creating: boolean,
 
 const optional = (text: string) => text.trim() || undefined;
 
-export function createPartyRequest(form: PartyForm, kind: Kind) {
+export function createPartyRequest(form: PartyForm, kind: Kind, /** Whether the user may set the credit limit (customers) or bank details (suppliers). */ sensitive = true) {
   return {
     code: form.code.trim(),
     name: form.name.trim(),
@@ -194,9 +195,9 @@ export function createPartyRequest(form: PartyForm, kind: Kind) {
     phone: optional(form.phone),
     currency: optional(form.currency),
     paymentTermDays: Number(form.paymentTermDays.trim()),
-    [PARTY_TEXT[kind].extraField]: Number(amountString(parseAmount(form.extra) ?? BigInt(0))),
+    ...(kind === 'ar' && !sensitive ? {} : { [PARTY_TEXT[kind].extraField]: Number(amountString(parseAmount(form.extra) ?? BigInt(0))) }),
     accountId: form.accountId,
-    ...(kind === 'ap' ? Object.fromEntries(BANK_FIELDS.map((field) => [field, optional(bankValue(field, form[field]))])) : {}),
+    ...(kind === 'ap' && sensitive ? Object.fromEntries(BANK_FIELDS.map((field) => [field, optional(bankValue(field, form[field]))])) : {}),
   };
 }
 

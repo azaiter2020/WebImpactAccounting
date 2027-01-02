@@ -17,6 +17,7 @@ import {
 } from '../../utils/totp.js';
 import { openTotpSecret, sealTotpSecret } from './totp-secrets.js';
 import { EXTERNAL_AUDITOR_ROLE, EXTERNAL_AUDITOR_ROLE_ID, externalAuditorRoutes, isExternalAuditor } from './external-auditors.js';
+import { roleRoutes } from './roles.js';
 import { sodRuleRoutes } from './sod-rules.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -1820,93 +1821,7 @@ export async function identityRoutes(app: FastifyInstance) {
     await externalAuditorRoutes(fastify);
     await sodRuleRoutes(fastify);
 
-    fastify.get('/roles', {
-      schema: {
-        response: {
-          200: z.object({
-            roles: z.array(z.object({
-              id: z.guid(),
-              name: z.string(),
-              description: z.string().nullable(),
-              isSystem: z.boolean(),
-            })),
-          }),
-        },
-        tags: ['Roles'],
-        security: [{ bearerAuth: [] }],
-      },
-      preHandler: [requirePermission('identity.role.read')],
-    }, async (request, reply) => {
-      const result = await fastify.pg.query(
-        'SELECT id, name, description, is_system FROM role WHERE tenant_id = $1 OR tenant_id IS NULL ORDER BY is_system DESC, name',
-        [request.tenantContext!.tenantId]
-      );
-
-      reply.send({
-        roles: result.rows.map((r) => ({
-          id: r.id,
-          name: r.name,
-          description: r.description,
-          isSystem: r.is_system,
-        })),
-      });
-    });
-
-    fastify.post('/roles', {
-      schema: {
-        body: z.object({
-          name: z.string().min(1).max(100),
-          description: z.string().optional(),
-        }),
-        response: {
-          201: z.object({
-            id: z.guid(),
-            name: z.string(),
-            description: z.string().nullable(),
-          }),
-        },
-        tags: ['Roles'],
-        security: [{ bearerAuth: [] }],
-      },
-      preHandler: [requirePermission('identity.role.create')],
-    }, async (request, reply) => {
-      const { name, description } = request.body;
-      const tenantId = request.tenantContext!.tenantId;
-
-      const result = await fastify.pg.query(
-        'INSERT INTO role (tenant_id, name, description, is_system, created_at, updated_at) VALUES ($1, $2, $3, false, NOW(), NOW()) RETURNING id, name, description',
-        [tenantId, name, description || null]
-      );
-
-      reply.code(201).send(result.rows[0]);
-    });
-
-    fastify.get('/permissions', {
-      schema: {
-        response: {
-          200: z.object({
-            permissions: z.array(z.object({
-              id: z.guid(),
-              module: z.string(),
-              action: z.string(),
-              description: z.string().nullable(),
-            })),
-          }),
-        },
-        tags: ['Permissions'],
-        security: [{ bearerAuth: [] }],
-      },
-    }, async (_request, reply) => {
-      const result = await fastify.pg.query('SELECT id, module, action, description FROM permission ORDER BY module, action');
-      reply.send({
-        permissions: result.rows.map((p) => ({
-          id: p.id,
-          module: p.module,
-          action: p.action,
-          description: p.description,
-        })),
-      });
-    });
+    await roleRoutes(fastify);
   });
 }
 

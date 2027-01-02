@@ -14,6 +14,7 @@ import { InventoryRefused, IssueCustomersOut, ItemAccountsOut, MovementListOut, 
 import { InventoryAccountsOut, InventoryReconciliationOut, InventoryStockOut } from './inventory-schemas.js';
 import { personNameSql } from '../../utils/person-name.js';
 import { businessToday } from '../../utils/business-day.js';
+import { SEES_COST } from '../../services/field-access.js';
 
 /**
  * Stock movements at moving weighted average cost, the accounts they post to,
@@ -589,7 +590,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
   const inventoryReconciliationQuery = z.object({ asOfDate: dateSchema.optional() });
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/inventory-reconciliation',
-    { schema: { querystring: inventoryReconciliationQuery, response: { 200: InventoryReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('inventory.reconcile')] },
+    { schema: { querystring: inventoryReconciliationQuery, response: { 200: InventoryReconciliationOut } }, preHandler: [requireEntityContext, requirePermission('inventory.reconcile'), requirePermission(SEES_COST)] },
     async (request: EntityRequest) => {
       const query = parseRequest(inventoryReconciliationQuery, request.query ?? {}, 'query');
       const asOf = query.asOfDate ?? businessToday();

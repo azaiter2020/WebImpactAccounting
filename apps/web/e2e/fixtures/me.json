@@ -125,7 +125,16 @@
   "report.schedule.manage",
   "sales.order.create",
   "tax.report.read",
-  "tax.transaction.create"
+  "tax.transaction.create",
+  "ap.supplier.bank_read",
+  "ap.supplier.bank_update",
+  "ar.customer.credit_read",
+  "ar.customer.credit_update",
+  "inventory.item.cost_read",
+  "payroll.employee.pay_read",
+  "payroll.employee.pay_update",
+  "payroll.employee.personal_read",
+  "payroll.employee.personal_update"
  ],
  "createdAt": "2026-12-06T20:48:31.016Z",
  "passwordChangeRequired": false,

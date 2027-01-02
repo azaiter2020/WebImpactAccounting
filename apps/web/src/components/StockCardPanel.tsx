@@ -5,7 +5,7 @@ import { Download } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import { MOVEMENT_TYPES, OTHER_MOVEMENTS, PRODUCTION_MOVEMENTS, quantityText, type Item, type Warehouse } from '../lib/inventory';
-import { cardPlace, loadStockCard, stockCardCsv, type StockCard } from '../lib/stock-card';
+import { cardPlace, loadStockCard, stockCardCsv, cardHasValues, type StockCard } from '../lib/stock-card';
 import { today } from '../lib/reconciliation';
 import { useLocale } from './LocaleProvider';
 
@@ -47,7 +47,7 @@ export const StockCardPanel = forwardRef<globalThis.HTMLElement, {
   }, [token, entityId, itemId, warehouseId, fromDate, toDate, t]);
 
   const typeName = (type: string) => (KNOWN_TYPES.includes(type) ? t(`stk.mv.type.${type as (typeof MOVEMENT_TYPES)[number]}`) : type);
-  const values = card?.warehouse === null;
+  const values = card !== null && cardHasValues(card);
   const itemName = card ? (locale === 'ar' ? card.item.nameAr || card.item.name : card.item.name) : '';
   const warehouseName = card?.warehouse ? `${card.warehouse.code} · ${locale === 'ar' ? card.warehouse.nameAr || card.warehouse.name : card.warehouse.name}` : '';
 
@@ -95,7 +95,7 @@ export const StockCardPanel = forwardRef<globalThis.HTMLElement, {
       {card && <>
         <p className="muted">
           <strong><span className="account-code">{card.item.code}</span> {itemName}</strong>{' — '}
-          {values ? <>{t('scard.intro')} {t('cash.currency', { currency: card.currency })}</> : t('scard.introWarehouse', { warehouse: warehouseName })}
+          {values ? <>{t('scard.intro')} {t('cash.currency', { currency: card.currency })}</> : card.warehouse ? t('scard.introWarehouse', { warehouse: warehouseName }) : t('scard.introHidden')}
           {card.item.unit && <> {t('scard.unit', { unit: card.item.unit })}</>}
         </p>
         <div className="table-wrap">

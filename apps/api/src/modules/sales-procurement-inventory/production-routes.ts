@@ -18,6 +18,7 @@ import {
 import { finishedCost, requiredQuantity, returnedValue } from './production.js';
 import { businessToday } from '../../utils/business-day.js';
 import type { Queryable } from '../../plugins/queryable.js';
+import { SEES_COST } from '../../services/field-access.js';
 
 /**
  * Manufacturing (migration 20261220170000): bills of materials, production
@@ -642,7 +643,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
 
   // Work in progress against the ledger, as of a date: materials held by orders not completed by then.
   const wipQuery = z.object({ asOfDate: dateSchema.optional() });
-  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing/wip', { schema: { querystring: wipQuery, response: { 200: WipOut } }, preHandler: read }, async (request: EntityRequest) => {
+  fastify.get<{ Params: { entityId: string } }>('/entities/:entityId/manufacturing/wip', { schema: { querystring: wipQuery, response: { 200: WipOut } }, preHandler: [...read, requirePermission(SEES_COST)] }, async (request: EntityRequest) => {
     const { entityId } = request.params;
     const query = parseRequest(wipQuery, request.query ?? {}, 'query');
     const asOf = query.asOfDate ?? businessToday();

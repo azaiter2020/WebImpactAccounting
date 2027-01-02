@@ -20,17 +20,17 @@ describe.skipIf(!integrationEnabled)('codes used twice, and posting rules', () =
   });
 
   it('answers a code already used as a conflict, not a server error', async () => {
-    const bodies: Array<[string, object]> = [
+    const bodies: Array<[string, object, string?]> = [
       [`/entities/${T.entityId}/accounts`, { code: '6000', name: 'Rent', nameAr: 'إيجار', accountType: 'EXPENSE', normalBalance: 'DEBIT', activeFrom: '2026-01-01' }],
-      ['/roles', { name: 'Store keeper' }],
+      ['/roles', { name: 'Store keeper' }, 'role_name_used'],
       ['/reports/definitions', { code: 'R-1', name: 'Report', reportType: 'STATEMENT', legalEntityId: T.entityId, layout: { statement: 'balance-sheet' } }],
       [`/entities/${T.entityId}/posting-rules`, { eventType: 'invoice', version: '1', effectiveFrom: '2026-01-01', accountResolution: [] }],
     ];
-    for (const [path, body] of bodies) {
+    for (const [path, body, code = 'already_exists'] of bodies) {
       const first = await call(app, 'POST', path, { token, body });
       expect(first.status, `${path} ${JSON.stringify(first.body)}`).toBe(201);
       const second = await call(app, 'POST', path, { token, body });
-      expect([second.status, second.body.code], path).toEqual([409, 'already_exists']);
+      expect([second.status, second.body.code], path).toEqual([409, code]);
     }
   });
 

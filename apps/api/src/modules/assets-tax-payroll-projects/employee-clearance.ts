@@ -17,6 +17,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { ClearanceOut } from './payroll-schemas.js';
 import { refusal } from '../../utils/refusal.js';
+import { netPayAccountsSql, seesPay } from './pay-privacy.js';
 
 const Params = z.object({ entityId: z.string().uuid(), employeeId: z.string().uuid() });
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
@@ -56,7 +57,8 @@ export async function employeeClearanceRoutes(fastify: FastifyInstance): Promise
         `SELECT COALESCE(SUM(l.debit_func - l.credit_func) FILTER (WHERE a.account_type = 'ASSET'), 0)::numeric(19,4)::text AS owes,
                 COALESCE(SUM(l.credit_func - l.debit_func) FILTER (WHERE a.account_type = 'LIABILITY'), 0)::numeric(19,4)::text AS owed
          FROM journal_line l JOIN journal_header j ON j.id = l.journal_id JOIN account a ON a.id = l.account_id
-         WHERE j.legal_entity_id = $1 AND j.posted_at IS NOT NULL AND l.employee_id = $2`, [entityId, employeeId]
+         WHERE j.legal_entity_id = $1 AND j.posted_at IS NOT NULL AND l.employee_id = $2
+           ${seesPay(request.user) ? '' : `AND l.account_id NOT IN ${netPayAccountsSql('$1')}`}`, [entityId, employeeId]
       ))[0]!;
       const waitingLeave = await rows<{ id: string; leave_type: string; start_date: string; end_date: string; days: string }>(
         `SELECT id, leave_type, start_date::text AS start_date, end_date::text AS end_date, days::text AS days

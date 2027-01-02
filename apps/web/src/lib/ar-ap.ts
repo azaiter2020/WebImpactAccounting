@@ -393,7 +393,7 @@ export type StatedRate = { exchangeRate?: string; exchangeRateId?: string };
 /** A goods receipt a supplier invoice line can still be matched to. */
 export type UnmatchedReceipt = {
   id: string; movement_number: string; movement_date: string; item_code: string; item_name: string;
-  quantity: string; unit_cost: string; value: string;
+  quantity: string; unit_cost: string | null; value: string | null;
   /** The purchase order it was received against, and that order's supplier (null: received without an order). */
   order_number?: string | null; order_supplier_id?: string | null;
 };

@@ -40,6 +40,11 @@ describe('stock card', () => {
     expect(rows[1]).toBe('2026-12-05,,Opening,,,,,30.000000');
   });
 
+  it('drops them from the company card when costs are hidden from the reader', () => {
+    const hidden = { ...card, opening: { quantity: '30.000000', value: null }, lines: card.lines.map((l) => ({ ...l, valueChange: null, unitCost: null, balanceValue: null })) };
+    expect(stockCardCsv(hidden, head, (t) => t, { opening: 'Opening', closing: 'Closing' }).split('\r\n')[1]).toBe('2026-12-05,,Opening,,,,,30.000000');
+  });
+
   it('asks for one warehouse only when one is chosen', async () => {
     const fetcher = vi.fn(async (..._: Parameters<typeof fetch>) => new Response(JSON.stringify(card), { status: 200 }));
     await loadStockCard('tok', 'e', { itemId: 'b', warehouseId: '', fromDate: '2026-12-01', toDate: '2026-12-31' }, fetcher as typeof fetch);

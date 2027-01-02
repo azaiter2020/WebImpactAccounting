@@ -10,6 +10,7 @@ import redisPlugin from './plugins/redis.js';
 import queuePlugin from './plugins/queue.js';
 import swaggerPlugin from './plugins/swagger.js';
 import { closePdfBrowser } from './services/pdf.js';
+import { hideFields } from './services/field-access.js';
 import { platformRoutes } from './modules/platform/routes.js';
 import { platformExchangeRateRoutes } from './modules/platform/exchange-rates.js';
 import { platformRateFeedRoutes } from './modules/platform/rate-feed-routes.js';
@@ -79,6 +80,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
   // Every route is noted with whether a permission check guards it (middleware/auth.ts).
   fastify.addHook('onRoute', (route) => noteRoute(route));
+
+  // Sensitive fields the reader may not see leave every answer (services/field-access.ts).
+  fastify.addHook('preSerialization', (request, _reply, payload, done) => done(null, hideFields(request, payload)));
 
   // Register plugins
   await fastify.register(databasePlugin);

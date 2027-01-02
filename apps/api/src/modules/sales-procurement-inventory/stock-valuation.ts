@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { QUANTITY_SCALE } from './inventory-valuation.js';
 import { isoDate } from '../../utils/request-validation.js';
+import { SEES_COST } from '../../services/field-access.js';
 
 /**
  * Stock valuation for a window of dates, at moving weighted average cost, for
@@ -126,7 +127,7 @@ export async function stockValuationRoutes(app: FastifyInstance) {
       tags: ['Inventory'],
       security: [{ bearerAuth: [] }],
     },
-    preHandler: [requireEntityContext, requirePermission('inventory.item.read')],
+    preHandler: [requireEntityContext, requirePermission('inventory.item.read'), requirePermission(SEES_COST)],
   }, async (request, reply) => {
     const { entityId } = request.params;
     const { fromDate, toDate } = request.query;

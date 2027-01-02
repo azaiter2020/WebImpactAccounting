@@ -7,6 +7,7 @@ import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { RefusalSchema, refusal } from '../../utils/refusal.js';
 import { isoDate } from '../../utils/request-validation.js';
 import type { PayDetail } from './payroll-calc.js';
+import { SEES_PAY } from '../../services/field-access.js';
 
 /**
  * What each employee was paid over a window of dates, by pay item: the posted
@@ -142,7 +143,7 @@ export async function payrollSummaryRoutes(app: FastifyInstance) {
       tags: ['Payroll'],
       security: [{ bearerAuth: [] }],
     },
-    preHandler: [requireEntityContext, requirePermission('payroll.run.read')],
+    preHandler: [requireEntityContext, requirePermission('payroll.run.read'), requirePermission(SEES_PAY)],
   }, async (request, reply) => {
     const { entityId } = request.params;
     const { fromDate, toDate } = request.query;

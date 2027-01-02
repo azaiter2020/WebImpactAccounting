@@ -279,10 +279,10 @@ export function daysOverdue(dueDate: string, on: string): number {
 // ---------- The bank transfer list ----------
 
 /** Suppliers the run pays that have no bank details, and those whose details changed lately. */
-export function payeeWarnings(run: PaymentRunDetail): { noBank: Payee[]; recent: Payee[] } {
+export function payeeWarnings(run: PaymentRunDetail, /** Whether the reader may see bank details. */ seesBank = true): { noBank: Payee[]; recent: Payee[] } {
   const payees = run.payees ?? [];
   return {
-    noBank: run.status === 'CANCELLED' ? [] : payees.filter((p) => !p.bank?.iban && !p.bank?.accountNumber),
+    noBank: run.status === 'CANCELLED' || !seesBank ? [] : payees.filter((p) => !p.bank?.iban && !p.bank?.accountNumber),
     recent: payees.filter((p) => p.bankChangedRecently),
   };
 }

@@ -13,14 +13,27 @@ export type Access = {
 };
 
 /**
- * The module (API services/modules.ts) each permission prefix belongs to, for saying a screen
- * is switched off rather than not open. Prefixes not listed are always on.
+ * What each module switch covers, by how a permission's name starts (API services/modules.ts): one two
+ * modules cover is there while either is on. Names not covered are always on.
  */
-const MODULE_OF_PREFIX: Record<string, string> = {
-  ar: 'receivables', sales: 'receivables', crm: 'receivables', ap: 'payables', purchase: 'payables', cash: 'cash', inventory: 'inventory',
-  manufacturing: 'manufacturing', assets: 'assets', payroll: 'payroll', projects: 'projects', budget: 'budgets', tax: 'tax',
-  consolidation: 'consolidation', integration: 'integrations',
+/** The list of items is there for whoever sells or buys, with stock or without. */
+const ITEMS = ['inventory.item.read', 'inventory.item.create'];
+const MODULE_COVERS: Record<string, readonly string[]> = {
+  ledger: ['accounting.journal', 'accounting.report', 'accounting.recurring', 'accounting.amortization', 'accounting.fx', 'accounting.postingrule', 'report'],
+  receivables: ['ar', 'sales', ...ITEMS], payables: ['ap', 'purchase', ...ITEMS], crm: ['crm', 'ar.customer', 'sales.quotation', 'sales.price', ...ITEMS],
+  cash: ['cash', 'accounting.reconcile'], inventory: ['inventory'], manufacturing: ['manufacturing'], assets: ['assets'], payroll: ['payroll'],
+  projects: ['projects'], budgets: ['budget'], tax: ['tax'], consolidation: ['consolidation'], integrations: ['integration'],
 };
+const startsWith = (permission: string, start: string) => permission === start || permission.startsWith(`${start}.`);
+
+/** The module to name when a permission is gone because every module that covers it is off, else null. */
+export function switchedOff(permission: string, off: readonly string[]): string | null {
+  if (startsWith(permission, 'ar.series')) return null;
+  const covering = Object.keys(MODULE_COVERS).filter((key) => MODULE_COVERS[key]!.some((start) => startsWith(permission, start)));
+  if (covering.length === 0 || !covering.every((key) => off.includes(key))) return null;
+  const part = permission.slice(0, permission.indexOf('.'));
+  return covering.find((key) => MODULE_COVERS[key]!.includes(part)) ?? covering[0]!;
+}
 
 /**
  * Why a screen is not open, or null when it is (or access is unknown): 'off' with the module
@@ -29,9 +42,8 @@ const MODULE_OF_PREFIX: Record<string, string> = {
 export function screenBlocked(href: string, access: Access | null): { reason: 'off'; module: string } | { reason: 'denied' } | null {
   if (canOpen(href, access)) return null;
   const needed = SCREEN_PERMISSIONS[href] ?? [];
-  const modules = needed.map((p) => MODULE_OF_PREFIX[p.split('.')[0]!]);
-  const off = access?.modulesOff ?? [];
-  if (modules.length > 0 && modules.every((m) => m !== undefined && off.includes(m))) return { reason: 'off', module: modules[0]! };
+  const modules = needed.map((p) => switchedOff(p, access?.modulesOff ?? []));
+  if (modules.length > 0 && modules.every((m) => m !== null)) return { reason: 'off', module: modules[0]! };
   return { reason: 'denied' };
 }
 
@@ -97,13 +109,13 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/cash/cheques': ['ar.invoice.read', 'ap.invoice.read'],
   '/cash/forecast': ['accounting.report.view', 'accounting.reconcile', 'cash.account.manage'],
   '/cash/bank/print': ['accounting.reconcile', 'cash.statement.read'],
-  '/phase4/payslip': ['payroll.run.read'],
-  '/phase4/payslips': ['payroll.run.read'],
+  '/phase4/payslip': ['payroll.employee.pay_read'],
+  '/phase4/payslips': ['payroll.employee.pay_read'],
   '/phase4/timesheet': ['projects.time.record', 'projects.time.approve', 'projects.project.read'],
-  '/phase4/payroll-register': ['payroll.run.read'],
-  '/phase4/pay-statement': ['payroll.run.read'],
+  '/phase4/payroll-register': ['payroll.employee.pay_read'],
+  '/phase4/pay-statement': ['payroll.employee.pay_read'],
   '/phase4/clearance': ['payroll.run.read'],
-  '/phase4/remittance': ['payroll.run.read'],
+  '/phase4/remittance': ['payroll.employee.pay_read'],
   '/phase4/leave': ['payroll.leave.manage', 'payroll.leave.approve', 'payroll.run.read'],
   '/phase4/asset-count': ['assets.asset.read'],
   '/phase4/asset-card': ['assets.asset.read'],
@@ -113,9 +125,9 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/inventory': ['inventory.item.read'],
   '/inventory/stock-count': ['inventory.item.read'],
   '/inventory/movement': ['inventory.item.read'],
-  '/inventory/valuation': ['inventory.item.read'],
+  '/inventory/valuation': ['inventory.item.cost_read'],
   '/inventory/items': ['inventory.item.read'],
-  '/inventory/slow-stock': ['inventory.item.read'],
+  '/inventory/slow-stock': ['inventory.item.cost_read'],
   '/inventory/reorder': ['inventory.item.read'],
   '/manufacturing': ['manufacturing.read'],
   '/manufacturing/order': ['manufacturing.read'],
@@ -153,6 +165,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/reports/kpis': ['accounting.report.view'],
   '/reports/custom': ['accounting.report.view'],
   '/reports/scheduled': ['report.schedule.manage'],
+  '/settings/roles': ['identity.role.read'],
   '/settings/webhooks': ['integration.webhook.manage'],
   '/settings/sod-rules': ['identity.sod_rule.read'],
   '/settings/emails': ['notification.email.read'],
@@ -191,6 +204,9 @@ export const ACTION_PERMISSIONS = {
   removeUser: 'identity.user.delete',
   restoreUser: 'identity.user.create',
   engageAuditor: 'identity.role.assign',
+  createRole: 'identity.role.create',
+  editRole: 'identity.role.update',
+  deleteRole: 'identity.role.delete',
   manageSodRules: 'identity.sod_rule.manage',
   exportAudit: 'audit.export',
   readAudit: 'audit.read',
@@ -257,6 +273,7 @@ export const ACTION_PERMISSIONS = {
   manageReorderLevels: 'inventory.reorder.manage',
   manageStockCounts: 'inventory.count.manage',
   postStockCounts: 'inventory.count.post',
+  readWarehouses: 'inventory.warehouse.read',
   manageWarehouses: 'inventory.warehouse.manage',
   createAsset: 'assets.asset.create',
   manageAssetCategories: 'assets.category.manage',
@@ -300,6 +317,8 @@ export const ACTION_PERMISSIONS = {
   createProductionOrder: 'manufacturing.order.create',
   executeProduction: 'manufacturing.order.execute',
   manageManufacturingAccounts: 'manufacturing.accounts.manage',
+  readAssets: 'assets.asset.read',
+  readTaxSummary: 'tax.report.read',
   readBudgets: 'budget.read',
   manageBudgets: 'budget.manage',
   approveBudgets: 'budget.approve',
@@ -315,6 +334,16 @@ export const ACTION_PERMISSIONS = {
   attachFiles: 'document.attachment.create',
   removeAttachments: 'document.attachment.delete',
   manageGroups: 'consolidation.group.manage',
+  // Sensitive fields (API services/field-access.ts): left empty in what the API answers without them.
+  seeCosts: 'inventory.item.cost_read',
+  seeCreditLimits: 'ar.customer.credit_read',
+  changeCreditLimits: 'ar.customer.credit_update',
+  seeBankDetails: 'ap.supplier.bank_read',
+  changeBankDetails: 'ap.supplier.bank_update',
+  seePay: 'payroll.employee.pay_read',
+  changePay: 'payroll.employee.pay_update',
+  seePersonalDetails: 'payroll.employee.personal_read',
+  changePersonalDetails: 'payroll.employee.personal_update',
 } as const;
 
 export type Action = keyof typeof ACTION_PERMISSIONS;

@@ -1,20 +1,26 @@
 /**
  * Modules a platform operator can switch off for a tenant (T-046). Each switch covers the
- * permission modules ('module' in 'module.action') of that part of the product. A tenant
+ * permissions of that part of the product, named by how they start ('crm', 'accounting.journal').
+ * A permission that two switches cover (customers, for receivables and for customer relations) is
+ * there while either is on: the list of items is there for whoever sells or buys, with stock or without. A tenant
  * has every module unless an entitlement row switches it off (enabled = false), so a
  * tenant with no rows has everything.
  *
- * The books themselves (accounting, organization, master data, reports, documents), user
- * administration, the audit trail and the platform are not switchable: switching them off
- * would leave a company without its ledger or its oversight.
+ * The ledger switch covers the screens of the books: journals, reports, recurring journals, currency
+ * revaluation. With it off, stock, payroll and the rest still post to the ledger, for a company that
+ * keeps its books elsewhere; its records are all there when it is switched on. What posting needs (the
+ * chart of accounts, fiscal periods, master data, document numbering), user administration, the audit
+ * trail and the platform are not switchable.
  *
  * Plans (plan.features) are recorded only: which modules a plan includes is a commercial
  * decision, so a plan does not switch anything off by itself.
  */
 export const MODULE_SWITCHES = {
-  receivables: ['ar', 'sales', 'crm'],
-  payables: ['ap', 'purchase'],
-  cash: ['cash'],
+  ledger: ['accounting.journal', 'accounting.report', 'accounting.recurring', 'accounting.amortization', 'accounting.fx', 'accounting.postingrule', 'report'],
+  receivables: ['ar', 'sales', 'inventory.item.read', 'inventory.item.create'],
+  payables: ['ap', 'purchase', 'inventory.item.read', 'inventory.item.create'],
+  crm: ['crm', 'ar.customer', 'sales.quotation', 'sales.price', 'inventory.item.read', 'inventory.item.create'],
+  cash: ['cash', 'accounting.reconcile'],
   inventory: ['inventory'],
   manufacturing: ['manufacturing'],
   assets: ['assets'],
@@ -25,6 +31,9 @@ export const MODULE_SWITCHES = {
   consolidation: ['consolidation'],
   integrations: ['integration'],
 } as const satisfies Record<string, readonly string[]>;
+
+/** Permissions no switch takes away though a module's name covers them: every module numbers its documents. */
+const ALWAYS_ON = ['ar.series'];
 
 export type ModuleKey = keyof typeof MODULE_SWITCHES;
 
@@ -39,13 +48,21 @@ export function isModuleKey(key: string): key is ModuleKey {
   return Object.prototype.hasOwnProperty.call(MODULE_SWITCHES, key);
 }
 
-/** The switch that covers a permission ('ar.invoice.create' → 'receivables'), or null for the core. */
-export function moduleOfPermission(permission: string): ModuleKey | null {
-  const prefix = permission.split('.')[0];
-  for (const key of MODULE_KEYS) {
-    if ((MODULE_SWITCHES[key] as readonly string[]).includes(prefix!)) return key;
-  }
-  return null;
+const startsWith = (permission: string, start: string) => permission === start || permission.startsWith(`${start}.`);
+
+/** The switches that cover a permission ('ar.invoice.create' → receivables), none for the core. */
+export function modulesOfPermission(permission: string): ModuleKey[] {
+  if (ALWAYS_ON.some((start) => startsWith(permission, start))) return [];
+  return MODULE_KEYS.filter((key) => MODULE_SWITCHES[key].some((start) => startsWith(permission, start)));
+}
+
+/** The switch to name when a permission is gone because everything that covers it is off, else null. */
+export function switchedOffModule(permission: string, off: readonly string[]): ModuleKey | null {
+  const covering = modulesOfPermission(permission);
+  if (covering.length === 0 || !covering.every((key) => off.includes(key))) return null;
+  // Of several, the one whose own part it is: items are inventory's, though selling needs them too.
+  const part = permission.slice(0, permission.indexOf('.'));
+  return covering.find((key) => (MODULE_SWITCHES[key] as readonly string[]).includes(part)) ?? covering[0]!;
 }
 
 /**
@@ -61,8 +78,13 @@ export function unmetNeeds(on: Record<ModuleKey, boolean>): Array<[ModuleKey, Mo
   return problems;
 }
 
-/** SQL rows (switch, permission module) for joining against permission.module. */
+/** SQL rows (switch, start of a permission's name). */
 export function moduleSwitchValuesSql(): string {
-  const rows = MODULE_KEYS.flatMap((key) => MODULE_SWITCHES[key].map((m) => `('${key}', '${m}')`));
+  const rows = MODULE_KEYS.flatMap((key) => MODULE_SWITCHES[key].map((start) => `('${key}', '${start}')`));
   return `(VALUES ${rows.join(', ')})`;
+}
+
+/** SQL condition: the permission `name` is one no switch takes away. */
+export function alwaysOnSql(name: string): string {
+  return `(${ALWAYS_ON.map((start) => `${name} = '${start}' OR starts_with(${name}, '${start}.')`).join(' OR ')})`;
 }

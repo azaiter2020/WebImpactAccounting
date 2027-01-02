@@ -46,6 +46,8 @@ export function RequisitionsScreen() {
   const { token, entityId, access, session } = useSession();
   const { locale, t: tr } = useLocale();
   const userId = session?.user?.id ?? null;
+  /** A company without stock has none. */
+  const hasWarehouses = can(access, 'readWarehouses');
   const may = { create: can(access, 'createRequisition'), approve: can(access, 'approveRequisition'), order: can(access, 'createPurchaseOrder') };
   const [baseCurrency, setBaseCurrency] = useState('');
   const [suppliers, setSuppliers] = useState<Party[]>([]);
@@ -76,11 +78,11 @@ export function RequisitionsScreen() {
     watch('listEntities', listEntities(token).then((entities) => { if (current) setBaseCurrency(entities.find((e) => e.id === entityId)?.baseCurrency ?? ''); }));
     watch('listParties', listParties(token, entityId, 'ap').then(keep(setSuppliers)));
     watch('listOrderItems', listOrderItems(token, entityId).then(keep(setItems)));
-    watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
+    if (hasWarehouses) watch('listWarehouses', listWarehouses(token, entityId).then(keep(setWarehouses)));
     watch('listCurrencies', listCurrencies(token).then(keep(setCurrencies)));
     listRequisitions(token, entityId).then(keep(setList), (e: unknown) => { if (current) setError(errorText(e, tr, tr('fail.loadTheRequisitions'))); });
     return () => { current = false; };
-  }, [token, entityId, tr, watch]);
+  }, [token, entityId, hasWarehouses, tr, watch]);
 
   // A requisition named in the address (from the approvals inbox) opens on load.
   useRecordInAddress(Boolean(token && entityId), (id) => {

@@ -1,4 +1,4 @@
-import { moduleSwitchValuesSql } from './modules.js';
+import { alwaysOnSql, moduleSwitchValuesSql } from './modules.js';
 
 /**
  * A user's tenant-wide roles and permissions, as one SQL select list. Used both when
@@ -25,9 +25,14 @@ export function grantColumns(user: string, tenant: string): string {
       AND ra.scope_type IN ('TENANT', 'GLOBAL')
       AND (ra.expires_at IS NULL OR ra.expires_at > NOW())`;
   const switchedOff = `
-    SELECT sw.module_key, sw.permission_module
-      FROM ${moduleSwitchValuesSql()} AS sw(module_key, permission_module)
-      JOIN entitlement e ON e.module = sw.module_key AND e.tenant_id = ${tenant}::uuid AND e.enabled = false`;
+    SELECT e.module AS module_key FROM entitlement e
+     WHERE e.tenant_id = ${tenant}::uuid AND e.enabled = false AND e.module IN (SELECT sw.module_key FROM ${moduleSwitchValuesSql()} AS sw(module_key, start))`;
+  const name = "(p.module || '.' || p.action)";
+  // Covered by a switch, and every switch that covers it is off.
+  const gone = `
+    SELECT 1 FROM ${moduleSwitchValuesSql()} AS sw(module_key, start)
+     WHERE ${name} = sw.start OR starts_with(${name}, sw.start || '.')
+    HAVING count(*) > 0 AND bool_and(sw.module_key IN (SELECT off.module_key FROM (${switchedOff}) off))`;
   return `
     COALESCE((SELECT array_agg(DISTINCT r.name ORDER BY r.name) ${assignments}), '{}') AS roles,
     COALESCE((SELECT array_agg(DISTINCT p.module || '.' || p.action ORDER BY p.module || '.' || p.action)
@@ -36,7 +41,7 @@ export function grantColumns(user: string, tenant: string): string {
         AND rp.scope_type IN ('GLOBAL', 'TENANT')
         AND (rp.expires_at IS NULL OR rp.expires_at > NOW())
       JOIN permission p ON p.id = rp.permission_id`)}
-        AND p.module NOT IN (SELECT off.permission_module FROM (${switchedOff}) off)), '{}') AS permissions,
+        AND (${alwaysOnSql(name)} OR NOT EXISTS (${gone}))), '{}') AS permissions,
     COALESCE((SELECT array_agg(DISTINCT off.module_key ORDER BY off.module_key) FROM (${switchedOff}) off), '{}') AS modules_off`;
 }
 

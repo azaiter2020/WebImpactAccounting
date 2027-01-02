@@ -34,14 +34,14 @@ const order = {
   completed_date: text, material_cost: amount.nullable(), conversion_cost: amount.nullable(), finished_value: amount.nullable(),
   completion_journal_id: id.nullable(), completion_journal_number: text, created_by: id, released_by: id.nullable(), completed_by: id.nullable(),
   cancelled_reason: text, created_at: z.string(), released_at: text, created_by_name: text, released_by_name: text, completed_by_name: text,
-  wip_value: amount,
+  wip_value: amount.nullable(),
 };
 export const ProductionOrderListOut = z.object({ orders: z.array(z.object(order).loose()) });
 export const ProductionOrderOut = z.object({
   ...order,
   lines: z.array(z.object({
     line_number: z.number().int(), item_id: id, item_code: z.string(), item_name: z.string(), item_name_ar: text, uom: z.string(),
-    required_quantity: amount, issued_quantity: amount, issued_value: amount, on_hand: amount, average_cost: amount,
+    required_quantity: amount, issued_quantity: amount, issued_value: amount.nullable(), on_hand: amount, average_cost: amount.nullable(),
   }).loose()),
   movements: z.array(z.object({
     id, movement_number: z.string(), movement_date: z.string(), movement_type: z.string(), item_code: z.string(),

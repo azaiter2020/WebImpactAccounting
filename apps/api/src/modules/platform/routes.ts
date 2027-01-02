@@ -43,7 +43,7 @@ const ModulesSchema = z.object({
   modules: z.array(z.object({
     key: z.string(),
     on: z.boolean(),
-    /** The permission modules it covers ('ar', 'sales', ...). */
+    /** The permissions it covers, by how they start ('ar', 'accounting.journal', ...). */
     covers: z.array(z.string()),
     /** Modules it cannot be on without. */
     needs: z.array(z.string()),

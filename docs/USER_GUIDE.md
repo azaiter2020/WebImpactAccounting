@@ -61,6 +61,19 @@ people**.
 This guide calls the person with **Tenant administration** the administrator. A person can have more than one role. Outside auditors are added under **External auditors**, with an end
 date.
 
+If no ready-made role fits, the administrator makes one under **Roles and permissions**:
+
+1. Choose **New role**, or **Copy** next to the role that is closest, and give it a name.
+2. Open each part of the product and choose **None**, **See only** or **Everything**, or tick the permissions one by one.
+   Ticking an action also ticks seeing the records it works on.
+3. Decide on the sensitive fields. Each has its own permission: what stock costs, customers' credit limits, suppliers' bank
+   details, what employees are paid, and employees' social security numbers and bank accounts. Seeing and changing are
+   separate. Stock costs can only be hidden or shown.
+4. Choose **Save role**, then give the role to people under **Users**.
+
+A change to a role applies at once to everyone who holds it. Ready-made roles cannot be changed. Someone who may read
+journals and the ledger still sees the amounts posted there, whatever fields are hidden elsewhere.
+
 ## Setting up a company
 
 The administrator does this once, in this order.
@@ -273,7 +286,9 @@ document:
 - **No fiscal period covers the date.** Check the date. If it is right, the year has to be added under **Fiscal years**.
 - **There is no exchange rate.** Record one under **Exchange rates** for that date or earlier.
 - **The movement is out of date order.** Use the date of the item's last movement in that warehouse, or a later one.
-- **A screen is missing from your menu.** Your role doesn't include it. Ask your administrator.
+- **A screen is missing from your menu.** Your role doesn't include it, or your company doesn't have that part of the product.
+  Ask your administrator.
+- **A figure shows "Hidden" or a dash, or is missing.** Your role may not see that field. Ask your administrator.
 - **"Part of this screen could not be loaded".** Choose **Try again**. If it continues, tell your administrator.
 
 **Audit trail** shows who changed what, and when.
