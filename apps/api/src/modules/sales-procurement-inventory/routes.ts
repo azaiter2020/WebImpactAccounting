@@ -29,6 +29,7 @@ import { priceListRoutes } from './price-lists.js';
 import { priceListImportRoutes } from './price-list-import-routes.js';
 import { InventoryRefused, ItemChangedOut, ItemCreatedOut, ItemListOut, WarehouseListOut, WarehouseOut } from './inventory-schemas.js';
 import { categoryProblem, itemCategoryRoutes } from './item-categories.js';
+import { defaultAccountRoutes, newStockItemAccounts } from './default-accounts.js';
 
 
 
@@ -44,6 +45,11 @@ const ItemSchema = z.object({
   salesAccountId: z.string().uuid().optional(),
   cogsAccountId: z.string().uuid().optional(),
   inventoryAccountId: z.string().uuid().optional(),
+  salesTaxAccountId: z.string().uuid().optional(),
+  salesTaxCodeId: z.string().uuid().optional(),
+  purchaseAccountId: z.string().uuid().optional(),
+  purchaseTaxAccountId: z.string().uuid().optional(),
+  purchaseTaxCodeId: z.string().uuid().optional(),
   standardCost: decimal('nonnegative').default('0'),
   /** Manufacturing: a raw material, or a finished good made from a bill of materials (stock items only). */
   productionRole: z.enum(['RAW_MATERIAL', 'FINISHED_GOOD']).nullable().optional(),
@@ -123,19 +129,23 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
         if (!code) return { needed: true as const };
         const existing = await fastify.pg.query('SELECT 1 FROM item WHERE legal_entity_id = $1 AND code = $2', [request.params.entityId, code]);
         if (existing.rows.length > 0) return { taken: code };
+        // A stock item without its own takes the company's inventory and cost of sales accounts, and keeps them.
+        const usual = body.itemType === 'STOCK' ? await newStockItemAccounts(fastify.pg as never, request.params.entityId) : null;
         const result = await fastify.pg.query(
           `INSERT INTO item (
             tenant_id, legal_entity_id, code, name, name_ar, barcode, item_type,
             valuation_method, base_uom_id, sales_account_id, cogs_account_id,
-            inventory_account_id, standard_cost, is_active, production_role, category_id
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14,$15)
+            inventory_account_id, standard_cost, is_active, production_role, category_id,
+            sales_tax_account_id, sales_tax_code_id, purchase_account_id, purchase_tax_account_id, purchase_tax_code_id
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14,$15,$16,$17,$18,$19,$20)
           RETURNING id, code, name, item_type, valuation_method, is_active, production_role, category_id, created_at`,
           [
             request.tenantContext!.tenantId, request.params.entityId, code, body.name,
             body.nameAr || null, body.barcode || null, body.itemType, body.valuationMethod,
-            uomId, body.salesAccountId || null, body.cogsAccountId || null,
-            body.inventoryAccountId || null, body.standardCost,
+            uomId, body.salesAccountId || null, body.cogsAccountId || usual?.cogsAccountId || null,
+            body.inventoryAccountId || usual?.inventoryAccountId || null, body.standardCost,
             body.itemType === 'STOCK' ? body.productionRole ?? null : null, body.categoryId ?? null,
+            body.salesTaxAccountId ?? null, body.salesTaxCodeId ?? null, body.purchaseAccountId ?? null, body.purchaseTaxAccountId ?? null, body.purchaseTaxCodeId ?? null,
           ]
         );
         return { item: result.rows[0] };
@@ -158,6 +168,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
         `SELECT i.id, i.code, i.name, i.name_ar, i.barcode, i.item_type, i.valuation_method,
                 i.standard_cost, i.is_active, i.production_role, u.code AS base_uom,
                 i.inventory_account_id, i.cogs_account_id, i.sales_account_id, i.category_id,
+                i.sales_tax_account_id, i.sales_tax_code_id, i.purchase_account_id, i.purchase_tax_account_id, i.purchase_tax_code_id,
                 EXISTS (SELECT 1 FROM inventory_movement m WHERE m.item_id = i.id) AS has_movements
          FROM item i JOIN uom u ON u.id = i.base_uom_id
          WHERE i.legal_entity_id = $1 ORDER BY i.name`,
@@ -335,6 +346,7 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
   await priceListRoutes(fastify);
   await priceListImportRoutes(fastify);
   await inventoryRoutes(fastify);
+  await defaultAccountRoutes(fastify);
   await itemImportRoutes(fastify);
   await productionRoutes(fastify);
   await stockValuationRoutes(fastify);

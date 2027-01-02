@@ -15,6 +15,7 @@ import {
   type AccountLines, type ChangesInEquity, type GeneralLedger, type CompareTo, type PeriodChoice, type ReportData, type ReportKind, type ReportOptions,
   type StatementRow, type TrialBalance, type WindowMode, type KpiReport, formatKpi, kpiWorking,
 } from '../lib/reports';
+import { DraftInvoicesNote } from './DraftInvoicesNote';
 import { SessionNotice } from './SessionNotice';
 import { useSession } from './SessionProvider';
 import { useLocale } from './LocaleProvider';
@@ -511,6 +512,7 @@ export function ReportsScreen({ kind }: { kind: ReportKind }) {
                 <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> {t('rep.cashOut', { amount: money((data as { difference: string }).difference) })}</p>
               )}
               {partial && <p className="note"><FileBarChart size={14} aria-hidden="true" /> {t(isLedger(kind) ? 'rep.narrowedTb' : 'rep.narrowedPl', { tags: narrowedTo })}</p>}
+              {isLedger(kind) && 'toDate' in data && <DraftInvoicesNote to={data.toDate} />}
               {kind === 'trial-balance' && options && <TrialBalanceTable data={data as TrialBalance} options={options} partial={partial} />}
               {kind === 'general-ledger' && <GeneralLedgerTable data={data as GeneralLedger} />}
               {rows && <StatementTable rows={rows} comparisonLabel={comparisonLabel} />}

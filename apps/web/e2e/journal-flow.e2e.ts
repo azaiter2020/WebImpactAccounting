@@ -148,6 +148,8 @@ function fakeApi() {
         return j ? { body: detail(j) } : { status: 404, body: { error: 'Journal not found' } };
       }
       if (path === `${entity}/reports/trial-balance`) return { body: trialBalance() };
+      // The trial balance asks which invoices are still drafts: none here.
+      if (path === `${entity}/ar-invoices` || path === `${entity}/ap-invoices`) return { body: { invoices: [], nextCursor: null } };
       // The overview after signing in: whether its figures are asked for before the test moves on is a matter of timing.
       if (path === `${entity}/reports/profit-and-loss`) return { body: fixture(query.get('compareTo') ? 'report-pl-compare' : 'report-pl') };
       if (path === `${entity}/reports/cash-flow`) return { body: fixture('report-cf') };

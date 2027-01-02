@@ -93,7 +93,8 @@ The administrator does this once, in this order.
    record a rate either way round, for example 1 USD = 89,500 LBP. Record a **Closing** rate for each month end,
    and tick **An official published rate** if it is one: revaluation accepts only official rates unless your policy
    says otherwise.
-5. **Tax codes**: add the taxes you charge and withhold.
+5. **Tax codes**: add the taxes you charge and withhold. Then under **Default accounts**, choose **Change** and set the sales,
+   purchase and tax accounts, the tax codes, and the inventory and cost of sales accounts. Invoices fill them in by themselves.
 6. **Document numbering**: any number or code left empty is filled in when you save: items, projects, invoices,
    orders and the rest. Choose **Edit** on a line to set its prefix, whether its numbers restart every fiscal year
    or every month, and the number they start with. **Restart all documents** sets them all at once. The date of the
@@ -102,8 +103,9 @@ The administrator does this once, in this order.
 7. **Cash**: add each bank and cash account.
 8. **Users**: add people and give them roles. Leave the password empty and they get an email to choose their own.
 9. **Customers** and **Suppliers**: add them, each with its account in the chart.
-10. **Inventory**: choose **Set the accounts**, then add warehouses and items. Give each stock item its three
-    accounts: inventory, cost of sales and sales.
+10. **Inventory**: choose **Set the accounts**, then add warehouses and items. A new
+    stock item takes the inventory and cost of sales accounts from **Default accounts**. To give an item its own sales, purchase or tax
+    account or tax code, choose **Accounts** on its line.
 11. **Fixed assets**: add the asset categories. **Payroll**: choose **Set the accounts** and add the pay items.
 12. **FX revaluation**, if you trade in a foreign currency: choose **Set the accounts** and
     **Record the approved policy**.
@@ -192,7 +194,8 @@ then the cashier chooses **Pay back**.
 A line of a customer or supplier invoice can name an item: finished goods, raw materials, other stock items or
 services. One invoice can mix them.
 
-1. Choose the **Item** on the line. For a stock item, a warehouse list appears under it, with the quantity in each.
+1. Choose the **Item** on the line. Its account and tax code fill in: the item's own, or the company's from
+   **Default accounts**. You can still choose others. For a stock item, a warehouse list appears under it, with the quantity in each.
    If you have only one warehouse, it is already chosen.
 2. On a customer invoice, choose the warehouse the goods leave from. On a supplier invoice, choose the one they go into.
 3. When someone else posts the invoice, the goods move and their cost is recorded. Nothing moves while it is a draft.
@@ -307,6 +310,8 @@ document:
 ## When something is refused
 
 - **You prepared it yourself.** Ask someone else to post or approve it.
+- **An invoice is not in the trial balance.** It is still a draft. Ask someone else to choose **Post the invoice**, and check
+  that the report's dates include the invoice's. The trial balance lists how many invoices are still drafts.
 - **The period is closed or not open.** Check the date, or ask for the period to be opened.
 - **No fiscal period covers the date.** Check the date. If it is right, the year has to be added under **Fiscal years**.
 - **There is no exchange rate.** Record one under **Exchange rates** for that date or earlier.

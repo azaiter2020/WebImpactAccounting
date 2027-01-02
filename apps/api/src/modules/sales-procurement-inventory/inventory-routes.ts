@@ -10,6 +10,7 @@ import { Refusal, createPostedJournal, type PostingLine } from '../ar-ap-cash/do
 import { takeSeriesNumber } from '../ar-ap-cash/document-series.js';
 import { QUANTITY_SCALE, movementUnitCost, reconcileInventory, valueMovement, type MovementInput } from './inventory-valuation.js';
 import { refusal, type Refusal as Refused } from '../../utils/refusal.js';
+import { foreignRecordProblem } from '../../services/company-records.js';
 import { InventoryRefused, IssueCustomersOut, ItemAccountsOut, MovementListOut, MovementOut, MovementSavedOut } from './inventory-schemas.js';
 import { InventoryAccountsOut, InventoryReconciliationOut, InventoryStockOut } from './inventory-schemas.js';
 import { personNameSql } from '../../utils/person-name.js';
@@ -139,17 +140,37 @@ const ITEM_ACCOUNTS = [
   { field: 'inventoryAccountId', key: 'inventory', label: 'inventory', types: ['ASSET'], kind: 'an asset account', needed: 'asset' },
   { field: 'cogsAccountId', key: 'cogs', label: 'cost of sales', types: ['EXPENSE'], kind: 'an expense account', needed: 'expense' },
   { field: 'salesAccountId', key: 'sales', label: 'sales', types: ['REVENUE'], kind: 'a revenue account', needed: 'revenue' },
+  { field: 'salesTaxAccountId', key: 'sales_tax', label: 'sales tax', types: ['LIABILITY', 'ASSET'], kind: 'a liability or asset account', needed: 'liability_or_asset' },
+  { field: 'purchaseAccountId', key: 'purchase', label: 'purchases', types: ['EXPENSE', 'ASSET'], kind: 'an expense or asset account', needed: 'expense_or_asset' },
+  { field: 'purchaseTaxAccountId', key: 'purchase_tax', label: 'purchase tax', types: ['LIABILITY', 'ASSET'], kind: 'a liability or asset account', needed: 'liability_or_asset' },
 ] as const;
+/** The tax codes it names: ones an invoice line can take. */
+const ITEM_TAX_CODES = ['salesTaxCodeId', 'purchaseTaxCodeId'] as const;
 
-export type ItemAccounts = { inventoryAccountId?: string | null | undefined; cogsAccountId?: string | null | undefined; salesAccountId?: string | null | undefined };
+export type ItemAccounts = Partial<Record<(typeof ITEM_ACCOUNTS)[number]['field'] | (typeof ITEM_TAX_CODES)[number], string | null | undefined>>;
+
+async function itemTaxCodesProblem(pg: Queryable, entityId: string, accounts: ItemAccounts): Promise<Refused | null> {
+  const ids = ITEM_TAX_CODES.map((field) => accounts[field]).filter((id): id is string => Boolean(id));
+  if (ids.length === 0) return null;
+  const foreign = await foreignRecordProblem(pg, entityId, ids.map((id) => ['taxCode', id]));
+  if (foreign) return foreign;
+  const rows = (await pg.query('SELECT code, type, is_active FROM tax_code WHERE id = ANY($1::uuid[])', [ids])).rows as Array<{ code: string; type: string; is_active: boolean }>;
+  for (const row of rows) {
+    if (!row.is_active) return refusal('tax_code_inactive', `Tax code ${row.code} is inactive`, { code: row.code });
+    if (row.type !== 'VAT' && row.type !== 'CUSTOM') {
+      return refusal('tax_code_not_for_invoices', `Tax code ${row.code} is not added to invoices: choose a VAT or custom code`, { code: row.code });
+    }
+  }
+  return null;
+}
 
 /**
- * The problem with the first account an item names that is not an active
- * account of the company, of the right type; null when there is none.
+ * The problem with the first account an item (or the company's default accounts) names that is not
+ * an active account of the company, of the right type, or with a tax code it names; null when there is none.
  */
 export async function itemAccountsProblem(pg: Queryable, entityId: string, accounts: ItemAccounts): Promise<Refused | null> {
   const ids = ITEM_ACCOUNTS.map((a) => accounts[a.field]).filter((id): id is string => Boolean(id));
-  if (ids.length === 0) return null;
+  if (ids.length === 0) return itemTaxCodesProblem(pg, entityId, accounts);
   const rows = (await pg.query(
     `SELECT a.id, a.code, a.account_type, a.is_active FROM account a JOIN chart_of_accounts c ON c.id = a.chart_of_accounts_id
      WHERE c.legal_entity_id = $1 AND a.id = ANY($2::uuid[])`,
@@ -168,13 +189,19 @@ export async function itemAccountsProblem(pg: Queryable, entityId: string, accou
         { setupAccount: check.key, account: account.code, needed: check.needed });
     }
   }
-  return null;
+  return itemTaxCodesProblem(pg, entityId, accounts);
 }
 
 const ItemAccountsSchema = z.object({
   inventoryAccountId: z.string().uuid().nullable().optional(),
   cogsAccountId: z.string().uuid().nullable().optional(),
   salesAccountId: z.string().uuid().nullable().optional(),
+  /** Its own in place of the company's (default-accounts.ts); null: the company's. */
+  salesTaxAccountId: z.string().uuid().nullable().optional(),
+  salesTaxCodeId: z.string().uuid().nullable().optional(),
+  purchaseAccountId: z.string().uuid().nullable().optional(),
+  purchaseTaxAccountId: z.string().uuid().nullable().optional(),
+  purchaseTaxCodeId: z.string().uuid().nullable().optional(),
 });
 
 const MovementListQuery = z.object({
@@ -710,7 +737,11 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         }
         const problem = await itemAccountsProblem(fastify.pg, entityId, body);
         if (problem) return { status: 400, body: problem };
-        const columns = { inventoryAccountId: 'inventory_account_id', cogsAccountId: 'cogs_account_id', salesAccountId: 'sales_account_id' } as const;
+        const columns = {
+          inventoryAccountId: 'inventory_account_id', cogsAccountId: 'cogs_account_id', salesAccountId: 'sales_account_id',
+          salesTaxAccountId: 'sales_tax_account_id', salesTaxCodeId: 'sales_tax_code_id', purchaseAccountId: 'purchase_account_id',
+          purchaseTaxAccountId: 'purchase_tax_account_id', purchaseTaxCodeId: 'purchase_tax_code_id',
+        } as const;
         const sets: string[] = [];
         const values: unknown[] = [];
         for (const [field, column] of Object.entries(columns) as Array<[keyof typeof columns, string]>) {
@@ -723,7 +754,8 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
           await fastify.pg.query(`UPDATE item SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${values.length}`, values);
         }
         return { status: 200, body: (await fastify.pg.query(
-          `SELECT id, code, inventory_account_id, cogs_account_id, sales_account_id FROM item WHERE id = $1`, [itemId]
+          `SELECT id, code, inventory_account_id, cogs_account_id, sales_account_id, sales_tax_account_id, sales_tax_code_id,
+                  purchase_account_id, purchase_tax_account_id, purchase_tax_code_id FROM item WHERE id = $1`, [itemId]
         )).rows[0] };
       });
       return reply.code(outcome.status).send(outcome.body);

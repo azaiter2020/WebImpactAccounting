@@ -20,6 +20,7 @@ export const ItemListOut = z.object({
   items: z.array(z.object({
     ...item, item_type: z.string(), valuation_method: text, standard_cost: amount.nullable(), base_uom: z.string(),
     inventory_account_id: id.nullable(), cogs_account_id: id.nullable(), sales_account_id: id.nullable(), has_movements: z.boolean(),
+    sales_tax_account_id: id.nullable(), sales_tax_code_id: id.nullable(), purchase_account_id: id.nullable(), purchase_tax_account_id: id.nullable(), purchase_tax_code_id: id.nullable(),
   }).loose()),
 });
 export const ItemCreatedOut = z.object({
@@ -29,6 +30,7 @@ export const ItemCreatedOut = z.object({
 export const ItemChangedOut = z.object(item).loose();
 export const ItemAccountsOut = z.object({
   id, code: z.string(), inventory_account_id: id.nullable(), cogs_account_id: id.nullable(), sales_account_id: id.nullable(),
+  sales_tax_account_id: id.nullable(), sales_tax_code_id: id.nullable(), purchase_account_id: id.nullable(), purchase_tax_account_id: id.nullable(), purchase_tax_code_id: id.nullable(),
 }).loose();
 
 const warehouse = { id, code: z.string(), name: z.string(), name_ar: text, branch_id: id.nullable(), allow_negative_stock: z.boolean(), is_active: z.boolean() };
