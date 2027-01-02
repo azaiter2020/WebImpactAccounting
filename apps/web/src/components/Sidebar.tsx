@@ -1,10 +1,9 @@
 'use client';
 
 import { Building2, ChevronDown, ChevronRight, ChevronsUpDown, LogIn, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import {
-  breadcrumb, parseClosedGroups, screenLabel, sectionTitle, serializeClosedGroups, SIDEBAR_COLLAPSED_KEY, SIDEBAR_GROUPS_KEY, visibleSections,
-  withActiveOpen, type NavLink, type NavSection, type SidebarKey,
+  breadcrumb, openGroupFor, screenLabel, sectionTitle, SIDEBAR_COLLAPSED_KEY, SIDEBAR_GROUP_KEY, visibleSections, type NavLink, type NavSection, type SidebarKey,
 } from '../lib/navigation';
 import { BrandMark } from './BrandMark';
 import { CommandMenu } from './CommandMenu';
@@ -29,17 +28,17 @@ function setCollapsed(collapsed: boolean) {
   globalThis.dispatchEvent(new globalThis.Event(COLLAPSE_EVENT));
 }
 
-// Which menu groups are closed: kept in localStorage too, as the groups' English titles.
-const GROUPS_EVENT = 'impact:sidebar-groups';
-function subscribeGroups(onChange: () => void) {
-  globalThis.addEventListener(GROUPS_EVENT, onChange);
+// Which menu group is open (one at most): kept in localStorage too, as the group's English title.
+const GROUP_EVENT = 'impact:sidebar-group';
+function subscribeGroup(onChange: () => void) {
+  globalThis.addEventListener(GROUP_EVENT, onChange);
   globalThis.addEventListener('storage', onChange);
-  return () => { globalThis.removeEventListener(GROUPS_EVENT, onChange); globalThis.removeEventListener('storage', onChange); };
+  return () => { globalThis.removeEventListener(GROUP_EVENT, onChange); globalThis.removeEventListener('storage', onChange); };
 }
-const readGroups = () => globalThis.localStorage?.getItem(SIDEBAR_GROUPS_KEY) ?? '';
-function writeClosedGroups(closed: ReadonlySet<string>) {
-  globalThis.localStorage?.setItem(SIDEBAR_GROUPS_KEY, serializeClosedGroups(closed));
-  globalThis.dispatchEvent(new globalThis.Event(GROUPS_EVENT));
+const readOpenGroup = () => globalThis.localStorage?.getItem(SIDEBAR_GROUP_KEY) || null;
+function setOpenGroup(title: string | null) {
+  globalThis.localStorage?.setItem(SIDEBAR_GROUP_KEY, title ?? '');
+  globalThis.dispatchEvent(new globalThis.Event(GROUP_EVENT));
 }
 
 // Whether the window is wide enough for the side menu (narrower, it is a drawer that never shrinks to icons).
@@ -97,25 +96,31 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
     if (globalThis.document.activeElement === from) { event.preventDefault(); to?.focus(); }
   };
 
-  // Folded groups. The current screen's group opens whenever the screen changes.
-  const groupsRaw = useSyncExternalStore(subscribeGroups, readGroups, () => '');
-  const closed = useMemo(() => parseClosedGroups(groupsRaw), [groupsRaw]);
+  // One group is open at a time. The current screen's group opens whenever the screen changes.
+  const openGroup = useSyncExternalStore(subscribeGroup, readOpenGroup, () => openGroupFor(active, null));
   useEffect(() => {
-    const now = parseClosedGroups(readGroups());
-    const next = withActiveOpen(now, active);
-    if (next.size !== now.size) writeClosedGroups(next);
+    const now = readOpenGroup();
+    const next = openGroupFor(active, now);
+    if (next !== now) setOpenGroup(next);
   }, [active]);
-  const toggleGroup = (title: string) => {
-    const next = new Set(closed);
-    if (next.has(title)) next.delete(title); else next.add(title);
-    writeClosedGroups(next);
-  };
 
-  // Keep the current screen's link in view when the menu is taller than the window.
+  // When the menu is taller than the window, keep in view the current screen's link, or the group just opened
+  // (its header first). Folding moves them, so this runs again when a group has finished folding.
   const navRef = useRef<ComponentRef<'nav'>>(null);
+  const opened = useRef<ComponentRef<'button'> | null>(null);
+  const keepInView = () => {
+    const button = opened.current;
+    const targets = button ? [button.parentElement, button] : [navRef.current?.querySelector('[aria-current="page"]')];
+    for (const el of targets) el?.scrollIntoView({ block: 'nearest' });
+  };
   useEffect(() => {
-    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+    opened.current = null;
+    keepInView();
   }, [active, sections.length]);
+  const toggleGroup = (title: string, button: ComponentRef<'button'>) => {
+    opened.current = button;
+    setOpenGroup(openGroup === title ? null : title);
+  };
 
   // Narrowed to icons, a group's screens show in a panel beside its icon.
   const [flyout, setFlyout] = useState<{ title: string; top: number; focus: boolean } | null>(null);
@@ -172,7 +177,7 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
       return <div key={section.title} role="group" aria-label={title} className="nav-group pinned">{section.links.map((l) => renderLink(l, collapsed))}</div>;
     }
     const GroupIcon = section.icon;
-    const open = !closed.has(section.title);
+    const open = openGroup === section.title;
     const holdsActive = section.links.some((l) => l.key === active);
     const id = groupId(section.title);
     const flyoutOpen = flyout?.title === section.title;
@@ -183,7 +188,7 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
           aria-expanded={iconMode ? flyoutOpen : open} aria-controls={iconMode ? (flyoutOpen ? 'nav-flyout' : undefined) : id}
           title={iconMode && !flyoutOpen ? title : undefined}
           onClick={(event) => {
-            if (!iconMode) { toggleGroup(section.title); return; }
+            if (!iconMode) { toggleGroup(section.title, event.currentTarget); return; }
             if (flyoutOpen && event.detail > 0) { setFlyout(null); return; }
             openFlyout(section.title, event.currentTarget, event.detail === 0);
           }}
@@ -230,7 +235,8 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
           </a>
         )}
 
-        <nav className="nav" aria-label="Main" ref={navRef}>
+        <nav className="nav" aria-label="Main" ref={navRef}
+          onTransitionEnd={(event) => { if (event.propertyName === 'grid-template-rows') keepInView(); }}>
           {sections.map(renderGroup)}
         </nav>
 

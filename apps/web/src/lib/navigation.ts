@@ -251,34 +251,19 @@ export function searchScreens(sections: readonly NavSection[], query: string, lo
 /** Where the browser keeps whether the menu is collapsed to icons. */
 export const SIDEBAR_COLLAPSED_KEY = 'impact.sidebarCollapsed';
 
-/** Where the browser keeps which menu groups are closed (their English titles, as JSON). */
-export const SIDEBAR_GROUPS_KEY = 'impact.sidebarGroups';
-
-/** The closed groups kept in the browser: anything unreadable means none. */
-export function parseClosedGroups(raw: string | null | undefined): Set<string> {
-  if (!raw) return new Set();
-  try {
-    const value: unknown = JSON.parse(raw);
-    return new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
-  } catch {
-    return new Set();
-  }
-}
-
-/** The closed groups as kept in the browser, in menu order. */
-export function serializeClosedGroups(closed: ReadonlySet<string>): string {
-  return JSON.stringify(SECTIONS.map((s) => s.title).filter((title) => closed.has(title)));
-}
+/** Where the browser keeps which menu group is open: its English title, or nothing when all are closed. */
+export const SIDEBAR_GROUP_KEY = 'impact.sidebarGroup';
 
 /** The title of the menu group that holds a screen, or null for a screen outside the menu. */
 export function sectionOf(key: string): string | null {
   return SECTIONS.find((s) => s.links.some((l) => l.key === key))?.title ?? null;
 }
 
-/** The closed groups with the current screen's group opened: the screen being shown is always in view. */
-export function withActiveOpen(closed: ReadonlySet<string>, active: string): Set<string> {
-  const next = new Set(closed);
-  const title = sectionOf(active);
-  if (title) next.delete(title);
-  return next;
+/**
+ * The one menu group that is open when a screen shows: the group holding the
+ * screen, or the one already open for a screen without a group that folds.
+ */
+export function openGroupFor(active: string, open: string | null): string | null {
+  const section = SECTIONS.find((s) => s.links.some((l) => l.key === active));
+  return section && !section.pinned ? section.title : open;
 }

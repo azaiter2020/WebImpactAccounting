@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  breadcrumb, parseClosedGroups, screenHref, screenIcon, searchScreens, sectionOf, SECTIONS, serializeClosedGroups, visibleSections, withActiveOpen,
+  breadcrumb, openGroupFor, screenHref, screenIcon, searchScreens, sectionOf, SECTIONS, visibleSections,
 } from './navigation';
 
 const labels = (matches: { link: { label: string } }[]) => matches.map((m) => m.link.label);
@@ -65,22 +65,19 @@ describe('menu groups', () => {
     expect(labels(searchScreens(SECTIONS, 'operations'))).toContain('Assets, payroll & projects');
   });
 
-  it('reads the closed groups kept in the browser, ignoring anything unreadable', () => {
-    expect(parseClosedGroups(null).size).toBe(0);
-    expect(parseClosedGroups('not json').size).toBe(0);
-    expect(parseClosedGroups('{"a":1}').size).toBe(0);
-    expect([...parseClosedGroups('["Sales", 3, "Reports"]')]).toEqual(['Sales', 'Reports']);
-  });
-
-  it('keeps the closed groups in menu order', () => {
-    expect(serializeClosedGroups(new Set(['Reports', 'Sales']))).toBe('["Sales","Reports"]');
-  });
-
   it('opens the group of the screen being shown', () => {
     expect(sectionOf('balance-sheet')).toBe('Reports');
     expect(sectionOf('notifications')).toBeNull();
-    expect([...withActiveOpen(new Set(['Sales', 'Reports']), 'balance-sheet')]).toEqual(['Sales']);
-    expect([...withActiveOpen(new Set(['Sales']), 'notifications')]).toEqual(['Sales']);
+    expect(openGroupFor('balance-sheet', 'Sales')).toBe('Reports');
+    expect(openGroupFor('balance-sheet', null)).toBe('Reports');
+  });
+
+  it('leaves the open group as it is on a screen without a group that folds', () => {
+    const pinned = SECTIONS.find((s) => s.pinned)!.links[0]!.key;
+    for (const key of ['notifications', pinned]) {
+      expect(openGroupFor(key, 'Sales')).toBe('Sales');
+      expect(openGroupFor(key, null)).toBeNull();
+    }
   });
 });
 
