@@ -20,6 +20,7 @@ import {
 import {
   REOPEN_RULES, describeCapacities, listReopenRequests, pendingByPeriod, requestReopen, type ReopenRequest,
 } from '../../lib/reopen-requests';
+import { RecordDialog } from '../../components/RecordDialog';
 
 /** The permission behind each period action (reopen: asking; see allowedAction). */
 const PERIOD_ACTIONS: Record<Exclude<PeriodAction, 'reopen'>, Action> = {
@@ -273,9 +274,7 @@ export default function PeriodsPage() {
                           </tr>
                         )}
                         {waiting?.kind === 'checklist' && (
-                          <tr className="inline-row no-print">
-                            <td colSpan={5}><ChecklistPanel token={token} periodId={period.id} /></td>
-                          </tr>
+                          <RecordDialog title={`${t('per.checklist')} · ${period.name}`} onClose={() => setPending(null)}><ChecklistPanel token={token} periodId={period.id} /></RecordDialog>
                         )}
                         {waiting?.kind === 'reopen' && REOPEN_RULES[period.state] && (
                           <tr className="inline-row no-print">
@@ -303,11 +302,9 @@ export default function PeriodsPage() {
                           </tr>
                         )}
                         {waiting?.kind === 'reopen-request' && requests.get(period.id) && (
-                          <tr className="inline-row no-print">
-                            <td colSpan={5}>
-                              <ReopenRequestPanel token={token} request={requests.get(period.id)!} onChange={(r) => void decided(period, r)} />
-                            </td>
-                          </tr>
+                          <RecordDialog title={`${t('per.reopenRequest')} · ${period.name}`} onClose={() => setPending(null)}>
+                            <ReopenRequestPanel token={token} request={requests.get(period.id)!} onChange={(r) => void decided(period, r)} />
+                          </RecordDialog>
                         )}
                       </Fragment>
                     );

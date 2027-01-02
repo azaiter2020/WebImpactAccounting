@@ -11,7 +11,7 @@ import { OrderLinesEditor } from './OrderLinesEditor';
 import { usePriceLookup } from './usePriceLookup';
 import { useSeries } from './useSeries';
 import { useRecordInAddress } from './useRecordInAddress';
-import { useShownRecord } from './useShownRecord';
+import { RecordDialog } from './RecordDialog';
 import { useLastPrices } from './useLastPrices';
 import { lastPriceMap } from '../lib/item-prices';
 import { LoadProblem } from './LoadProblem';
@@ -64,7 +64,6 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
   const [editing, setEditing] = useState<OrderDetail | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<OrderDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [busy, setBusy] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [showBook, setShowBook] = useState(false);
@@ -294,110 +293,111 @@ export function OrdersScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel no-print">
-            <div className="topbar">
-              <h2>{tr('ord.titleOne', { number: selected.order_number })}</h2>
-              <div className="actions">
-                <Link className="button secondary" href={orderPrintHref(kind, selected.id)}>{tr('oprint.link')}</Link>
-                {selected.lines.some((l) => !/^0(\.0*)?$/.test((kind === 'ar' ? l.delivered_quantity : l.received_quantity) ?? '0')) && (
-                  <Link className="button secondary" href={deliveryNoteHref(kind, selected.id)}>{tr(kind === 'ar' ? 'dnote.link' : 'grn.link')}</Link>
-                )}
-                <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel no-print">
+              <div className="topbar">
+                <h2>{tr('ord.titleOne', { number: selected.order_number })}</h2>
+                <div className="actions">
+                  <Link className="button secondary" href={orderPrintHref(kind, selected.id)}>{tr('oprint.link')}</Link>
+                  {selected.lines.some((l) => !/^0(\.0*)?$/.test((kind === 'ar' ? l.delivered_quantity : l.received_quantity) ?? '0')) && (
+                    <Link className="button secondary" href={deliveryNoteHref(kind, selected.id)}>{tr(kind === 'ar' ? 'dnote.link' : 'grn.link')}</Link>
+                  )}
+                </div>
               </div>
-            </div>
-            <dl className="facts">
-              <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.party_name}</dd>
-              <dt>{tr('ord.date')}</dt><dd>{selected.order_date}</dd>
-              <dt>{tr('ord.deliveryDate')}</dt>
-              <dd>
-                {selected.delivery_date ?? <span className="muted">{tr('ord.noDeliveryDate')}</span>}
-                {canCreate && selected.status === 'DRAFT' && (
-                  <> <button className="link" type="button" onClick={() => setDateEdit(selected.delivery_date ?? '')}>{tr('ord.changeDeliveryDate')}</button></>
-                )}
-                {dateEdit !== null && (
-                  <FormDialog title={tr('ord.changeDeliveryDate')} onClose={() => setDateEdit(null)}>
-                    <form className="form single" onSubmit={(e) => { e.preventDefault(); void saveDeliveryDate(selected, dateEdit); }}>
-                      <div className="field">
-                        <label htmlFor="ord-date-edit">{tr('ord.deliveryDate')}</label>
-                        <input id="ord-date-edit" type="date" min={selected.order_date} value={dateEdit} onChange={(e) => setDateEdit(e.target.value)} />
-                      </div>
-                      <div className="actions">
-                        <button className="button" type="submit" disabled={busy}>{tr('ord.saveDeliveryDate')}</button>
-                        <button className="button secondary" type="button" onClick={() => setDateEdit(null)}>{tr('inv.cancel')}</button>
-                      </div>
-                    </form>
-                  </FormDialog>
-                )}
-              </dd>
-              <dt>{tr('inv.subtotal')}</dt><dd>{formatAmount(selected.subtotal)} {selected.currency}</dd>
-              <dt>{tr('inv.tax')}</dt><dd>{formatAmount(selected.tax_amount)} {selected.currency}</dd>
-              <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(selected.total_amount)} {selected.currency}</strong></dd>
-              <dt>{tr('inv.status')}</dt><dd>{statusLabel(selected.status)}</dd>
-            </dl>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>#</th><th>{tr('ord.item')}</th>{detailWarehouses && <th>{tr('ord.warehouse')}</th>}
-                    <th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>
-                    {detailDiscounts && <th className="number">{tr('ord.discount')}</th>}
-                    <th className="number">{tr('inv.tax')}</th><th className="number">{tr('inv.total')}</th>
-                    {kind === 'ap' && <th className="number">{tr('ord.received')}</th>}
-                    {kind === 'ar' && <th className="number">{tr('ord.delivered')}</th>}
-                    {kind === 'ar' && <th className="number">{tr('ord.invoiced')}</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {selected.lines.map((l) => (
-                    <tr key={l.line_number}>
-                      <td>{l.line_number}</td><td>{l.item_code} {l.item_name}</td>
-                      {detailWarehouses && <td>{warehouseName(l.warehouse_id)}</td>}
-                      <td className="number">{formatAmount(l.quantity, 4)}</td><td className="number">{formatAmount(l.unit_price)}</td>
-                      {detailDiscounts && <td className="number">{formatAmount(l.discount_amount)}</td>}
-                      <td className="number">{formatAmount(l.tax_amount)}</td><td className="number">{formatAmount(l.line_total)}</td>
-                      {kind === 'ap' && <td className="number">{formatAmount(l.received_quantity ?? '0', 4)}</td>}
-                      {kind === 'ar' && <td className="number">{formatAmount(l.delivered_quantity ?? '0', 4)}</td>}
-                      {kind === 'ar' && <td className="number">{formatAmount(l.invoiced_quantity ?? '0', 4)}</td>}
+              <dl className="facts">
+                <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.party_name}</dd>
+                <dt>{tr('ord.date')}</dt><dd>{selected.order_date}</dd>
+                <dt>{tr('ord.deliveryDate')}</dt>
+                <dd>
+                  {selected.delivery_date ?? <span className="muted">{tr('ord.noDeliveryDate')}</span>}
+                  {canCreate && selected.status === 'DRAFT' && (
+                    <> <button className="link" type="button" onClick={() => setDateEdit(selected.delivery_date ?? '')}>{tr('ord.changeDeliveryDate')}</button></>
+                  )}
+                  {dateEdit !== null && (
+                    <FormDialog title={tr('ord.changeDeliveryDate')} onClose={() => setDateEdit(null)}>
+                      <form className="form single" onSubmit={(e) => { e.preventDefault(); void saveDeliveryDate(selected, dateEdit); }}>
+                        <div className="field">
+                          <label htmlFor="ord-date-edit">{tr('ord.deliveryDate')}</label>
+                          <input id="ord-date-edit" type="date" min={selected.order_date} value={dateEdit} onChange={(e) => setDateEdit(e.target.value)} />
+                        </div>
+                        <div className="actions">
+                          <button className="button" type="submit" disabled={busy}>{tr('ord.saveDeliveryDate')}</button>
+                          <button className="button secondary" type="button" onClick={() => setDateEdit(null)}>{tr('inv.cancel')}</button>
+                        </div>
+                      </form>
+                    </FormDialog>
+                  )}
+                </dd>
+                <dt>{tr('inv.subtotal')}</dt><dd>{formatAmount(selected.subtotal)} {selected.currency}</dd>
+                <dt>{tr('inv.tax')}</dt><dd>{formatAmount(selected.tax_amount)} {selected.currency}</dd>
+                <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(selected.total_amount)} {selected.currency}</strong></dd>
+                <dt>{tr('inv.status')}</dt><dd>{statusLabel(selected.status)}</dd>
+              </dl>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>#</th><th>{tr('ord.item')}</th>{detailWarehouses && <th>{tr('ord.warehouse')}</th>}
+                      <th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>
+                      {detailDiscounts && <th className="number">{tr('ord.discount')}</th>}
+                      <th className="number">{tr('inv.tax')}</th><th className="number">{tr('inv.total')}</th>
+                      {kind === 'ap' && <th className="number">{tr('ord.received')}</th>}
+                      {kind === 'ar' && <th className="number">{tr('ord.delivered')}</th>}
+                      {kind === 'ar' && <th className="number">{tr('ord.invoiced')}</th>}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {kind === 'ap' && <p className="muted">{tr('ord.ap.receiveHint')} <Link href="/inventory">{tr('ord.ap.receiveLink')}</Link>.</p>}
-            {kind === 'ar' && selected.status === 'DRAFT' && can(access, 'createArInvoice') && selected.lines.some((l) => leftToInvoice(l) > BigInt(0)) && (
-              <div className="actions">
-                <Link className="button" href={`/ar/invoices?fromOrder=${encodeURIComponent(selected.id)}`}>{tr('ord.invoiceIt')}</Link>
+                  </thead>
+                  <tbody>
+                    {selected.lines.map((l) => (
+                      <tr key={l.line_number}>
+                        <td>{l.line_number}</td><td>{l.item_code} {l.item_name}</td>
+                        {detailWarehouses && <td>{warehouseName(l.warehouse_id)}</td>}
+                        <td className="number">{formatAmount(l.quantity, 4)}</td><td className="number">{formatAmount(l.unit_price)}</td>
+                        {detailDiscounts && <td className="number">{formatAmount(l.discount_amount)}</td>}
+                        <td className="number">{formatAmount(l.tax_amount)}</td><td className="number">{formatAmount(l.line_total)}</td>
+                        {kind === 'ap' && <td className="number">{formatAmount(l.received_quantity ?? '0', 4)}</td>}
+                        {kind === 'ar' && <td className="number">{formatAmount(l.delivered_quantity ?? '0', 4)}</td>}
+                        {kind === 'ar' && <td className="number">{formatAmount(l.invoiced_quantity ?? '0', 4)}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            )}
-            {ending && (
-              <div className="actions">
-                {ending === 'cancel' && !confirmEnd && (
-                  <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('ord.edit')}</button>
-                )}
-                {confirmEnd ? (
-                  <>
-                    <span className="warning-text">{tr(ending === 'cancel' ? 'ord.confirmCancel' : 'ord.confirmClose', { number: selected.order_number })}</span>
-                    <button className={ending === 'cancel' ? 'button danger' : 'button'} type="button" disabled={busy} onClick={() => void stop(selected, ending)}>
-                      {tr(ending === 'cancel' ? 'ord.cancelIt' : 'ord.closeIt')}
-                    </button>
-                    <button className="button secondary" type="button" onClick={() => setConfirmEnd(false)}>{tr('ord.keepIt')}</button>
-                  </>
-                ) : (
-                  <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmEnd(true)}>{tr(ending === 'cancel' ? 'ord.cancel' : 'ord.close')}</button>
-                )}
-              </div>
-            )}
-            {entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'sales_order' : 'purchase_order'} ownerId={selected.id} status={selected.status}
-                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-            )}
-            <RecordHistory token={token} subjectType={kind === 'ar' ? 'sales_order' : 'purchase_order'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
-          </section>
+              {kind === 'ap' && <p className="muted">{tr('ord.ap.receiveHint')} <Link href="/inventory">{tr('ord.ap.receiveLink')}</Link>.</p>}
+              {kind === 'ar' && selected.status === 'DRAFT' && can(access, 'createArInvoice') && selected.lines.some((l) => leftToInvoice(l) > BigInt(0)) && (
+                <div className="actions">
+                  <Link className="button" href={`/ar/invoices?fromOrder=${encodeURIComponent(selected.id)}`}>{tr('ord.invoiceIt')}</Link>
+                </div>
+              )}
+              {ending && (
+                <div className="actions">
+                  {ending === 'cancel' && !confirmEnd && (
+                    <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('ord.edit')}</button>
+                  )}
+                  {confirmEnd ? (
+                    <>
+                      <span className="warning-text">{tr(ending === 'cancel' ? 'ord.confirmCancel' : 'ord.confirmClose', { number: selected.order_number })}</span>
+                      <button className={ending === 'cancel' ? 'button danger' : 'button'} type="button" disabled={busy} onClick={() => void stop(selected, ending)}>
+                        {tr(ending === 'cancel' ? 'ord.cancelIt' : 'ord.closeIt')}
+                      </button>
+                      <button className="button secondary" type="button" onClick={() => setConfirmEnd(false)}>{tr('ord.keepIt')}</button>
+                    </>
+                  ) : (
+                    <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmEnd(true)}>{tr(ending === 'cancel' ? 'ord.cancel' : 'ord.close')}</button>
+                  )}
+                </div>
+              )}
+              {entityId && (
+                <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'sales_order' : 'purchase_order'} ownerId={selected.id} status={selected.status}
+                  canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+              )}
+              <RecordHistory token={token} subjectType={kind === 'ar' ? 'sales_order' : 'purchase_order'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
+            </section>
+          </RecordDialog>
         )}
 
         {showBook && entityId && (
           <OrderBookPanel kind={kind} token={token} entityId={entityId} today={localToday(new Date())}
-            onOpen={(id) => { void open(id); globalThis.scrollTo({ top: 0 }); }} onClose={() => setShowBook(false)} />
+            onOpen={(id) => { setShowBook(false); void open(id); }} onClose={() => setShowBook(false)} />
         )}
 
         <section className="panel">

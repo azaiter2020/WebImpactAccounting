@@ -21,6 +21,7 @@ import { AttachmentsPanel } from './AttachmentsPanel';
 import { useSession } from './SessionProvider';
 import { can } from '../lib/access';
 import { useLocale } from './LocaleProvider';
+import { RecordDialog } from './RecordDialog';
 
 /** Projects with budget, spending and status; each opens to its costs, and a manager can close or reopen it. */
 export function ProjectsPanel({ projects, token, entityId, manage, addAction, onChanged, notify, openId = null }: {
@@ -114,7 +115,7 @@ export function ProjectsPanel({ projects, token, entityId, manage, addAction, on
                     </td>
                   </tr>
                   {open === project.id && (
-                    <tr className="inline-row"><td colSpan={7}>
+                    <RecordDialog recordId={project.id} title={<><span className="account-code">{project.code}</span> {projectName(project, locale)}</>} onClose={() => setOpen(null)}>
                       <ProjectTasks token={token} entityId={entityId} project={project} manage={manage} notify={notify} />
                       {shown === undefined && <p className="muted">{t('prj.loadingCosts')}</p>}
                       {shown === 'failed' && <p className="error" role="alert">{t('prj.err.costs')}</p>}
@@ -137,7 +138,7 @@ export function ProjectsPanel({ projects, token, entityId, manage, addAction, on
                       <p className="muted project-note">{t('prj.memoNote')}</p>
                       <AttachmentsPanel token={token} entityId={entityId} ownerType="project" ownerId={project.id} status={project.status}
                         canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-                    </td></tr>
+                    </RecordDialog>
                   )}
                 </Fragment>
               );

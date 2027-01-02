@@ -8,7 +8,7 @@ import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
-import { useShownRecord } from './useShownRecord';
+import { RecordDialog } from './RecordDialog';
 import { PartyHoldNote } from './PartyHold';
 import { OrderLinesEditor } from './OrderLinesEditor';
 import { useRecordInAddress } from './useRecordInAddress';
@@ -63,7 +63,6 @@ export function QuotationsScreen() {
   const [editing, setEditing] = useState<QuotationDetail | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<QuotationDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [confirm, setConfirm] = useState<'decline' | 'cancel' | null>(null);
   const [accepting, setAccepting] = useState<{ orderNumber: string; orderDate: string; key: string; tried: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -298,105 +297,106 @@ export function QuotationsScreen() {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel no-print">
-            <div className="topbar">
-              <h2>{tr('quo.titleOne', { number: selected.quotation_number })}</h2>
-              <div className="actions">
-                <Link className="button secondary" href={quotationPrintHref(selected.id)}>{tr('quo.print')}</Link>
-                <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel no-print">
+              <div className="topbar">
+                <h2>{tr('quo.titleOne', { number: selected.quotation_number })}</h2>
+                <div className="actions">
+                  <Link className="button secondary" href={quotationPrintHref(selected.id)}>{tr('quo.print')}</Link>
+                </div>
               </div>
-            </div>
-            <dl className="facts">
-              <dt>{tr('inv.ar.party')}</dt><dd>{selected.party_code} {selected.party_name}</dd>
-              <dt>{tr('quo.date')}</dt><dd>{selected.quotation_date}</dd>
-              <dt>{tr('quo.validUntil')}</dt><dd>{selected.valid_until}</dd>
-              <dt>{tr('inv.subtotal')}</dt><dd>{formatAmount(selected.subtotal)} {selected.currency}</dd>
-              <dt>{tr('inv.tax')}</dt><dd>{formatAmount(selected.tax_amount)} {selected.currency}</dd>
-              <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(selected.total_amount)} {selected.currency}</strong></dd>
-              <dt>{tr('inv.status')}</dt><dd>{badge(selected)}</dd>
-              {selected.sales_order_number && <><dt>{tr('quo.order')}</dt><dd><Link href="/ar/orders">{selected.sales_order_number}</Link></dd></>}
-              {selected.note && <><dt>{tr('quo.note')}</dt><dd>{selected.note}</dd></>}
-            </dl>
-            {selected.expired && <p className="warning-text">{tr('quo.expiredNote', { date: selected.valid_until })}</p>}
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>#</th><th>{tr('ord.item')}</th>{detailWarehouses && <th>{tr('ord.warehouse')}</th>}
-                    <th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>
-                    {detailDiscounts && <th className="number">{tr('ord.discount')}</th>}
-                    <th className="number">{tr('inv.tax')}</th><th className="number">{tr('inv.total')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selected.lines.map((l) => (
-                    <tr key={l.line_number}>
-                      <td>{l.line_number}</td><td>{l.item_code} {l.item_name}</td>
-                      {detailWarehouses && <td>{warehouseName(l.warehouse_id)}</td>}
-                      <td className="number">{formatAmount(l.quantity, 4)}</td><td className="number">{formatAmount(l.unit_price)}</td>
-                      {detailDiscounts && <td className="number">{formatAmount(l.discount_amount)}</td>}
-                      <td className="number">{formatAmount(l.tax_amount)}</td><td className="number">{formatAmount(l.line_total)}</td>
+              <dl className="facts">
+                <dt>{tr('inv.ar.party')}</dt><dd>{selected.party_code} {selected.party_name}</dd>
+                <dt>{tr('quo.date')}</dt><dd>{selected.quotation_date}</dd>
+                <dt>{tr('quo.validUntil')}</dt><dd>{selected.valid_until}</dd>
+                <dt>{tr('inv.subtotal')}</dt><dd>{formatAmount(selected.subtotal)} {selected.currency}</dd>
+                <dt>{tr('inv.tax')}</dt><dd>{formatAmount(selected.tax_amount)} {selected.currency}</dd>
+                <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(selected.total_amount)} {selected.currency}</strong></dd>
+                <dt>{tr('inv.status')}</dt><dd>{badge(selected)}</dd>
+                {selected.sales_order_number && <><dt>{tr('quo.order')}</dt><dd><Link href="/ar/orders">{selected.sales_order_number}</Link></dd></>}
+                {selected.note && <><dt>{tr('quo.note')}</dt><dd>{selected.note}</dd></>}
+              </dl>
+              {selected.expired && <p className="warning-text">{tr('quo.expiredNote', { date: selected.valid_until })}</p>}
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>#</th><th>{tr('ord.item')}</th>{detailWarehouses && <th>{tr('ord.warehouse')}</th>}
+                      <th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>
+                      {detailDiscounts && <th className="number">{tr('ord.discount')}</th>}
+                      <th className="number">{tr('inv.tax')}</th><th className="number">{tr('inv.total')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {accepting && (
-              <FormDialog title={tr('quo.accept')} onClose={() => setAccepting(null)}>
-                <form className="form" onSubmit={(e) => void accept(e)}>
-                  <p className="muted full-line">{tr('quo.acceptNote')}</p>
-                  <div className="field">
-                    <label htmlFor="quo-order-number">{tr('quo.orderNumber')}</label>
-                    <input id="quo-order-number" required={!orderSeries} maxLength={100} value={accepting.orderNumber} onChange={(e) => setAccepting({ ...accepting, orderNumber: e.target.value })}
-                      placeholder={orderSeries?.next} aria-describedby={orderSeries ? 'quo-order-number-hint' : undefined} />
-                    {orderSeries && <span className="muted" id="quo-order-number-hint">{tr('dseries.leaveEmpty', { next: orderSeries.next })}</span>}
-                  </div>
-                  <div className="field">
-                    <label htmlFor="quo-order-date">{tr('quo.orderDate')}</label>
-                    <input id="quo-order-date" type="date" required max={selected.valid_until} value={accepting.orderDate} onChange={(e) => setAccepting({ ...accepting, orderDate: e.target.value })} />
-                  </div>
-                  <FormProblem problem={accepting.tried && !accepting.orderNumber.trim() && !orderSeries && problemIn('order-number', tr('quo.problem.orderNumber'))} form="quo" />
-                  <div className="actions full-line">
-                    <button className="button" type="submit" disabled={busy}>{tr('quo.acceptIt')}</button>
-                    <button className="button secondary" type="button" onClick={() => setAccepting(null)}>{tr('inv.cancel')}</button>
-                  </div>
-                </form>
-              </FormDialog>
-            )}
-
-            {actions && (
-              <div className="actions">
-                {confirm ? (
-                  <>
-                    <span className="warning-text">{tr(confirm === 'cancel' ? 'quo.confirmCancel' : 'quo.confirmDecline', { number: selected.quotation_number })}</span>
-                    <button className="button danger" type="button" disabled={busy} onClick={() => void decide(selected, confirm)}>
-                      {tr(confirm === 'cancel' ? 'quo.yesCancel' : 'quo.yesDecline')}
-                    </button>
-                    <button className="button secondary" type="button" onClick={() => setConfirm(null)}>{tr('quo.keep')}</button>
-                  </>
-                ) : (
-                  <>
-                    {actions.accept && canOrder && (
-                      <button className="button" type="button" disabled={busy} onClick={() => setAccepting({
-                        orderNumber: orderSeries ? '' : suggestedOrderNumber(selected.quotation_number), orderDate: localToday(new Date()) > selected.valid_until ? selected.valid_until : localToday(new Date()),
-                        key: newKey(), tried: false,
-                      })}>{tr('quo.accept')}</button>
-                    )}
-                    {actions.send && <button className="button secondary" type="button" disabled={busy} onClick={() => void decide(selected, 'send')}>{tr('quo.send')}</button>}
-                    {actions.edit && <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('quo.edit')}</button>}
-                    {actions.decline && <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirm('decline')}>{tr('quo.decline')}</button>}
-                    {actions.cancel && <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirm('cancel')}>{tr('quo.cancel')}</button>}
-                  </>
-                )}
+                  </thead>
+                  <tbody>
+                    {selected.lines.map((l) => (
+                      <tr key={l.line_number}>
+                        <td>{l.line_number}</td><td>{l.item_code} {l.item_name}</td>
+                        {detailWarehouses && <td>{warehouseName(l.warehouse_id)}</td>}
+                        <td className="number">{formatAmount(l.quantity, 4)}</td><td className="number">{formatAmount(l.unit_price)}</td>
+                        {detailDiscounts && <td className="number">{formatAmount(l.discount_amount)}</td>}
+                        <td className="number">{formatAmount(l.tax_amount)}</td><td className="number">{formatAmount(l.line_total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            )}
-            {entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType="sales_quotation" ownerId={selected.id} status={selected.status}
-                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-            )}
-            <RecordHistory token={token} subjectType="sales_quotation" subjectId={selected.id} canRead={can(access, 'readAudit')} />
-          </section>
+
+              {accepting && (
+                <FormDialog title={tr('quo.accept')} onClose={() => setAccepting(null)}>
+                  <form className="form" onSubmit={(e) => void accept(e)}>
+                    <p className="muted full-line">{tr('quo.acceptNote')}</p>
+                    <div className="field">
+                      <label htmlFor="quo-order-number">{tr('quo.orderNumber')}</label>
+                      <input id="quo-order-number" required={!orderSeries} maxLength={100} value={accepting.orderNumber} onChange={(e) => setAccepting({ ...accepting, orderNumber: e.target.value })}
+                        placeholder={orderSeries?.next} aria-describedby={orderSeries ? 'quo-order-number-hint' : undefined} />
+                      {orderSeries && <span className="muted" id="quo-order-number-hint">{tr('dseries.leaveEmpty', { next: orderSeries.next })}</span>}
+                    </div>
+                    <div className="field">
+                      <label htmlFor="quo-order-date">{tr('quo.orderDate')}</label>
+                      <input id="quo-order-date" type="date" required max={selected.valid_until} value={accepting.orderDate} onChange={(e) => setAccepting({ ...accepting, orderDate: e.target.value })} />
+                    </div>
+                    <FormProblem problem={accepting.tried && !accepting.orderNumber.trim() && !orderSeries && problemIn('order-number', tr('quo.problem.orderNumber'))} form="quo" />
+                    <div className="actions full-line">
+                      <button className="button" type="submit" disabled={busy}>{tr('quo.acceptIt')}</button>
+                      <button className="button secondary" type="button" onClick={() => setAccepting(null)}>{tr('inv.cancel')}</button>
+                    </div>
+                  </form>
+                </FormDialog>
+              )}
+
+              {actions && (
+                <div className="actions">
+                  {confirm ? (
+                    <>
+                      <span className="warning-text">{tr(confirm === 'cancel' ? 'quo.confirmCancel' : 'quo.confirmDecline', { number: selected.quotation_number })}</span>
+                      <button className="button danger" type="button" disabled={busy} onClick={() => void decide(selected, confirm)}>
+                        {tr(confirm === 'cancel' ? 'quo.yesCancel' : 'quo.yesDecline')}
+                      </button>
+                      <button className="button secondary" type="button" onClick={() => setConfirm(null)}>{tr('quo.keep')}</button>
+                    </>
+                  ) : (
+                    <>
+                      {actions.accept && canOrder && (
+                        <button className="button" type="button" disabled={busy} onClick={() => setAccepting({
+                          orderNumber: orderSeries ? '' : suggestedOrderNumber(selected.quotation_number), orderDate: localToday(new Date()) > selected.valid_until ? selected.valid_until : localToday(new Date()),
+                          key: newKey(), tried: false,
+                        })}>{tr('quo.accept')}</button>
+                      )}
+                      {actions.send && <button className="button secondary" type="button" disabled={busy} onClick={() => void decide(selected, 'send')}>{tr('quo.send')}</button>}
+                      {actions.edit && <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('quo.edit')}</button>}
+                      {actions.decline && <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirm('decline')}>{tr('quo.decline')}</button>}
+                      {actions.cancel && <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirm('cancel')}>{tr('quo.cancel')}</button>}
+                    </>
+                  )}
+                </div>
+              )}
+              {entityId && (
+                <AttachmentsPanel token={token} entityId={entityId} ownerType="sales_quotation" ownerId={selected.id} status={selected.status}
+                  canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+              )}
+              <RecordHistory token={token} subjectType="sales_quotation" subjectId={selected.id} canRead={can(access, 'readAudit')} />
+            </section>
+          </RecordDialog>
         )}
 
         <section className="panel">

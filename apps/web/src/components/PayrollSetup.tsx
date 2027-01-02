@@ -232,8 +232,8 @@ export function PayItemsPanel({ token, entityId, notify, onChanged, canManage }:
 }
 
 /** One employee: changing their details, ending the contract, and the pay items they are paid with. */
-export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId, canManage, canManageItems, onClose }: Common & {
-  employeeId: string; canManage: boolean; canManageItems: boolean; onClose: () => void;
+export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId, canManage, canManageItems }: Common & {
+  employeeId: string; canManage: boolean; canManageItems: boolean;
 }) {
   const { access } = useSession();
   const seesPay = can(access, 'seePay');
@@ -293,7 +293,6 @@ export function EmployeeEditor({ token, entityId, notify, onChanged, employeeId,
     <section className="panel" aria-label={t('pe.title', { number: employee.employee_number })}>
       <div className="panel-head">
         <h2>{t('pe.title', { number: employee.employee_number })} <span className={`state ${active ? 'tone-success' : 'tone-neutral'}`}>{active ? t('pay.emp.active') : t('pe.ended')}</span></h2>
-        <button className="button secondary" type="button" onClick={onClose}>{t('pr.close')}</button>
       </div>
       <LoadProblem loads={loads} />
       <dl className="facts">

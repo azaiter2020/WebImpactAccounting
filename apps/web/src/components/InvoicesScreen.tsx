@@ -13,7 +13,7 @@ import { RecordHistory } from './RecordHistory';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
-import { useShownRecord } from './useShownRecord';
+import { RecordDialog } from './RecordDialog';
 import { PartyHoldNote } from './PartyHold';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
@@ -87,7 +87,6 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const [submitted, setSubmitted] = useState(false);
   const [formKey, setFormKey] = useState(newKey);
   const [selected, setSelected] = useState<InvoiceDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   // The list's paperclip count follows uploads and removals in the open record's files panel.
   const openId = selected?.id ?? null;
   const countFiles = useCallback((count: number) => setInvoices((rows) => withFileCount(rows, openId, count)), [openId]);
@@ -585,156 +584,157 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel no-print">
-            <div className="topbar">
-              <h2>{tr('inv.title', { number: selected.invoiceNumber })}</h2>
-              <div className="actions">
-                <Link className="button secondary" href={kind === 'ar' ? invoicePrintHref(selected.id) : purchaseVoucherHref(selected.id)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
-                <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
-              </div>
-            </div>
-            <dl className="facts">
-              <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.partyName}</dd>
-              {selected.supplierReference && (<><dt>{tr('inv.supplierRef')}</dt><dd>{selected.supplierReference}</dd></>)}
-              {selected.recurringInvoice && (
-                <>
-                  <dt>{tr('ri.madeFrom')}</dt>
-                  <dd>
-                    <Link href={`/ar/recurring?id=${encodeURIComponent(selected.recurringInvoice.id)}`}>
-                      {selected.recurringInvoice.code} · {selected.recurringInvoice.name}
-                    </Link>{' '}({selected.recurringInvoice.date})
-                  </dd>
-                </>
-              )}
-              <dt>{tr('inv.dates')}</dt><dd>{tr('inv.datesValue', { date: selected.originalDate ?? selected.invoiceDate, due: selected.dueDate })}</dd>
-              {selected.originalDate && (<><dt>{tr('inv.opening')}</dt><dd>{tr('inv.openingValue', { date: selected.invoiceDate })}</dd></>)}
-              <dt>{tr('inv.total')}</dt><dd>{tr('inv.totalValue', { amount: formatAmount(selected.total), currency: selected.currency, tax: formatAmount(selected.taxAmount) })}</dd>
-              <dt>{tr('inv.stillOwed')}</dt><dd>{formatAmount(selected.open)} {selected.currency}</dd>
-              {selected.email && (
-                <>
-                  <dt>{tr('inv.emailed')}</dt>
-                  <dd>{tr('print.mail.state', { email: selected.email.to, date: selected.email.at.slice(0, 10), name: selected.email.by.name, status: tr(emailStatusKey(selected.email.status)) })}</dd>
-                </>
-              )}
-              {selected.currency !== baseCurrency && (
-                <>
-                  <dt>{tr('inv.rate')}</dt>
-                  <dd>{selected.exchangeRate ?? tr('inv.rateNotGiven')}{selected.exchangeRateId ? tr('inv.recordedRate') : ''}</dd>
-                </>
-              )}
-              {selected.totalFunc && (<><dt>{tr('inv.inBase', { currency: baseCurrency })}</dt><dd>{formatAmount(selected.totalFunc)} {baseCurrency}</dd></>)}
-              {selected.creditOverride && (
-                <>
-                  <dt>{tr('credit.overridden')}</dt>
-                  <dd className="warning-text">{tr('credit.overriddenValue', {
-                    over: formatAmount(selected.creditOverride.over), limit: formatAmount(selected.creditOverride.limit), currency: selected.creditOverride.currency,
-                  })}</dd>
-                </>
-              )}
-              {selected.possibleDuplicates && selected.possibleDuplicates.length > 0 && (
-                <>
-                  <dt>{tr('inv.possibleDuplicates')}</dt>
-                  <dd>
-                    <span className="warning-text">{tr('inv.possibleDuplicatesText')}</span>
-                    <ul className="step-facts duplicate-list">
-                      {selected.possibleDuplicates.map((d) => (
-                        <li key={d.id}>
-                          <button className="link-button" type="button" onClick={() => void open(d.id)}>{d.number}</button>
-                          {' '}{tr('inv.possibleDuplicateValue', { reference: d.supplierReference ?? '—', date: d.date, amount: formatAmount(d.total), currency: selected.currency, status: invoiceStatusLabel(d.status, locale) })}
-                        </li>
-                      ))}
-                    </ul>
-                  </dd>
-                </>
-              )}
-              <dt>{tr('inv.status')}</dt>
-              <dd>
-                {invoiceStatusLabel(selected.status, locale)}
-                {selected.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('inv.journal')}</Link></>}
-              </dd>
-            </dl>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{detailDiscounts && <th className="number">{tr('inv.discount')}</th>}{detailTaxCodes && <th>{tr('inv.taxCode')}</th>}<th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
-                <tbody>
-                  {selected.lines.map((l) => (
-                    <tr key={l.lineNumber}>
-                      <td>{l.lineNumber}</td>{detailItems && <td className="nowrap">{l.itemCode ?? ''}</td>}<td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
-                      <td className="number">{formatAmount(l.unitPrice)}</td>{detailDiscounts && <td className="number">{Number(l.discountAmount ?? 0) === 0 ? '' : formatAmount(l.discountAmount!)}</td>}{detailTaxCodes && <td className="nowrap">{l.taxCode ?? ''}</td>}<td className="number">{formatAmount(l.taxAmount)}</td>
-                      <td>{accountName(l.accountId)}</td>{detailProjects && <td>{l.projectId ? projectName(l.projectId) : ''}</td>}{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {selected.settlements.length > 0 && (
-              <>
-                <h3>{tr(`inv.${kind}.settlements`)}</h3>
-                <ul>
-                  {selected.settlements.map((s) => (
-                    <li key={s.id}>
-                      {tr(s.type === 'CREDIT_NOTE' ? 'inv.creditUsedLine' : `inv.${kind}.settlementLine`, { date: s.date, number: s.number, amount: formatAmount(s.amount), currency: selected.currency })}
-                      {s.bouncedOn && <> <span className="state tone-danger">{tr(kind === 'ar' ? 'chq.bouncedOn' : 'chq.voidedOn', { date: s.bouncedOn })}</span></>}
-                      {Number(s.realizedFx) !== 0 && tr(Number(s.realizedFx) > 0 ? 'inv.realizedGain' : 'inv.realizedLoss', { amount: formatAmount(s.realizedFx.replace('-', '')), currency: baseCurrency })}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            {entityId && allowed.apply && selected.status === 'POSTED' && (
-              <ApplyCreditsPanel kind={kind} token={token} entityId={entityId} invoice={selected} onApplied={async () => { await reload(); await open(selected.id); }} />
-            )}
-            {entityId && selected.status !== 'DRAFT' && (
-              <CreditNotesPanel kind={kind} token={token} entityId={entityId} invoice={selected} accounts={lineAccounts} userId={userId}
-                canCreate={allowed.create} canPost={allowed.post} canRefund={allowed.apply} canWriteOff={kind === 'ar' && can(access, 'manageCreditLoss')} baseCurrency={baseCurrency} projects={projects} onChanged={async () => { await reload(); await open(selected.id); }} />
-            )}
-            {selected.status === 'DRAFT' && credit?.limit && (
-              <p className={credit.available !== null && credit.available.startsWith('-') ? 'warning-text' : 'muted'}>
-                {tr(credit.owed.startsWith('-') ? 'credit.positionInFavour' : 'credit.position', { owed: formatAmount(credit.owed.replace(/^-/, '')), limit: formatAmount(credit.limit), available: formatAmount(credit.available ?? '0'), currency: credit.currency })}
-              </p>
-            )}
-            {allowed.post && selected.status === 'DRAFT' && (
-              canPostInvoice(selected, userId) ? (
-                <div className="form">
-                  {kind === 'ap' && can(access, 'readAttachments') && invoices?.find((i) => i.id === selected.id)?.fileCount === 0 && (
-                    <p className="warning-text" role="note">{tr('inv.noSupplierDoc')}</p>
-                  )}
-                  {selected.currency !== baseCurrency && selected.exchangeRate === null && (
-                    <RateField id="post-rate" token={token} currency={selected.currency} baseCurrency={baseCurrency} date={selected.invoiceDate}
-                      value={postRate} onChange={setPostRate} required />
-                  )}
-                  <div className="actions">
-                    <button className="button" type="button" disabled={busy} onClick={() => void post(selected)}>{tr('inv.post')}</button>
-                    {overLimit && allowed.overrideCredit && (
-                      <button className="button danger" type="button" disabled={busy} onClick={() => void post(selected, true)}>{tr('credit.postOver')}</button>
-                    )}
-                  </div>
-                  {overLimit && !allowed.overrideCredit && <p className="muted">{tr('credit.askOverride')}</p>}
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel no-print">
+              <div className="topbar">
+                <h2>{tr('inv.title', { number: selected.invoiceNumber })}</h2>
+                <div className="actions">
+                  <Link className="button secondary" href={kind === 'ar' ? invoicePrintHref(selected.id) : purchaseVoucherHref(selected.id)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
                 </div>
-              ) : (
-                <p className="muted">{tr('inv.ownWork')}</p>
-              )
-            )}
-            {allowed.create && isEditableInvoice(selected) && (
-              <div className="actions">
-                <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('inv.edit')}</button>
-                {confirmDelete ? (
-                  <>
-                    <span className="warning-text">{tr('inv.confirmDelete', { number: selected.invoiceNumber })}</span>
-                    <button className="button danger" type="button" disabled={busy} onClick={() => void remove(selected)}>{tr('inv.deleteIt')}</button>
-                    <button className="button secondary" type="button" onClick={() => setConfirmDelete(false)}>{tr('inv.keepIt')}</button>
-                  </>
-                ) : (
-                  <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{tr('inv.delete')}</button>
-                )}
               </div>
-            )}
-            {entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} ownerId={selected.id} onCount={countFiles} status={selected.status}
-                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-            )}
-            <RecordHistory token={token} subjectType={kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
-          </section>
+              <dl className="facts">
+                <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.partyName}</dd>
+                {selected.supplierReference && (<><dt>{tr('inv.supplierRef')}</dt><dd>{selected.supplierReference}</dd></>)}
+                {selected.recurringInvoice && (
+                  <>
+                    <dt>{tr('ri.madeFrom')}</dt>
+                    <dd>
+                      <Link href={`/ar/recurring?id=${encodeURIComponent(selected.recurringInvoice.id)}`}>
+                        {selected.recurringInvoice.code} · {selected.recurringInvoice.name}
+                      </Link>{' '}({selected.recurringInvoice.date})
+                    </dd>
+                  </>
+                )}
+                <dt>{tr('inv.dates')}</dt><dd>{tr('inv.datesValue', { date: selected.originalDate ?? selected.invoiceDate, due: selected.dueDate })}</dd>
+                {selected.originalDate && (<><dt>{tr('inv.opening')}</dt><dd>{tr('inv.openingValue', { date: selected.invoiceDate })}</dd></>)}
+                <dt>{tr('inv.total')}</dt><dd>{tr('inv.totalValue', { amount: formatAmount(selected.total), currency: selected.currency, tax: formatAmount(selected.taxAmount) })}</dd>
+                <dt>{tr('inv.stillOwed')}</dt><dd>{formatAmount(selected.open)} {selected.currency}</dd>
+                {selected.email && (
+                  <>
+                    <dt>{tr('inv.emailed')}</dt>
+                    <dd>{tr('print.mail.state', { email: selected.email.to, date: selected.email.at.slice(0, 10), name: selected.email.by.name, status: tr(emailStatusKey(selected.email.status)) })}</dd>
+                  </>
+                )}
+                {selected.currency !== baseCurrency && (
+                  <>
+                    <dt>{tr('inv.rate')}</dt>
+                    <dd>{selected.exchangeRate ?? tr('inv.rateNotGiven')}{selected.exchangeRateId ? tr('inv.recordedRate') : ''}</dd>
+                  </>
+                )}
+                {selected.totalFunc && (<><dt>{tr('inv.inBase', { currency: baseCurrency })}</dt><dd>{formatAmount(selected.totalFunc)} {baseCurrency}</dd></>)}
+                {selected.creditOverride && (
+                  <>
+                    <dt>{tr('credit.overridden')}</dt>
+                    <dd className="warning-text">{tr('credit.overriddenValue', {
+                      over: formatAmount(selected.creditOverride.over), limit: formatAmount(selected.creditOverride.limit), currency: selected.creditOverride.currency,
+                    })}</dd>
+                  </>
+                )}
+                {selected.possibleDuplicates && selected.possibleDuplicates.length > 0 && (
+                  <>
+                    <dt>{tr('inv.possibleDuplicates')}</dt>
+                    <dd>
+                      <span className="warning-text">{tr('inv.possibleDuplicatesText')}</span>
+                      <ul className="step-facts duplicate-list">
+                        {selected.possibleDuplicates.map((d) => (
+                          <li key={d.id}>
+                            <button className="link-button" type="button" onClick={() => void open(d.id)}>{d.number}</button>
+                            {' '}{tr('inv.possibleDuplicateValue', { reference: d.supplierReference ?? '—', date: d.date, amount: formatAmount(d.total), currency: selected.currency, status: invoiceStatusLabel(d.status, locale) })}
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </>
+                )}
+                <dt>{tr('inv.status')}</dt>
+                <dd>
+                  {invoiceStatusLabel(selected.status, locale)}
+                  {selected.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('inv.journal')}</Link></>}
+                </dd>
+              </dl>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{detailDiscounts && <th className="number">{tr('inv.discount')}</th>}{detailTaxCodes && <th>{tr('inv.taxCode')}</th>}<th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
+                  <tbody>
+                    {selected.lines.map((l) => (
+                      <tr key={l.lineNumber}>
+                        <td>{l.lineNumber}</td>{detailItems && <td className="nowrap">{l.itemCode ?? ''}</td>}<td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
+                        <td className="number">{formatAmount(l.unitPrice)}</td>{detailDiscounts && <td className="number">{Number(l.discountAmount ?? 0) === 0 ? '' : formatAmount(l.discountAmount!)}</td>}{detailTaxCodes && <td className="nowrap">{l.taxCode ?? ''}</td>}<td className="number">{formatAmount(l.taxAmount)}</td>
+                        <td>{accountName(l.accountId)}</td>{detailProjects && <td>{l.projectId ? projectName(l.projectId) : ''}</td>}{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {selected.settlements.length > 0 && (
+                <>
+                  <h3>{tr(`inv.${kind}.settlements`)}</h3>
+                  <ul>
+                    {selected.settlements.map((s) => (
+                      <li key={s.id}>
+                        {tr(s.type === 'CREDIT_NOTE' ? 'inv.creditUsedLine' : `inv.${kind}.settlementLine`, { date: s.date, number: s.number, amount: formatAmount(s.amount), currency: selected.currency })}
+                        {s.bouncedOn && <> <span className="state tone-danger">{tr(kind === 'ar' ? 'chq.bouncedOn' : 'chq.voidedOn', { date: s.bouncedOn })}</span></>}
+                        {Number(s.realizedFx) !== 0 && tr(Number(s.realizedFx) > 0 ? 'inv.realizedGain' : 'inv.realizedLoss', { amount: formatAmount(s.realizedFx.replace('-', '')), currency: baseCurrency })}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {entityId && allowed.apply && selected.status === 'POSTED' && (
+                <ApplyCreditsPanel kind={kind} token={token} entityId={entityId} invoice={selected} onApplied={async () => { await reload(); await open(selected.id); }} />
+              )}
+              {entityId && selected.status !== 'DRAFT' && (
+                <CreditNotesPanel kind={kind} token={token} entityId={entityId} invoice={selected} accounts={lineAccounts} userId={userId}
+                  canCreate={allowed.create} canPost={allowed.post} canRefund={allowed.apply} canWriteOff={kind === 'ar' && can(access, 'manageCreditLoss')} baseCurrency={baseCurrency} projects={projects} onChanged={async () => { await reload(); await open(selected.id); }} />
+              )}
+              {selected.status === 'DRAFT' && credit?.limit && (
+                <p className={credit.available !== null && credit.available.startsWith('-') ? 'warning-text' : 'muted'}>
+                  {tr(credit.owed.startsWith('-') ? 'credit.positionInFavour' : 'credit.position', { owed: formatAmount(credit.owed.replace(/^-/, '')), limit: formatAmount(credit.limit), available: formatAmount(credit.available ?? '0'), currency: credit.currency })}
+                </p>
+              )}
+              {allowed.post && selected.status === 'DRAFT' && (
+                canPostInvoice(selected, userId) ? (
+                  <div className="form">
+                    {kind === 'ap' && can(access, 'readAttachments') && invoices?.find((i) => i.id === selected.id)?.fileCount === 0 && (
+                      <p className="warning-text" role="note">{tr('inv.noSupplierDoc')}</p>
+                    )}
+                    {selected.currency !== baseCurrency && selected.exchangeRate === null && (
+                      <RateField id="post-rate" token={token} currency={selected.currency} baseCurrency={baseCurrency} date={selected.invoiceDate}
+                        value={postRate} onChange={setPostRate} required />
+                    )}
+                    <div className="actions">
+                      <button className="button" type="button" disabled={busy} onClick={() => void post(selected)}>{tr('inv.post')}</button>
+                      {overLimit && allowed.overrideCredit && (
+                        <button className="button danger" type="button" disabled={busy} onClick={() => void post(selected, true)}>{tr('credit.postOver')}</button>
+                      )}
+                    </div>
+                    {overLimit && !allowed.overrideCredit && <p className="muted">{tr('credit.askOverride')}</p>}
+                  </div>
+                ) : (
+                  <p className="muted">{tr('inv.ownWork')}</p>
+                )
+              )}
+              {allowed.create && isEditableInvoice(selected) && (
+                <div className="actions">
+                  <button className="button secondary" type="button" disabled={busy} onClick={() => startEdit(selected)}>{tr('inv.edit')}</button>
+                  {confirmDelete ? (
+                    <>
+                      <span className="warning-text">{tr('inv.confirmDelete', { number: selected.invoiceNumber })}</span>
+                      <button className="button danger" type="button" disabled={busy} onClick={() => void remove(selected)}>{tr('inv.deleteIt')}</button>
+                      <button className="button secondary" type="button" onClick={() => setConfirmDelete(false)}>{tr('inv.keepIt')}</button>
+                    </>
+                  ) : (
+                    <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirmDelete(true)}>{tr('inv.delete')}</button>
+                  )}
+                </div>
+              )}
+              {entityId && (
+                <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} ownerId={selected.id} onCount={countFiles} status={selected.status}
+                  canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+              )}
+              <RecordHistory token={token} subjectType={kind === 'ar' ? 'ar_invoice' : 'ap_invoice'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
+            </section>
+          </RecordDialog>
         )}
 
         <section className="panel">

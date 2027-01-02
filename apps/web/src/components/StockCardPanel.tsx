@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
@@ -19,9 +19,9 @@ export type StockCardRequest = { itemId: string; warehouseId: string; at: number
  * with the running balance, and its closing. All warehouses gives values; one
  * warehouse, quantities only.
  */
-export const StockCardPanel = forwardRef<globalThis.HTMLElement, {
+export function StockCardPanel({ token, entityId, items, warehouses, request }: {
   token: string | null; entityId: string; items: Item[]; warehouses: Warehouse[]; request: StockCardRequest | null;
-}>(function StockCardPanel({ token, entityId, items, warehouses, request }, ref) {
+}) {
   const { locale, t } = useLocale();
   const [itemId, setItemId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -69,7 +69,7 @@ export const StockCardPanel = forwardRef<globalThis.HTMLElement, {
   const qty = (x: string) => (Number(x) === 0 ? '' : quantityText(x));
 
   return (
-    <section className="panel stock-card" ref={ref} aria-labelledby="scard-title">
+    <section className="panel stock-card" aria-labelledby="scard-title">
       <div className="panel-head">
         <h2 id="scard-title">{t('scard.title')}</h2>
         <div className="inline-form">
@@ -153,4 +153,4 @@ export const StockCardPanel = forwardRef<globalThis.HTMLElement, {
       </>}
     </section>
   );
-});
+}

@@ -8,7 +8,7 @@ import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
-import { useShownRecord } from './useShownRecord';
+import { RecordDialog } from './RecordDialog';
 import { PageHeader } from './PageHeader';
 import { RecordHistory } from './RecordHistory';
 import { AttachmentsPanel } from './AttachmentsPanel';
@@ -61,7 +61,6 @@ export function RequisitionsScreen() {
   const [editing, setEditing] = useState<RequisitionDetail | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [selected, setSelected] = useState<RequisitionDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [deciding, setDeciding] = useState<{ move: 'approve' | 'reject' | 'cancel'; note: string; tried: boolean } | null>(null);
   const [ordering, setOrdering] = useState<{ plan: OrderPlan; key: string; tried: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -312,141 +311,142 @@ export function RequisitionsScreen() {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel no-print">
-            <div className="topbar">
-              <h2>{tr('preq.titleOne', { number: selected.requisition_number })}</h2>
-              <div className="actions">
-                <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel no-print">
+              <div className="topbar">
+                <h2>{tr('preq.titleOne', { number: selected.requisition_number })}</h2>
+                <div className="actions">
+                </div>
               </div>
-            </div>
-            <dl className="facts">
-              <dt>{tr('preq.requestedBy')}</dt><dd>{selected.requested_by}</dd>
-              <dt>{tr('preq.date')}</dt><dd>{selected.request_date}</dd>
-              {selected.needed_by && <><dt>{tr('preq.neededBy')}</dt><dd>{selected.needed_by}</dd></>}
-              {selected.suggested_supplier_name && <><dt>{tr('preq.suggestedSupplier')}</dt><dd>{selected.suggested_supplier_name}</dd></>}
-              <dt>{tr('preq.estimate')}</dt><dd><strong>{formatAmount(selected.estimated_total)} {selected.currency}</strong></dd>
-              <dt>{tr('inv.status')}</dt><dd>{badge(selected.status)}</dd>
-              {selected.decided_by && <><dt>{tr(selected.status === 'REJECTED' ? 'preq.rejectedBy' : 'preq.approvedBy')}</dt><dd>{selected.decided_by}</dd></>}
-              {selected.decision_note && <><dt>{tr('preq.decisionNote')}</dt><dd>{selected.decision_note}</dd></>}
-              {selected.purchase_order_number && <><dt>{tr('preq.order')}</dt><dd><Link href={selected.purchase_order_id ? `/ap/orders?id=${encodeURIComponent(selected.purchase_order_id)}` : '/ap/orders'}>{selected.purchase_order_number}</Link></dd></>}
-              {selected.purpose && <><dt>{tr('preq.purpose')}</dt><dd>{selected.purpose}</dd></>}
-            </dl>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>#</th><th>{tr('ord.item')}</th><th>{tr('ord.warehouse')}</th>
-                    <th className="number">{tr('inv.quantity')}</th><th className="number">{tr('preq.estimatedPrice')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selected.lines.map((l) => (
-                    <tr key={l.line_number}>
-                      <td>{l.line_number}</td><td>{l.item_code} {l.item_name}</td><td>{l.warehouse_code ?? ''}</td>
-                      <td className="number">{formatAmount(l.quantity, 4)}</td>
-                      <td className="number">{l.estimated_price === null ? '-' : formatAmount(l.estimated_price)}</td>
+              <dl className="facts">
+                <dt>{tr('preq.requestedBy')}</dt><dd>{selected.requested_by}</dd>
+                <dt>{tr('preq.date')}</dt><dd>{selected.request_date}</dd>
+                {selected.needed_by && <><dt>{tr('preq.neededBy')}</dt><dd>{selected.needed_by}</dd></>}
+                {selected.suggested_supplier_name && <><dt>{tr('preq.suggestedSupplier')}</dt><dd>{selected.suggested_supplier_name}</dd></>}
+                <dt>{tr('preq.estimate')}</dt><dd><strong>{formatAmount(selected.estimated_total)} {selected.currency}</strong></dd>
+                <dt>{tr('inv.status')}</dt><dd>{badge(selected.status)}</dd>
+                {selected.decided_by && <><dt>{tr(selected.status === 'REJECTED' ? 'preq.rejectedBy' : 'preq.approvedBy')}</dt><dd>{selected.decided_by}</dd></>}
+                {selected.decision_note && <><dt>{tr('preq.decisionNote')}</dt><dd>{selected.decision_note}</dd></>}
+                {selected.purchase_order_number && <><dt>{tr('preq.order')}</dt><dd><Link href={selected.purchase_order_id ? `/ap/orders?id=${encodeURIComponent(selected.purchase_order_id)}` : '/ap/orders'}>{selected.purchase_order_number}</Link></dd></>}
+                {selected.purpose && <><dt>{tr('preq.purpose')}</dt><dd>{selected.purpose}</dd></>}
+              </dl>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>#</th><th>{tr('ord.item')}</th><th>{tr('ord.warehouse')}</th>
+                      <th className="number">{tr('inv.quantity')}</th><th className="number">{tr('preq.estimatedPrice')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {selected.lines.map((l) => (
+                      <tr key={l.line_number}>
+                        <td>{l.line_number}</td><td>{l.item_code} {l.item_name}</td><td>{l.warehouse_code ?? ''}</td>
+                        <td className="number">{formatAmount(l.quantity, 4)}</td>
+                        <td className="number">{l.estimated_price === null ? '-' : formatAmount(l.estimated_price)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-            {actions?.ownToDecide && <p className="muted">{tr('preq.ownNote')}</p>}
+              {actions?.ownToDecide && <p className="muted">{tr('preq.ownNote')}</p>}
 
-            {deciding && (
-              <form className="form" onSubmit={decide}>
-                <div className="field full-line">
-                  <label htmlFor="preq-note">{tr(deciding.move === 'reject' ? 'preq.rejectReason' : 'preq.noteOptional')}</label>
-                  <textarea id="preq-note" rows={2} maxLength={2000} value={deciding.note} onChange={(e) => setDeciding({ ...deciding, note: e.target.value })} />
-                </div>
-                {deciding.tried && <p className="error full-line" role="alert">{tr('err.requisition_reason_needed')}</p>}
-                <div className="actions full-line">
-                  <button className={`button${deciding.move === 'approve' ? '' : ' danger'}`} type="submit" disabled={busy}>{tr(`preq.yes.${deciding.move}`)}</button>
-                  <button className="button secondary" type="button" onClick={() => setDeciding(null)}>{tr('preq.keep')}</button>
-                </div>
-              </form>
-            )}
-
-            {ordering && (
-              <FormDialog title={tr('preq.orderAction')} onClose={() => setOrdering(null)}>
-                <form className="form" onSubmit={(e) => void placeOrder(e)}>
-                  <p className="muted full-line">{tr('preq.orderNote')}</p>
-                  <div className="field">
-                    <label htmlFor="preq-order-supplier">{tr('inv.ap.party')}</label>
-                    <select id="preq-order-supplier" value={ordering.plan.supplierId} onChange={(e) => editPlan({ supplierId: e.target.value })}>
-                      <option value="">{tr('inv.ap.chooseParty')}</option>
-                      {suppliers.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
-                    </select>
+              {deciding && (
+                <form className="form" onSubmit={decide}>
+                  <div className="field full-line">
+                    <label htmlFor="preq-note">{tr(deciding.move === 'reject' ? 'preq.rejectReason' : 'preq.noteOptional')}</label>
+                    <textarea id="preq-note" rows={2} maxLength={2000} value={deciding.note} onChange={(e) => setDeciding({ ...deciding, note: e.target.value })} />
                   </div>
-                  <div className="field">
-                    <label htmlFor="preq-order-number">{tr('preq.orderNumber')}</label>
-                    <input id="preq-order-number" maxLength={100} value={ordering.plan.orderNumber} onChange={(e) => editPlan({ orderNumber: e.target.value })}
-                      placeholder={series?.next} aria-describedby={series ? 'preq-order-number-hint' : undefined} />
-                    {series && <span className="muted" id="preq-order-number-hint">{tr('dseries.leaveEmpty', { next: series.next })}</span>}
-                  </div>
-                  <div className="field">
-                    <label htmlFor="preq-order-date">{tr('preq.orderDate')}</label>
-                    <input id="preq-order-date" type="date" value={ordering.plan.orderDate} onChange={(e) => editPlan({ orderDate: e.target.value })} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="preq-order-currency">{tr('inv.currency')}</label>
-                    <select id="preq-order-currency" value={ordering.plan.currency} onChange={(e) => editPlan({ currency: e.target.value })}>
-                      {currencies.map((c) => <option key={c.code} value={c.code}>{c.code} {c.nameEn}</option>)}
-                    </select>
-                  </div>
-                  <div className="table-wrap full-line">
-                    <table>
-                      <thead>
-                        <tr><th>#</th><th>{tr('ord.item')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th></tr>
-                      </thead>
-                      <tbody>
-                        {ordering.plan.lines.map((p) => {
-                          const line = selected.lines.find((l) => l.line_number === p.line);
-                          const label = (field: string) => tr('inv.lineField', { n: p.line, field });
-                          return (
-                            <tr key={p.line}>
-                              <td>{p.line}</td><td>{line ? `${line.item_code} ${line.item_name}` : ''}</td>
-                              <td className="number">{line ? formatAmount(line.quantity, 4) : ''}</td>
-                              <td><input id={`preq-order-line-${p.line}-price`} aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={p.unitPrice} onChange={(e) => editPrice(p.line, { unitPrice: e.target.value })} /></td>
-                              <td><input id={`preq-order-line-${p.line}-tax`} aria-label={label(tr('inv.tax'))} className="number" inputMode="decimal" value={p.taxAmount} onChange={(e) => editPrice(p.line, { taxAmount: e.target.value })} /></td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <dl className="facts full-line">
-                    <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(amountString(orderPlanTotal(selected, ordering.plan)))} {ordering.plan.currency}</strong></dd>
-                  </dl>
-                  <FormProblem problem={ordering.tried && planProblem} form="preq-order" />
+                  {deciding.tried && <p className="error full-line" role="alert">{tr('err.requisition_reason_needed')}</p>}
                   <div className="actions full-line">
-                    <button className="button" type="submit" disabled={busy}>{tr('preq.orderIt')}</button>
-                    <button className="button secondary" type="button" onClick={() => setOrdering(null)}>{tr('inv.cancel')}</button>
+                    <button className={`button${deciding.move === 'approve' ? '' : ' danger'}`} type="submit" disabled={busy}>{tr(`preq.yes.${deciding.move}`)}</button>
+                    <button className="button secondary" type="button" onClick={() => setDeciding(null)}>{tr('preq.keep')}</button>
                   </div>
                 </form>
-              </FormDialog>
-            )}
+              )}
 
-            {actions && !deciding && (
-              <div className="actions">
-                <Link className="button secondary" href={requisitionPrintHref(selected.id)}>{tr('rqprint.open')}</Link>
-                {actions.decide && <button className="button" type="button" disabled={busy} onClick={() => setDeciding({ move: 'approve', note: '', tried: false })}>{tr('preq.approve')}</button>}
-                {actions.decide && <button className="button secondary" type="button" disabled={busy} onClick={() => setDeciding({ move: 'reject', note: '', tried: false })}>{tr('preq.reject')}</button>}
-                {actions.order && (
-                  <button className="button" type="button" disabled={busy}
-                    onClick={() => setOrdering({ plan: orderPlan(selected, localToday(new Date()), series !== null), key: newKey(), tried: false })}>{tr('preq.orderAction')}</button>
-                )}
-                {actions.submit && <button className="button" type="button" disabled={busy} onClick={() => void move(selected, 'submit')}>{tr('preq.submit')}</button>}
-                {actions.edit && <button className="button secondary" type="button" disabled={busy} onClick={() => begin(requisitionEditForm(selected), selected)}>{tr('preq.edit')}</button>}
-                {actions.cancel && <button className="button secondary" type="button" disabled={busy} onClick={() => setDeciding({ move: 'cancel', note: '', tried: false })}>{tr('preq.cancel')}</button>}
-              </div>
-            )}
-            {entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType="purchase_requisition" ownerId={selected.id} status={selected.status}
-                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-            )}
-            <RecordHistory token={token} subjectType="purchase_requisition" subjectId={selected.id} canRead={can(access, 'readAudit')} />
-          </section>
+              {ordering && (
+                <FormDialog title={tr('preq.orderAction')} onClose={() => setOrdering(null)}>
+                  <form className="form" onSubmit={(e) => void placeOrder(e)}>
+                    <p className="muted full-line">{tr('preq.orderNote')}</p>
+                    <div className="field">
+                      <label htmlFor="preq-order-supplier">{tr('inv.ap.party')}</label>
+                      <select id="preq-order-supplier" value={ordering.plan.supplierId} onChange={(e) => editPlan({ supplierId: e.target.value })}>
+                        <option value="">{tr('inv.ap.chooseParty')}</option>
+                        {suppliers.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="preq-order-number">{tr('preq.orderNumber')}</label>
+                      <input id="preq-order-number" maxLength={100} value={ordering.plan.orderNumber} onChange={(e) => editPlan({ orderNumber: e.target.value })}
+                        placeholder={series?.next} aria-describedby={series ? 'preq-order-number-hint' : undefined} />
+                      {series && <span className="muted" id="preq-order-number-hint">{tr('dseries.leaveEmpty', { next: series.next })}</span>}
+                    </div>
+                    <div className="field">
+                      <label htmlFor="preq-order-date">{tr('preq.orderDate')}</label>
+                      <input id="preq-order-date" type="date" value={ordering.plan.orderDate} onChange={(e) => editPlan({ orderDate: e.target.value })} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="preq-order-currency">{tr('inv.currency')}</label>
+                      <select id="preq-order-currency" value={ordering.plan.currency} onChange={(e) => editPlan({ currency: e.target.value })}>
+                        {currencies.map((c) => <option key={c.code} value={c.code}>{c.code} {c.nameEn}</option>)}
+                      </select>
+                    </div>
+                    <div className="table-wrap full-line">
+                      <table>
+                        <thead>
+                          <tr><th>#</th><th>{tr('ord.item')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th><th className="number">{tr('inv.tax')}</th></tr>
+                        </thead>
+                        <tbody>
+                          {ordering.plan.lines.map((p) => {
+                            const line = selected.lines.find((l) => l.line_number === p.line);
+                            const label = (field: string) => tr('inv.lineField', { n: p.line, field });
+                            return (
+                              <tr key={p.line}>
+                                <td>{p.line}</td><td>{line ? `${line.item_code} ${line.item_name}` : ''}</td>
+                                <td className="number">{line ? formatAmount(line.quantity, 4) : ''}</td>
+                                <td><input id={`preq-order-line-${p.line}-price`} aria-label={label(tr('inv.price'))} className="number" inputMode="decimal" value={p.unitPrice} onChange={(e) => editPrice(p.line, { unitPrice: e.target.value })} /></td>
+                                <td><input id={`preq-order-line-${p.line}-tax`} aria-label={label(tr('inv.tax'))} className="number" inputMode="decimal" value={p.taxAmount} onChange={(e) => editPrice(p.line, { taxAmount: e.target.value })} /></td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <dl className="facts full-line">
+                      <dt>{tr('inv.total')}</dt><dd><strong>{formatAmount(amountString(orderPlanTotal(selected, ordering.plan)))} {ordering.plan.currency}</strong></dd>
+                    </dl>
+                    <FormProblem problem={ordering.tried && planProblem} form="preq-order" />
+                    <div className="actions full-line">
+                      <button className="button" type="submit" disabled={busy}>{tr('preq.orderIt')}</button>
+                      <button className="button secondary" type="button" onClick={() => setOrdering(null)}>{tr('inv.cancel')}</button>
+                    </div>
+                  </form>
+                </FormDialog>
+              )}
+
+              {actions && !deciding && (
+                <div className="actions">
+                  <Link className="button secondary" href={requisitionPrintHref(selected.id)}>{tr('rqprint.open')}</Link>
+                  {actions.decide && <button className="button" type="button" disabled={busy} onClick={() => setDeciding({ move: 'approve', note: '', tried: false })}>{tr('preq.approve')}</button>}
+                  {actions.decide && <button className="button secondary" type="button" disabled={busy} onClick={() => setDeciding({ move: 'reject', note: '', tried: false })}>{tr('preq.reject')}</button>}
+                  {actions.order && (
+                    <button className="button" type="button" disabled={busy}
+                      onClick={() => setOrdering({ plan: orderPlan(selected, localToday(new Date()), series !== null), key: newKey(), tried: false })}>{tr('preq.orderAction')}</button>
+                  )}
+                  {actions.submit && <button className="button" type="button" disabled={busy} onClick={() => void move(selected, 'submit')}>{tr('preq.submit')}</button>}
+                  {actions.edit && <button className="button secondary" type="button" disabled={busy} onClick={() => begin(requisitionEditForm(selected), selected)}>{tr('preq.edit')}</button>}
+                  {actions.cancel && <button className="button secondary" type="button" disabled={busy} onClick={() => setDeciding({ move: 'cancel', note: '', tried: false })}>{tr('preq.cancel')}</button>}
+                </div>
+              )}
+              {entityId && (
+                <AttachmentsPanel token={token} entityId={entityId} ownerType="purchase_requisition" ownerId={selected.id} status={selected.status}
+                  canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+              )}
+              <RecordHistory token={token} subjectType="purchase_requisition" subjectId={selected.id} canRead={can(access, 'readAudit')} />
+            </section>
+          </RecordDialog>
         )}
 
         <section className="panel">

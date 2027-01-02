@@ -32,7 +32,7 @@ import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { useRecordInAddress } from './useRecordInAddress';
 import { useSeries } from './useSeries';
-import { useShownRecord } from './useShownRecord';
+import { RecordDialog } from './RecordDialog';
 
 const TONE: Record<Stage, string> = { NEW: 'tone-info', QUALIFIED: 'tone-info', PROPOSAL: 'tone-warning', NEGOTIATION: 'tone-warning', WON: 'tone-success', LOST: 'tone-neutral' };
 
@@ -53,7 +53,6 @@ export function OpportunitiesScreen() {
   const [filter, setFilter] = useState('open');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<OpportunityDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [form, setForm] = useState<{ of: Opportunity | null; f: OpportunityForm } | null>(null);
   const [adding, setAdding] = useState('');
   const [tried, setTried] = useState(false);
@@ -236,61 +235,62 @@ export function OpportunitiesScreen() {
         )}
 
         {selected && entityId && (
-          <section ref={recordPanel} className="panel">
-            <div className="topbar">
-              <h2>{selected.number} {selected.title}</h2>
-              <div className="actions">
-                {canQuote && selected.customerId && stageOpen(selected.stage) && <Link className="button" href={quotationForOpportunityHref(selected.id)}>{t('crm.opp.newQuotation')}</Link>}
-                {canManage && <button className="button secondary" type="button" onClick={() => start(selected)}>{t('crm.change')}</button>}
-                <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('inv.close')}</button>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel">
+              <div className="topbar">
+                <h2>{selected.number} {selected.title}</h2>
+                <div className="actions">
+                  {canQuote && selected.customerId && stageOpen(selected.stage) && <Link className="button" href={quotationForOpportunityHref(selected.id)}>{t('crm.opp.newQuotation')}</Link>}
+                  {canManage && <button className="button secondary" type="button" onClick={() => start(selected)}>{t('crm.change')}</button>}
+                </div>
               </div>
-            </div>
-            <dl className="facts">
-              <dt>{t('crm.opp.party')}</dt>
-              <dd><Link href={selected.customerId ? `/ar?activities=${selected.customerId}` : `/crm/leads?id=${selected.leadId}`}>{selected.partyCode} {selected.partyName}</Link>{!selected.customerId && <span className="muted"> ({t('crm.subject.lead')})</span>}</dd>
-              <dt>{t('crm.opp.stage')}</dt><dd>{stage(selected)}</dd>
-              {selected.lostReason && <><dt>{t('crm.lostReason')}</dt><dd>{selected.lostReason}</dd></>}
-              <dt>{t('crm.opp.value')}</dt><dd><strong>{formatAmount(selected.expectedValue)} {selected.currency}</strong></dd>
-              {selected.expectedClose && <><dt>{t('crm.opp.expectedClose')}</dt><dd>{selected.expectedClose}{late(selected) && <> <span className="state tone-warning">{t('crm.opp.late')}</span></>}</dd></>}
-              <dt>{t('crm.owner')}</dt><dd>{selected.ownerName}</dd>
-              {selected.note && <><dt>{t('crm.note')}</dt><dd className="pre-line" dir="auto">{selected.note}</dd></>}
-            </dl>
+              <dl className="facts">
+                <dt>{t('crm.opp.party')}</dt>
+                <dd><Link href={selected.customerId ? `/ar?activities=${selected.customerId}` : `/crm/leads?id=${selected.leadId}`}>{selected.partyCode} {selected.partyName}</Link>{!selected.customerId && <span className="muted"> ({t('crm.subject.lead')})</span>}</dd>
+                <dt>{t('crm.opp.stage')}</dt><dd>{stage(selected)}</dd>
+                {selected.lostReason && <><dt>{t('crm.lostReason')}</dt><dd>{selected.lostReason}</dd></>}
+                <dt>{t('crm.opp.value')}</dt><dd><strong>{formatAmount(selected.expectedValue)} {selected.currency}</strong></dd>
+                {selected.expectedClose && <><dt>{t('crm.opp.expectedClose')}</dt><dd>{selected.expectedClose}{late(selected) && <> <span className="state tone-warning">{t('crm.opp.late')}</span></>}</dd></>}
+                <dt>{t('crm.owner')}</dt><dd>{selected.ownerName}</dd>
+                {selected.note && <><dt>{t('crm.note')}</dt><dd className="pre-line" dir="auto">{selected.note}</dd></>}
+              </dl>
 
-            <h3>{t('crm.opp.quotations')}</h3>
-            {!selected.customerId && <p className="muted">{t('crm.opp.leadFirst')}</p>}
-            {selected.customerId && selected.quotations.length === 0 && <p className="empty">{t('crm.opp.noQuotations')}</p>}
-            {selected.quotations.length > 0 && (
-              <div className="table-wrap">
-                <table>
-                  <thead><tr><th>{t('inv.colDate')}</th><th>{t('inv.colNumber')}</th><th className="number">{t('inv.total')}</th><th>{t('inv.status')}</th>{canManage && <th aria-label={t('inv.actions')} />}</tr></thead>
-                  <tbody>
-                    {selected.quotations.map((q) => (
-                      <tr key={q.id}>
-                        <td className="nowrap">{q.date}</td>
-                        <td>{canReadQuotations ? <Link href={`/ar/quotations?id=${q.id}`}>{q.number}</Link> : q.number}</td>
-                        <td className="number">{formatAmount(q.total)} {q.currency}</td><td>{t(`quo.status.${q.status}`)}</td>
-                        {canManage && <td className="row-actions"><button className="button secondary small" type="button" disabled={busy} aria-label={t('crm.opp.takeOffOne', { number: q.number })} onClick={() => link(q.id, q.number, false)}>{t('crm.opp.takeOff')}</button></td>}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {canManage && linkable.length > 0 && (
-              <div className="inline-form">
-                <label htmlFor="opp-quotation">{t('crm.opp.addQuotation')}</label>
-                <select id="opp-quotation" value={adding} onChange={(e) => setAdding(e.target.value)}>
-                  <option value="">{t('inv.choose')}</option>
-                  {linkable.map((q) => <option key={q.id} value={q.id}>{q.quotation_number} {q.quotation_date}</option>)}
-                </select>
-                <button className="button secondary" type="button" disabled={busy || !adding} onClick={() => link(adding, linkable.find((q) => q.id === adding)?.quotation_number ?? '', true)}>{t('crm.opp.putOn')}</button>
-              </div>
-            )}
+              <h3>{t('crm.opp.quotations')}</h3>
+              {!selected.customerId && <p className="muted">{t('crm.opp.leadFirst')}</p>}
+              {selected.customerId && selected.quotations.length === 0 && <p className="empty">{t('crm.opp.noQuotations')}</p>}
+              {selected.quotations.length > 0 && (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>{t('inv.colDate')}</th><th>{t('inv.colNumber')}</th><th className="number">{t('inv.total')}</th><th>{t('inv.status')}</th>{canManage && <th aria-label={t('inv.actions')} />}</tr></thead>
+                    <tbody>
+                      {selected.quotations.map((q) => (
+                        <tr key={q.id}>
+                          <td className="nowrap">{q.date}</td>
+                          <td>{canReadQuotations ? <Link href={`/ar/quotations?id=${q.id}`}>{q.number}</Link> : q.number}</td>
+                          <td className="number">{formatAmount(q.total)} {q.currency}</td><td>{t(`quo.status.${q.status}`)}</td>
+                          {canManage && <td className="row-actions"><button className="button secondary small" type="button" disabled={busy} aria-label={t('crm.opp.takeOffOne', { number: q.number })} onClick={() => link(q.id, q.number, false)}>{t('crm.opp.takeOff')}</button></td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {canManage && linkable.length > 0 && (
+                <div className="inline-form">
+                  <label htmlFor="opp-quotation">{t('crm.opp.addQuotation')}</label>
+                  <select id="opp-quotation" value={adding} onChange={(e) => setAdding(e.target.value)}>
+                    <option value="">{t('inv.choose')}</option>
+                    {linkable.map((q) => <option key={q.id} value={q.id}>{q.quotation_number} {q.quotation_date}</option>)}
+                  </select>
+                  <button className="button secondary" type="button" disabled={busy || !adding} onClick={() => link(adding, linkable.find((q) => q.id === adding)?.quotation_number ?? '', true)}>{t('crm.opp.putOn')}</button>
+                </div>
+              )}
 
-            <h3>{t('crm.act.title')}</h3>
-            <CrmActivities key={selected.id} token={token} entityId={entityId} subject={{ type: 'opportunity', id: selected.id }} canManage={canManage} onChanged={() => { setNotice(''); void load(); }} />
-            <RecordHistory token={token} subjectType="crm_opportunity" subjectId={selected.id} canRead={can(access, 'readAudit')} />
-          </section>
+              <h3>{t('crm.act.title')}</h3>
+              <CrmActivities key={selected.id} token={token} entityId={entityId} subject={{ type: 'opportunity', id: selected.id }} canManage={canManage} onChanged={() => { setNotice(''); void load(); }} />
+              <RecordHistory token={token} subjectType="crm_opportunity" subjectId={selected.id} canRead={can(access, 'readAudit')} />
+            </section>
+          </RecordDialog>
         )}
 
         {stages.some((s) => s.count > 0) && (

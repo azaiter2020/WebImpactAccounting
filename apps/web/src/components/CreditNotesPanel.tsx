@@ -25,6 +25,7 @@ import type { Account } from '../lib/fx-revaluation';
 import { activeChoices, itemLabel, type StructureItem } from '../lib/structure';
 import { localToday } from '../lib/periods';
 import { seriesFor, type Series } from '../lib/document-series';
+import { RecordDialog } from './RecordDialog';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `cn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -190,7 +191,7 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
                   <td className="nowrap">
                     <Link className="button secondary small" href={creditNotePrintHref(n.id, kind)}><Printer size={14} aria-hidden="true" /> {t('print.open')}</Link>
                     {can(access, 'readAttachments') && (
-                      <button className="button secondary small" type="button" aria-pressed={filesOf === n.id} onClick={() => setFilesOf(filesOf === n.id ? null : n.id)}
+                      <button className="button secondary small" type="button" onClick={() => setFilesOf(filesOf === n.id ? null : n.id)}
                         aria-label={t('cn.files', { number: n.creditNumber })} title={t('cn.files', { number: n.creditNumber })}><Paperclip size={14} aria-hidden="true" /></button>
                     )}
                     {canPost && n.status === 'DRAFT' && (canPostCreditNote(n, userId)
@@ -208,11 +209,10 @@ export function CreditNotesPanel({ kind, token, entityId, invoice, accounts, use
         </div>
       )}
       {filesNote && (
-        <div className="record-files">
-          <p className="muted">{t('cn.files', { number: filesNote.creditNumber })}</p>
+        <RecordDialog title={t('cn.files', { number: filesNote.creditNumber })} recordId={filesNote.id} onClose={() => setFilesOf(null)}>
           <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_credit_note' : 'ap_credit_note'} ownerId={filesNote.id} status={filesNote.status}
             canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-        </div>
+        </RecordDialog>
       )}
 
       {notes?.filter((n) => n.status === 'POSTED' && (Number(n.leftOnAccount ?? 0) > 0 || Number(n.refunded ?? 0) > 0)).map((n) => (

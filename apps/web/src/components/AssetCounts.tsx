@@ -20,6 +20,7 @@ import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 import { isRefusal } from '../lib/use-loads';
+import { RecordDialog } from './RecordDialog';
 
 type Notify = (text: string, ok: boolean) => void;
 type Typed = Record<string, { result: CountResult | ''; note: string }>;
@@ -170,69 +171,70 @@ export function AssetCountsPanel({ token, entityId, canManage, canComplete, noti
       {open && (() => {
         const followsUp = open.lines.some((l) => followUp(open, l) !== null);
         return (
-        <div className="run-view" role="region" aria-label={open.number}>
-          <div className="panel-head">
-            <h3>{open.number} · {open.date} · {branchName(open.branch)} <span className={`state ${TONE[open.status]}`}>{t(`acount.status.${open.status}`)}</span></h3>
-            <div className="actions">
-              <Link className="button secondary" href={assetCountPrintHref(open.id)}><Printer size={16} aria-hidden="true" /> {t('acount.print')}</Link>
-              <button className="button secondary" type="button" onClick={() => setOpen(null)}>{t('p4.view.close')}</button>
+        <RecordDialog recordId={open.id} unsaved={Boolean(draft && canManage && unsaved)} onClose={() => setOpen(null)}>
+          <div className="run-view" role="region" aria-label={open.number}>
+            <div className="panel-head">
+              <h3>{open.number} · {open.date} · {branchName(open.branch)} <span className={`state ${TONE[open.status]}`}>{t(`acount.status.${open.status}`)}</span></h3>
+              <div className="actions">
+                <Link className="button secondary" href={assetCountPrintHref(open.id)}><Printer size={16} aria-hidden="true" /> {t('acount.print')}</Link>
+              </div>
             </div>
-          </div>
-          <p className="muted">{t('acount.tally', { found: open.totals.found, missing: open.totals.missing, damaged: open.totals.damaged, open: open.totals.open })}
-            {' · '}{t('acount.madeBy', { name: open.createdBy })}{open.countedBy ? ` · ${t('acount.countedBy', { name: open.countedBy })}` : ''}
-            {open.completedBy ? ` · ${t('acount.completedBy', { name: open.completedBy })}` : ''}</p>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('acount.expectedAt')}</th><th>{t('aplace.custodian')}</th>
-                <th className="number">{t('p4.bookValue')}</th><th>{t('acount.result')}</th><th>{t('acount.note')}</th>
-                {followsUp && <th>{t('acount.followUpCol')}</th>}</tr></thead>
-              <tbody>
-                {open.lines.map((l) => {
-                  const now = typed[l.assetId] ?? { result: '', note: '' };
-                  return (
-                    <tr key={l.assetId}>
-                      <td><span className="account-code">{l.assetNumber}</span></td>
-                      <td>{l.name}</td>
-                      <td>{l.branch ? branchName(l.branch) : '—'}</td>
-                      <td>{l.custodian ? `${l.custodian.number} ${l.custodian.name}` : '—'}</td>
-                      <td className="number">{formatAmount(l.bookValue)}</td>
-                      <td>{draft && canManage ? (
-                        <select aria-label={t('acount.resultFor', { number: l.assetNumber })} value={now.result}
-                          onChange={(e) => setTyped({ ...typed, [l.assetId]: { ...now, result: e.target.value as CountResult | '' } })}>
-                          <option value="">{t('acount.notYet')}</option>
-                          {RESULTS.map((r) => <option key={r} value={r}>{t(`acount.result.${r}`)}</option>)}
-                        </select>
-                      ) : l.result ? <span className={`state ${RESULT_TONE[l.result]}`}>{t(`acount.result.${l.result}`)}</span> : '—'}</td>
-                      <td>{draft && canManage ? (
-                        <input aria-label={t('acount.noteFor', { number: l.assetNumber })} maxLength={500} value={now.note}
-                          onChange={(e) => setTyped({ ...typed, [l.assetId]: { ...now, note: e.target.value } })} />
-                      ) : l.note ?? ''}</td>
-                      {followsUp && <td className="nowrap">{(() => {
-                        const next = followUp(open, l);
-                        if (next === 'disposed') return <span className="muted">{t('acount.writtenOff')}</span>;
-                        if (next === 'writeOff' && onWriteOff) return <button className="button secondary" type="button" onClick={() => onWriteOff(l.assetId, open.date)}>{t('acount.writeOff')}</button>;
-                        if (next === 'impair' && onImpair) return <button className="button secondary" type="button" onClick={() => onImpair(l.assetId)}>{t('acount.impair')}</button>;
-                        return null;
-                      })()}</td>}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {open.status === 'COMPLETED' && open.totals.missing + open.totals.damaged > 0 && <p className="muted">{t('acount.followUp')}</p>}
-          <FormProblem problem={problem} form="acount" className="error" />
-          {draft && (
-            <div className="actions">
-              {canManage && <button className="button" type="button" disabled={busy || !unsaved}
-                onClick={() => void act(() => fillVerification(token, entityId, open.id, changedLines(open, typed)), t('acount.saved'))}>{t('acount.save')}</button>}
-              {canComplete && <button className="button secondary" type="button" disabled={busy || unsaved}
-                onClick={() => void act(() => verificationStep(token, entityId, open.id, 'complete'), t('acount.completed', { number: open.number }))}>{t('acount.complete')}</button>}
-              {canManage && <ConfirmButton key={open.id} disabled={busy} question={t('acount.cancelAsk', { number: open.number })} yes={t('acount.cancel')}
-                onConfirm={() => void act(() => verificationStep(token, entityId, open.id, 'cancel'), t('acount.cancelled', { number: open.number }))}>{t('acount.cancel')}</ConfirmButton>}
+            <p className="muted">{t('acount.tally', { found: open.totals.found, missing: open.totals.missing, damaged: open.totals.damaged, open: open.totals.open })}
+              {' · '}{t('acount.madeBy', { name: open.createdBy })}{open.countedBy ? ` · ${t('acount.countedBy', { name: open.countedBy })}` : ''}
+              {open.completedBy ? ` · ${t('acount.completedBy', { name: open.completedBy })}` : ''}</p>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>{t('p4.col.number')}</th><th>{t('p4.name')}</th><th>{t('acount.expectedAt')}</th><th>{t('aplace.custodian')}</th>
+                  <th className="number">{t('p4.bookValue')}</th><th>{t('acount.result')}</th><th>{t('acount.note')}</th>
+                  {followsUp && <th>{t('acount.followUpCol')}</th>}</tr></thead>
+                <tbody>
+                  {open.lines.map((l) => {
+                    const now = typed[l.assetId] ?? { result: '', note: '' };
+                    return (
+                      <tr key={l.assetId}>
+                        <td><span className="account-code">{l.assetNumber}</span></td>
+                        <td>{l.name}</td>
+                        <td>{l.branch ? branchName(l.branch) : '—'}</td>
+                        <td>{l.custodian ? `${l.custodian.number} ${l.custodian.name}` : '—'}</td>
+                        <td className="number">{formatAmount(l.bookValue)}</td>
+                        <td>{draft && canManage ? (
+                          <select aria-label={t('acount.resultFor', { number: l.assetNumber })} value={now.result}
+                            onChange={(e) => setTyped({ ...typed, [l.assetId]: { ...now, result: e.target.value as CountResult | '' } })}>
+                            <option value="">{t('acount.notYet')}</option>
+                            {RESULTS.map((r) => <option key={r} value={r}>{t(`acount.result.${r}`)}</option>)}
+                          </select>
+                        ) : l.result ? <span className={`state ${RESULT_TONE[l.result]}`}>{t(`acount.result.${l.result}`)}</span> : '—'}</td>
+                        <td>{draft && canManage ? (
+                          <input aria-label={t('acount.noteFor', { number: l.assetNumber })} maxLength={500} value={now.note}
+                            onChange={(e) => setTyped({ ...typed, [l.assetId]: { ...now, note: e.target.value } })} />
+                        ) : l.note ?? ''}</td>
+                        {followsUp && <td className="nowrap">{(() => {
+                          const next = followUp(open, l);
+                          if (next === 'disposed') return <span className="muted">{t('acount.writtenOff')}</span>;
+                          if (next === 'writeOff' && onWriteOff) return <button className="button secondary" type="button" onClick={() => onWriteOff(l.assetId, open.date)}>{t('acount.writeOff')}</button>;
+                          if (next === 'impair' && onImpair) return <button className="button secondary" type="button" onClick={() => onImpair(l.assetId)}>{t('acount.impair')}</button>;
+                          return null;
+                        })()}</td>}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
-        </div>
+            {open.status === 'COMPLETED' && open.totals.missing + open.totals.damaged > 0 && <p className="muted">{t('acount.followUp')}</p>}
+            <FormProblem problem={problem} form="acount" className="error" />
+            {draft && (
+              <div className="actions">
+                {canManage && <button className="button" type="button" disabled={busy || !unsaved}
+                  onClick={() => void act(() => fillVerification(token, entityId, open.id, changedLines(open, typed)), t('acount.saved'))}>{t('acount.save')}</button>}
+                {canComplete && <button className="button secondary" type="button" disabled={busy || unsaved}
+                  onClick={() => void act(() => verificationStep(token, entityId, open.id, 'complete'), t('acount.completed', { number: open.number }))}>{t('acount.complete')}</button>}
+                {canManage && <ConfirmButton key={open.id} disabled={busy} question={t('acount.cancelAsk', { number: open.number })} yes={t('acount.cancel')}
+                  onConfirm={() => void act(() => verificationStep(token, entityId, open.id, 'cancel'), t('acount.cancelled', { number: open.number }))}>{t('acount.cancel')}</ConfirmButton>}
+              </div>
+            )}
+          </div>
+        </RecordDialog>
         );
       })()}
 

@@ -47,6 +47,7 @@ import { projectName, type Project } from '../../lib/projects';
 import { today } from '../../lib/reconciliation';
 import { useLatest, useLoads } from '../../lib/use-loads';
 import { TabList } from '../../components/TabList';
+import { RecordDialog } from '../../components/RecordDialog';
 
 type SummaryItem = { id: string; name?: string; status?: string; [key: string]: unknown };
 type Section = 'assets' | 'tax' | 'payroll' | 'projects' | 'budgets';
@@ -358,45 +359,46 @@ export default function PhaseFourPage() {
               const status = text(viewedAsset.status);
               const known = Object.hasOwn(ASSET_TONE, status) ? (status as keyof typeof ASSET_TONE) : null;
               return (
-                <section className="panel">
-                  <div className="topbar">
-                    <h2>
-                      <span className="account-code">{text(viewedAsset['asset_number'])}</span> {text(viewedAsset.name)}{' '}
-                      <span className={`state ${known ? ASSET_TONE[known] : 'tone-neutral'}`}>{known ? t(`p4.status.${known}`) : words(status)}</span>
-                    </h2>
-                    <div className="actions">
-                      <Link className="button secondary" href={assetCardPrintHref(viewedAsset.id)}><Printer size={16} aria-hidden="true" /> {t('acard.print')}</Link>
-                      <button className="button secondary" type="button" onClick={() => setViewing(null)}>{t('p4.view.close')}</button>
+                <RecordDialog recordId={viewedAsset.id} onClose={() => setViewing(null)}>
+                  <section className="panel">
+                    <div className="topbar">
+                      <h2>
+                        <span className="account-code">{text(viewedAsset['asset_number'])}</span> {text(viewedAsset.name)}{' '}
+                        <span className={`state ${known ? ASSET_TONE[known] : 'tone-neutral'}`}>{known ? t(`p4.status.${known}`) : words(status)}</span>
+                      </h2>
+                      <div className="actions">
+                        <Link className="button secondary" href={assetCardPrintHref(viewedAsset.id)}><Printer size={16} aria-hidden="true" /> {t('acard.print')}</Link>
+                      </div>
                     </div>
-                  </div>
-                  <dl className="facts">
-                    <dt>{t('p4.acquisitionDate')}</dt><dd>{text(viewedAsset['acquisition_date']).slice(0, 10)}</dd>
-                    <dt>{t('p4.cost')}</dt><dd>{amount(viewedAsset['acquisition_cost'])}</dd>
-                    <dt>{t('p4.col.depreciation')}</dt><dd>{amount(viewedAsset['accumulated_depreciation'])}</dd>
-                    {Number(viewedAsset['accumulated_impairment'] ?? 0) > 0 && (
-                      <><dt>{t('p4.imp.accumulated')}</dt><dd>{amount(viewedAsset['accumulated_impairment'])}</dd></>
-                    )}
-                    <dt>{t('p4.view.residual')}</dt><dd>{amount(viewedAsset['residual_value'])}</dd>
-                    <dt>{t('p4.bookValue')}</dt><dd>{amount(viewedAsset['current_book_value'])}</dd>
-                    {status === 'DISPOSED' && viewedAsset['disposal_date'] ? (
-                      <>
-                        <dt>{t('p4.view.disposed')}</dt><dd>{text(viewedAsset['disposal_date'])}</dd>
-                        <dt>{t('p4.disp.proceeds')}</dt><dd>{amount(viewedAsset['disposal_proceeds'])}</dd>
-                        <dt>{t('p4.view.gainLoss')}</dt>
-                        <dd>{Number(viewedAsset['disposal_gain_loss']) < 0
-                          ? t('p4.disp.loss', { amount: amount(text(viewedAsset['disposal_gain_loss']).replace('-', '')) })
-                          : t('p4.disp.gain', { amount: amount(viewedAsset['disposal_gain_loss']) })}</dd>
-                      </>
-                    ) : null}
-                  </dl>
-                  <AssetPlacementPanel key={viewedAsset.id} token={token} entityId={entityId} assetId={viewedAsset.id} disposed={status === 'DISPOSED'}
-                    canMove={can(access, 'moveAsset')} canReadEmployees={mayReadPayroll} onMoved={() => void loadData()} />
-                  <AssetUsagePanel key={`usage-${viewedAsset.id}`} token={token} entityId={entityId} assetId={viewedAsset.id} disposed={status === 'DISPOSED'} canRecord={can(access, 'recordAssetUsage')} />
-                  <ImpairmentsList token={token} entityId={entityId} assetId={viewedAsset.id} version={text(viewedAsset['accumulated_impairment'])} />
-                  <AttachmentsPanel token={token} entityId={entityId} ownerType="fixed_asset" ownerId={viewedAsset.id} status={status}
-                    canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-                  <RecordHistory token={token} subjectType="fixed_asset" subjectId={viewedAsset.id} canRead={can(access, 'readAudit')} />
-                </section>
+                    <dl className="facts">
+                      <dt>{t('p4.acquisitionDate')}</dt><dd>{text(viewedAsset['acquisition_date']).slice(0, 10)}</dd>
+                      <dt>{t('p4.cost')}</dt><dd>{amount(viewedAsset['acquisition_cost'])}</dd>
+                      <dt>{t('p4.col.depreciation')}</dt><dd>{amount(viewedAsset['accumulated_depreciation'])}</dd>
+                      {Number(viewedAsset['accumulated_impairment'] ?? 0) > 0 && (
+                        <><dt>{t('p4.imp.accumulated')}</dt><dd>{amount(viewedAsset['accumulated_impairment'])}</dd></>
+                      )}
+                      <dt>{t('p4.view.residual')}</dt><dd>{amount(viewedAsset['residual_value'])}</dd>
+                      <dt>{t('p4.bookValue')}</dt><dd>{amount(viewedAsset['current_book_value'])}</dd>
+                      {status === 'DISPOSED' && viewedAsset['disposal_date'] ? (
+                        <>
+                          <dt>{t('p4.view.disposed')}</dt><dd>{text(viewedAsset['disposal_date'])}</dd>
+                          <dt>{t('p4.disp.proceeds')}</dt><dd>{amount(viewedAsset['disposal_proceeds'])}</dd>
+                          <dt>{t('p4.view.gainLoss')}</dt>
+                          <dd>{Number(viewedAsset['disposal_gain_loss']) < 0
+                            ? t('p4.disp.loss', { amount: amount(text(viewedAsset['disposal_gain_loss']).replace('-', '')) })
+                            : t('p4.disp.gain', { amount: amount(viewedAsset['disposal_gain_loss']) })}</dd>
+                        </>
+                      ) : null}
+                    </dl>
+                    <AssetPlacementPanel key={viewedAsset.id} token={token} entityId={entityId} assetId={viewedAsset.id} disposed={status === 'DISPOSED'}
+                      canMove={can(access, 'moveAsset')} canReadEmployees={mayReadPayroll} onMoved={() => void loadData()} />
+                    <AssetUsagePanel key={`usage-${viewedAsset.id}`} token={token} entityId={entityId} assetId={viewedAsset.id} disposed={status === 'DISPOSED'} canRecord={can(access, 'recordAssetUsage')} />
+                    <ImpairmentsList token={token} entityId={entityId} assetId={viewedAsset.id} version={text(viewedAsset['accumulated_impairment'])} />
+                    <AttachmentsPanel token={token} entityId={entityId} ownerType="fixed_asset" ownerId={viewedAsset.id} status={status}
+                      canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+                    <RecordHistory token={token} subjectType="fixed_asset" subjectId={viewedAsset.id} canRead={can(access, 'readAudit')} />
+                  </section>
+                </RecordDialog>
               );
             })()}
             <section className="panel">

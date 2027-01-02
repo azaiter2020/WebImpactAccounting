@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
+import { JournalWindow } from '../components/JournalWindow';
 import { LocaleProvider } from '../components/LocaleProvider';
 import { PageTitle } from '../components/PageTitle';
 import { SessionProvider } from '../components/SessionProvider';
@@ -22,7 +23,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const theme = themeOr(chosen.get(THEME_COOKIE)?.value);
   return (
     <html lang={locale} dir={dirOf(locale)} data-theme={theme}>
-      <body><PageTitle /><ThemeProvider initial={theme}><LocaleProvider initial={locale}><SessionProvider>{children}</SessionProvider></LocaleProvider></ThemeProvider></body>
+      <body><PageTitle /><ThemeProvider initial={theme}><LocaleProvider initial={locale}><SessionProvider>{children}<JournalWindow /></SessionProvider></LocaleProvider></ThemeProvider></body>
     </html>
   );
 }

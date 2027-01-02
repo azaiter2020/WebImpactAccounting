@@ -1,12 +1,12 @@
 'use client';
 
-import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { errorText } from '../lib/api-error';
 import { formatAmount } from '../lib/amounts';
 import type { Kind } from '../lib/ar-ap';
 import { listOpenLines, type OpenOrderLine } from '../lib/orders';
+import { RecordDialog } from './RecordDialog';
 
 const quantity = (value: string) => formatAmount(value, 4).replace(/\.?0+$/, '');
 
@@ -36,62 +36,63 @@ export function OrderBookPanel({ kind, token, entityId, today, onOpen, onClose }
   const sales = kind === 'ar';
   const late = book?.lines.filter((l) => (l.daysLate ?? 0) > 0).length ?? 0;
   return (
-    <section className="panel" aria-labelledby="obook-title">
-      <div className="topbar">
-        <h2 id="obook-title">{t(`obook.${kind}.title`)}</h2>
-        <div className="actions">
-          <div className="inline-form">
-            <label htmlFor="obook-as-of">{t('obook.asOf')}</label>
-            <input id="obook-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+    <RecordDialog onClose={onClose}>
+      <section className="panel" aria-labelledby="obook-title">
+        <div className="topbar">
+          <h2 id="obook-title">{t(`obook.${kind}.title`)}</h2>
+          <div className="actions">
+            <div className="inline-form">
+              <label htmlFor="obook-as-of">{t('obook.asOf')}</label>
+              <input id="obook-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+            </div>
           </div>
-          <button type="button" className="icon-button" onClick={onClose} aria-label={t('inv.close')}><X size={18} aria-hidden="true" /></button>
         </div>
-      </div>
-      <p className="muted">{t(`obook.${kind}.intro`)}</p>
-      {error && <p className="error" role="alert">{error}</p>}
-      {book && book.lines.length === 0 && <p className="empty">{t(`obook.${kind}.none`)}</p>}
-      {book && book.lines.length > 0 && (
-        <>
-          <p className="muted" role="status">{t('obook.summary', { n: book.lines.length, late })}</p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>{t('obook.due')}</th><th>{t('obook.order')}</th><th>{t(`inv.${kind}.party`)}</th><th>{t('ord.item')}</th><th>{t('obook.warehouse')}</th>
-                  <th className="number">{t('obook.ordered')}</th><th className="number">{t(`obook.${kind}.moved`)}</th>
-                  <th className="number">{t(`obook.${kind}.remaining`)}</th><th className="number">{t('obook.value')}</th>
-                  {sales && <th className="number">{t('obook.available')}</th>}
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {book.lines.map((l) => (
-                  <tr key={`${l.orderId}-${l.lineNumber}`}>
-                    <td className="nowrap"><bdi>{l.deliveryDate ?? '—'}</bdi></td>
-                    <td><button type="button" className="link" onClick={() => onOpen(l.orderId)}><bdi>{l.orderNumber}</bdi></button></td>
-                    <td>{l.partyName}</td>
-                    <td><span className="account-code">{l.itemCode}</span> {l.itemName}</td>
-                    <td>{l.warehouseCode ?? '—'}</td>
-                    <td className="number">{quantity(l.ordered)}</td>
-                    <td className="number">{quantity(l.moved)}</td>
-                    <td className="number"><strong>{quantity(l.remaining)}</strong></td>
-                    <td className="number nowrap">{formatAmount(l.remainingValue)} {l.currency}</td>
-                    {sales && <td className="number">{quantity(l.available ?? '0')}</td>}
-                    <td className="nowrap">
-                      {(l.daysLate ?? 0) > 0 && (
-                        <span className="state tone-danger">{l.daysLate === 1 ? t('obook.lateOne') : t('obook.lateMany', { n: l.daysLate! })}</span>
-                      )}
-                      {sales && l.covered === false && <> <span className="state tone-warning">{t('obook.short')}</span></>}
-                      {sales && l.covered === true && <> <span className="state tone-success">{t('obook.covered')}</span></>}
-                    </td>
+        <p className="muted">{t(`obook.${kind}.intro`)}</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        {book && book.lines.length === 0 && <p className="empty">{t(`obook.${kind}.none`)}</p>}
+        {book && book.lines.length > 0 && (
+          <>
+            <p className="muted" role="status">{t('obook.summary', { n: book.lines.length, late })}</p>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('obook.due')}</th><th>{t('obook.order')}</th><th>{t(`inv.${kind}.party`)}</th><th>{t('ord.item')}</th><th>{t('obook.warehouse')}</th>
+                    <th className="number">{t('obook.ordered')}</th><th className="number">{t(`obook.${kind}.moved`)}</th>
+                    <th className="number">{t(`obook.${kind}.remaining`)}</th><th className="number">{t('obook.value')}</th>
+                    {sales && <th className="number">{t('obook.available')}</th>}
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {book.truncated && <p className="muted">{t('obook.truncated')}</p>}
-        </>
-      )}
-    </section>
+                </thead>
+                <tbody>
+                  {book.lines.map((l) => (
+                    <tr key={`${l.orderId}-${l.lineNumber}`}>
+                      <td className="nowrap"><bdi>{l.deliveryDate ?? '—'}</bdi></td>
+                      <td><button type="button" className="link" onClick={() => onOpen(l.orderId)}><bdi>{l.orderNumber}</bdi></button></td>
+                      <td>{l.partyName}</td>
+                      <td><span className="account-code">{l.itemCode}</span> {l.itemName}</td>
+                      <td>{l.warehouseCode ?? '—'}</td>
+                      <td className="number">{quantity(l.ordered)}</td>
+                      <td className="number">{quantity(l.moved)}</td>
+                      <td className="number"><strong>{quantity(l.remaining)}</strong></td>
+                      <td className="number nowrap">{formatAmount(l.remainingValue)} {l.currency}</td>
+                      {sales && <td className="number">{quantity(l.available ?? '0')}</td>}
+                      <td className="nowrap">
+                        {(l.daysLate ?? 0) > 0 && (
+                          <span className="state tone-danger">{l.daysLate === 1 ? t('obook.lateOne') : t('obook.lateMany', { n: l.daysLate! })}</span>
+                        )}
+                        {sales && l.covered === false && <> <span className="state tone-warning">{t('obook.short')}</span></>}
+                        {sales && l.covered === true && <> <span className="state tone-success">{t('obook.covered')}</span></>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {book.truncated && <p className="muted">{t('obook.truncated')}</p>}
+          </>
+        )}
+      </section>
+    </RecordDialog>
   );
 }

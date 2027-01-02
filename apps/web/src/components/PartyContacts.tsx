@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Star, Trash2, X } from 'lucide-react';
+import { Plus, Star, Trash2 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { errorText } from '../lib/api-error';
 import type { Kind } from '../lib/ar-ap';
@@ -13,6 +13,7 @@ import { ConfirmButton } from './ConfirmButton';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
+import { RecordDialog } from './RecordDialog';
 
 /** The people to deal with at one customer or supplier: listed for anyone who reads them, changed by those who edit the party. */
 export function PartyContactsPanel({ token, entityId, kind, party, canEdit, onClose }: {
@@ -77,77 +78,78 @@ export function PartyContactsPanel({ token, entityId, kind, party, canEdit, onCl
   );
 
   return (
-    <section className="panel" aria-labelledby="pcon-title">
-      <div className="panel-head">
-        <h2 id="pcon-title">{t('pcon.title', { code: party.code, name: party.name })}</h2>
-        <div className="actions">
-          {canEdit && (
-            <button className="button" type="button" onClick={() => { setForm({ id: null, f: blankContact((contacts ?? []).length === 0) }); setProblem(''); setMessage(''); }}>
-              <Plus size={16} aria-hidden="true" /> {t('pcon.add')}
-            </button>
-          )}
-          <button className="button secondary" type="button" onClick={onClose}><X size={16} aria-hidden="true" /> {t('pr.close')}</button>
+    <RecordDialog onClose={onClose}>
+      <section className="panel" aria-labelledby="pcon-title">
+        <div className="panel-head">
+          <h2 id="pcon-title">{t('pcon.title', { code: party.code, name: party.name })}</h2>
+          <div className="actions">
+            {canEdit && (
+              <button className="button" type="button" onClick={() => { setForm({ id: null, f: blankContact((contacts ?? []).length === 0) }); setProblem(''); setMessage(''); }}>
+                <Plus size={16} aria-hidden="true" /> {t('pcon.add')}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-      <p className="muted">{t('pcon.intro')}</p>
-      <ScreenMessage ok text={message} />
-      <ScreenMessage text={error} />
+        <p className="muted">{t('pcon.intro')}</p>
+        <ScreenMessage ok text={message} />
+        <ScreenMessage text={error} />
 
-      {form && (
-        <FormDialog title={form.id ? t('pcon.changeTitle') : t('pcon.add')} onClose={() => { setForm(null); setProblem(''); }}>
-          <form className="form" noValidate onSubmit={(e) => void save(e)} aria-label={form.id ? t('pcon.changeTitle') : t('pcon.add')}>
-            {field('name', t('pcon.name'), { maxLength: 200 })}
-            {field('jobTitle', t('pcon.jobTitle'), { maxLength: 200 })}
-            {field('email', t('pcon.email'), { type: 'email', dir: 'ltr', maxLength: 254 })}
-            {field('phone', t('pcon.phone'), { dir: 'ltr', maxLength: 50 })}
-            {field('note', t('pcon.note'), { maxLength: 500 })}
-            <div className="field full-line">
-              <label htmlFor="pcon-primary">
-                <input id="pcon-primary" type="checkbox" checked={form.f.isPrimary} onChange={(e) => setForm({ ...form, f: { ...form.f, isPrimary: e.target.checked } })} /> {t('pcon.primary')}
-              </label>
-              <span className="muted">{t('pcon.primaryNote')}</span>
-            </div>
-            <FormProblem problem={problem} form="pcon" className="warning-text full-line" />
-            <div className="actions">
-              <button className="button" type="submit" disabled={busy}>{t('pcon.save')}</button>
-              <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('p4.cancel')}</button>
-            </div>
-          </form>
-        </FormDialog>
-      )}
+        {form && (
+          <FormDialog title={form.id ? t('pcon.changeTitle') : t('pcon.add')} onClose={() => { setForm(null); setProblem(''); }}>
+            <form className="form" noValidate onSubmit={(e) => void save(e)} aria-label={form.id ? t('pcon.changeTitle') : t('pcon.add')}>
+              {field('name', t('pcon.name'), { maxLength: 200 })}
+              {field('jobTitle', t('pcon.jobTitle'), { maxLength: 200 })}
+              {field('email', t('pcon.email'), { type: 'email', dir: 'ltr', maxLength: 254 })}
+              {field('phone', t('pcon.phone'), { dir: 'ltr', maxLength: 50 })}
+              {field('note', t('pcon.note'), { maxLength: 500 })}
+              <div className="field full-line">
+                <label htmlFor="pcon-primary">
+                  <input id="pcon-primary" type="checkbox" checked={form.f.isPrimary} onChange={(e) => setForm({ ...form, f: { ...form.f, isPrimary: e.target.checked } })} /> {t('pcon.primary')}
+                </label>
+                <span className="muted">{t('pcon.primaryNote')}</span>
+              </div>
+              <FormProblem problem={problem} form="pcon" className="warning-text full-line" />
+              <div className="actions">
+                <button className="button" type="submit" disabled={busy}>{t('pcon.save')}</button>
+                <button className="button secondary" type="button" onClick={() => { setForm(null); setProblem(''); }}>{t('p4.cancel')}</button>
+              </div>
+            </form>
+          </FormDialog>
+        )}
 
-      {contacts && contacts.length === 0 && <p className="muted">{t('pcon.none')}</p>}
-      {contacts && contacts.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>{t('pcon.name')}</th><th>{t('pcon.jobTitle')}</th><th>{t('pcon.email')}</th><th>{t('pcon.phone')}</th>
-              {canEdit && <th><span className="visually-hidden">{t('p4.disp.actions')}</span></th>}</tr></thead>
-            <tbody>
-              {contacts.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <strong className="cell-title">{c.name}</strong>
-                    {c.isPrimary && <span className="state tone-success"><Star size={12} aria-hidden="true" /> {t('pcon.main')}</span>}
-                    {c.note && <div className="muted">{c.note}</div>}
-                  </td>
-                  <td>{c.jobTitle ?? ''}</td>
-                  <td>{c.email ? <a href={`mailto:${c.email}`} dir="ltr">{c.email}</a> : ''}</td>
-                  <td>{c.phone ? <a href={`tel:${c.phone.replace(/[^\d+]/g, '')}`} dir="ltr">{c.phone}</a> : ''}</td>
-                  {canEdit && (
-                    <td className="nowrap row-actions">
-                      <button className="button secondary small" type="button" disabled={busy} onClick={() => { setForm({ id: c.id, f: contactForm(c) }); setProblem(''); setMessage(''); }}>{t('pcon.change')}</button>
-                      <ConfirmButton className="button secondary small" disabled={busy} label={t('pcon.remove', { name: c.name })}
-                        question={t('mem.removeAsk', { name: c.name })} onConfirm={() => void remove(c)}>
-                        <Trash2 size={14} aria-hidden="true" />
-                      </ConfirmButton>
+        {contacts && contacts.length === 0 && <p className="muted">{t('pcon.none')}</p>}
+        {contacts && contacts.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>{t('pcon.name')}</th><th>{t('pcon.jobTitle')}</th><th>{t('pcon.email')}</th><th>{t('pcon.phone')}</th>
+                {canEdit && <th><span className="visually-hidden">{t('p4.disp.actions')}</span></th>}</tr></thead>
+              <tbody>
+                {contacts.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <strong className="cell-title">{c.name}</strong>
+                      {c.isPrimary && <span className="state tone-success"><Star size={12} aria-hidden="true" /> {t('pcon.main')}</span>}
+                      {c.note && <div className="muted">{c.note}</div>}
                     </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+                    <td>{c.jobTitle ?? ''}</td>
+                    <td>{c.email ? <a href={`mailto:${c.email}`} dir="ltr">{c.email}</a> : ''}</td>
+                    <td>{c.phone ? <a href={`tel:${c.phone.replace(/[^\d+]/g, '')}`} dir="ltr">{c.phone}</a> : ''}</td>
+                    {canEdit && (
+                      <td className="nowrap row-actions">
+                        <button className="button secondary small" type="button" disabled={busy} onClick={() => { setForm({ id: c.id, f: contactForm(c) }); setProblem(''); setMessage(''); }}>{t('pcon.change')}</button>
+                        <ConfirmButton className="button secondary small" disabled={busy} label={t('pcon.remove', { name: c.name })}
+                          question={t('mem.removeAsk', { name: c.name })} onConfirm={() => void remove(c)}>
+                          <Trash2 size={14} aria-hidden="true" />
+                        </ConfirmButton>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </RecordDialog>
   );
 }

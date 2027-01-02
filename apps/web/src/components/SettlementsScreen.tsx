@@ -13,7 +13,7 @@ import { ChequeBouncePanel } from './ChequeBouncePanel';
 import { EmptyState } from './EmptyState';
 import { LoadProblem } from './LoadProblem';
 import { useLocale } from './LocaleProvider';
-import { useShownRecord } from './useShownRecord';
+import { RecordDialog } from './RecordDialog';
 import { PartyHoldNote } from './PartyHold';
 import { PageHeader } from './PageHeader';
 import { can } from '../lib/access';
@@ -70,7 +70,6 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
   const [missingAccounts, setMissingAccounts] = useState(false);
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<Settlement | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   // The list's paperclip count follows uploads and removals in the open record's files panel.
   const openId = selected?.id ?? null;
   const countFiles = useCallback((count: number) => setSettlements((rows) => withFileCount(rows, openId, count)), [openId]);
@@ -376,77 +375,78 @@ export function SettlementsScreen({ kind }: { kind: Kind }) {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel">
-            <div className="topbar">
-              <h2>{tr(`set.${kind}.title`, { number: selected.number })} {selected.bounce
-                ? <span className="state tone-danger">{tr(RETURN_WORDS[kind].state)}</span>
-                : <span className="state tone-success">{tr('set.posted')}</span>}</h2>
-              <div className="actions">
-                {selected.paymentMethod !== OPENING_METHOD && (
-                  <Link className="button secondary" href={receiptPrintHref(selected.id, kind)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
-                )}
-                <button className="button secondary" type="button" onClick={() => setSelected(null)}>{tr('inv.close')}</button>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel">
+              <div className="topbar">
+                <h2>{tr(`set.${kind}.title`, { number: selected.number })} {selected.bounce
+                  ? <span className="state tone-danger">{tr(RETURN_WORDS[kind].state)}</span>
+                  : <span className="state tone-success">{tr('set.posted')}</span>}</h2>
+                <div className="actions">
+                  {selected.paymentMethod !== OPENING_METHOD && (
+                    <Link className="button secondary" href={receiptPrintHref(selected.id, kind)}><Printer size={16} aria-hidden="true" /> {tr('print.open')}</Link>
+                  )}
+                </div>
               </div>
-            </div>
-            <dl className="facts">
-              <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.partyName}</dd>
-              <dt>{tr('set.date')}</dt><dd>{selected.date}</dd>
-              <dt>{tr('set.amount')}</dt><dd>{formatAmount(selected.amount)} {selected.currency}</dd>
-              {selected.currency !== baseCurrency && selected.exchangeRate && (<><dt>{tr('set.rate')}</dt><dd>{selected.exchangeRate}</dd></>)}
-              <dt>{tr('set.method')}</dt><dd>{paymentMethodLabel(selected.paymentMethod, locale)}</dd>
-              {selected.reference && (<><dt>{tr('set.reference')}</dt><dd>{selected.reference}</dd></>)}
-              {selected.cheque && (<><dt>{tr('chq.cheque')}</dt><dd><bdi>{chequeText(selected.cheque, tr)}</bdi></dd></>)}
-              {selected.bounce && (<><dt>{tr(RETURN_WORDS[kind].state)}</dt><dd>
-                <bdi>{selected.bounce.date}</bdi>{selected.bounce.reason ? ` · ${selected.bounce.reason}` : ''}
-                {selected.bounce.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.bounce.journalId)}`}>{selected.bounce.number}</Link></>}
-              </dd></>)}
-              {selected.cashAccount && (<><dt>{tr(`set.${kind}.cashAccount`)}</dt><dd><span className="account-code">{selected.cashAccount.code}</span> {selected.cashAccount.name}</dd></>)}
-              <dt>{tr('set.onAccount')}</dt><dd>{formatAmount(selected.unapplied)} {selected.currency}</dd>
-              {Number(selected.realizedFx) !== 0 && (<><dt>{tr('set.realized')}</dt><dd>{gainOrLoss(selected.realizedFx, baseCurrency, tr)}</dd></>)}
-              <dt>{tr('set.settles')}</dt>
-              <dd>
-                {selected.allocations.length === 0 ? tr('set.noAllocations') : (
-                  <ul className="history">
-                    {selected.allocations.map((a) => (
-                      <li key={a.invoiceId}>
-                        {a.invoiceNumber}: {formatAmount(a.amount)} {selected.currency}
-                        {Number(a.realizedFx) !== 0 && ` · ${gainOrLoss(a.realizedFx, baseCurrency, tr)}`}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </dd>
-              {selected.journalId && (<><dt>{tr('set.journal')}</dt><dd><Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('set.openJournal')}</Link></dd></>)}
-            </dl>
-            {entityId && allowCreate && selected.cheque && !selected.bounce && (
-              <ChequeBouncePanel kind={kind} token={token} entityId={entityId} receipt={{ id: selected.id, number: selected.number, date: selected.date }}
-                onBounced={async (invoices) => {
-                  const page = await listSettlements(token, entityId, kind, null, fetch, { files });
-                  setSettlements(page.settlements);
-                  setNextCursor(page.nextCursor);
-                  const fresh = page.settlements.find((s) => s.id === selected.id);
-                  if (fresh) setSelected(fresh);
-                  setNotice(tr(RETURN_WORDS[kind].done, { number: selected.number, count: invoices }));
-                }} />
-            )}
-            {entityId && (
-              <RefundPanel kind={kind} token={token} entityId={entityId} baseCurrency={baseCurrency} canRefund={allowCreate}
-                source={{ type: 'SETTLEMENT', id: selected.id, number: selected.number, date: selected.date, currency: selected.currency, available: selected.unapplied }}
-                label={tr(kind === 'ar' ? 'apl.receipt' : 'apl.payment', { number: selected.number })}
-                onRefunded={async () => {
-                  const page = await listSettlements(token, entityId, kind, null, fetch, { files });
-                  setSettlements(page.settlements);
-                  setNextCursor(page.nextCursor);
-                  const fresh = page.settlements.find((s) => s.id === selected.id);
-                  if (fresh) setSelected(fresh);
-                }} />
-            )}
-            {entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} ownerId={selected.id} onCount={countFiles} status="POSTED"
-                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-            )}
-            <RecordHistory token={token} subjectType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
-          </section>
+              <dl className="facts">
+                <dt>{tr(`inv.${kind}.party`)}</dt><dd>{selected.partyName}</dd>
+                <dt>{tr('set.date')}</dt><dd>{selected.date}</dd>
+                <dt>{tr('set.amount')}</dt><dd>{formatAmount(selected.amount)} {selected.currency}</dd>
+                {selected.currency !== baseCurrency && selected.exchangeRate && (<><dt>{tr('set.rate')}</dt><dd>{selected.exchangeRate}</dd></>)}
+                <dt>{tr('set.method')}</dt><dd>{paymentMethodLabel(selected.paymentMethod, locale)}</dd>
+                {selected.reference && (<><dt>{tr('set.reference')}</dt><dd>{selected.reference}</dd></>)}
+                {selected.cheque && (<><dt>{tr('chq.cheque')}</dt><dd><bdi>{chequeText(selected.cheque, tr)}</bdi></dd></>)}
+                {selected.bounce && (<><dt>{tr(RETURN_WORDS[kind].state)}</dt><dd>
+                  <bdi>{selected.bounce.date}</bdi>{selected.bounce.reason ? ` · ${selected.bounce.reason}` : ''}
+                  {selected.bounce.journalId && <> · <Link href={`/journals?id=${encodeURIComponent(selected.bounce.journalId)}`}>{selected.bounce.number}</Link></>}
+                </dd></>)}
+                {selected.cashAccount && (<><dt>{tr(`set.${kind}.cashAccount`)}</dt><dd><span className="account-code">{selected.cashAccount.code}</span> {selected.cashAccount.name}</dd></>)}
+                <dt>{tr('set.onAccount')}</dt><dd>{formatAmount(selected.unapplied)} {selected.currency}</dd>
+                {Number(selected.realizedFx) !== 0 && (<><dt>{tr('set.realized')}</dt><dd>{gainOrLoss(selected.realizedFx, baseCurrency, tr)}</dd></>)}
+                <dt>{tr('set.settles')}</dt>
+                <dd>
+                  {selected.allocations.length === 0 ? tr('set.noAllocations') : (
+                    <ul className="history">
+                      {selected.allocations.map((a) => (
+                        <li key={a.invoiceId}>
+                          {a.invoiceNumber}: {formatAmount(a.amount)} {selected.currency}
+                          {Number(a.realizedFx) !== 0 && ` · ${gainOrLoss(a.realizedFx, baseCurrency, tr)}`}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </dd>
+                {selected.journalId && (<><dt>{tr('set.journal')}</dt><dd><Link href={`/journals?id=${encodeURIComponent(selected.journalId)}`}>{tr('set.openJournal')}</Link></dd></>)}
+              </dl>
+              {entityId && allowCreate && selected.cheque && !selected.bounce && (
+                <ChequeBouncePanel kind={kind} token={token} entityId={entityId} receipt={{ id: selected.id, number: selected.number, date: selected.date }}
+                  onBounced={async (invoices) => {
+                    const page = await listSettlements(token, entityId, kind, null, fetch, { files });
+                    setSettlements(page.settlements);
+                    setNextCursor(page.nextCursor);
+                    const fresh = page.settlements.find((s) => s.id === selected.id);
+                    if (fresh) setSelected(fresh);
+                    setNotice(tr(RETURN_WORDS[kind].done, { number: selected.number, count: invoices }));
+                  }} />
+              )}
+              {entityId && (
+                <RefundPanel kind={kind} token={token} entityId={entityId} baseCurrency={baseCurrency} canRefund={allowCreate}
+                  source={{ type: 'SETTLEMENT', id: selected.id, number: selected.number, date: selected.date, currency: selected.currency, available: selected.unapplied }}
+                  label={tr(kind === 'ar' ? 'apl.receipt' : 'apl.payment', { number: selected.number })}
+                  onRefunded={async () => {
+                    const page = await listSettlements(token, entityId, kind, null, fetch, { files });
+                    setSettlements(page.settlements);
+                    setNextCursor(page.nextCursor);
+                    const fresh = page.settlements.find((s) => s.id === selected.id);
+                    if (fresh) setSelected(fresh);
+                  }} />
+              )}
+              {entityId && (
+                <AttachmentsPanel token={token} entityId={entityId} ownerType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} ownerId={selected.id} onCount={countFiles} status="POSTED"
+                  canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+              )}
+              <RecordHistory token={token} subjectType={kind === 'ar' ? 'ar_receipt' : 'ap_payment'} subjectId={selected.id} canRead={can(access, 'readAudit')} />
+            </section>
+          </RecordDialog>
         )}
 
         <section className="panel">

@@ -65,7 +65,8 @@ test('a lead is added in a window, numbered by itself, and the list hides those 
   await dialog.getByLabel('Company or person').fill('Tyre Hotel');
   await dialog.getByLabel('How they found us').selectOption('EVENT');
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog).toHaveCount(0);
+  // The form gives way to the lead it added.
+  await expect(page.getByRole('dialog', { name: 'New lead' })).toHaveCount(0);
   expect(saved[0]).toMatchObject({ method: 'POST', path: 'leads', body: { name: 'Tyre Hotel', number: '', source: 'EVENT', status: 'NEW' } });
   app.expectAllPublished();
 });
@@ -77,7 +78,7 @@ test('a lead is made a customer, and a call on it is marked done', async ({ page
   await expect(page.getByText('Ring back about the date: done.')).toBeVisible();
   expect(saved[0]).toMatchObject({ method: 'PUT', path: `activities/${CALL}`, body: { done: true, day: '2026-12-10' } });
   await page.getByRole('button', { name: 'Make a customer' }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog').last();
   await expect(dialog.getByLabel('Customer code')).toHaveAttribute('placeholder', 'C000002');
   await dialog.getByRole('button', { name: 'Make a customer' }).click();
   await expect(page.getByText('Lead L-000001 is now customer C000002 Byblos Inn.')).toBeVisible();
@@ -91,7 +92,7 @@ test('a follow-up is planned on an opportunity', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'OP-000001 Kitchen equipment' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Q-000001' })).toBeVisible();
   await page.getByRole('button', { name: 'Plan a follow-up' }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: 'Plan a follow-up' });
   await dialog.getByLabel('In a few words').fill('Send the new price');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);

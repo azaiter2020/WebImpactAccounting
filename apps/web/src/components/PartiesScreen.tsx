@@ -37,6 +37,7 @@ import {
 } from '../lib/parties';
 import { useLoads } from '../lib/use-loads';
 import { FormProblem } from './FormProblem';
+import { RecordDialog } from './RecordDialog';
 
 /** Customers (kind 'ar') or suppliers (kind 'ap'): the list, a new one, and editing one. */
 export function PartiesScreen({ kind }: { kind: Kind }) {
@@ -346,15 +347,16 @@ export function PartiesScreen({ kind }: { kind: Kind }) {
         )}
 
         {holding && token && entityId && (
-          <section className="panel no-print">
-            <h2>{holding.code} · {locale === 'ar' && holding.name_ar ? holding.name_ar : holding.name}</h2>
-            <PartyHold key={holding.id} token={token} entityId={entityId} kind={kind} record={holding} canHold={canHold}
-              onChanged={(changed, text) => {
-                setRecords((all) => all.map((r) => (r.id === changed.id ? changed : r)));
-                setMessage({ text, ok: true });
-              }} />
-            <div className="actions"><button className="button secondary" type="button" onClick={() => setHoldOfId(null)}>{t('party.cancel')}</button></div>
-          </section>
+          <RecordDialog recordId={holding.id} onClose={() => setHoldOfId(null)}>
+            <section className="panel no-print">
+              <h2>{holding.code} · {locale === 'ar' && holding.name_ar ? holding.name_ar : holding.name}</h2>
+              <PartyHold key={holding.id} token={token} entityId={entityId} kind={kind} record={holding} canHold={canHold}
+                onChanged={(changed, text) => {
+                  setRecords((all) => all.map((r) => (r.id === changed.id ? changed : r)));
+                  setMessage({ text, ok: true });
+                }} />
+            </section>
+          </RecordDialog>
         )}
 
         {contactsOf && entityId && (

@@ -22,6 +22,7 @@ import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
 import { NewCalculatedRun, RUN_TONE, RunView, type RunStatus } from './PayrollRun';
 import { EmployeeEditor } from './PayrollSetup';
+import { RecordDialog } from './RecordDialog';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 type Notify = (text: string, ok: boolean) => void;
@@ -202,8 +203,10 @@ export function EmployeesPanel({ token, entityId, notify, onChanged, employees, 
         </div>
       )}
       {open && (
-        <EmployeeEditor key={open} token={token} entityId={entityId} notify={notify} onChanged={onChanged} employeeId={open}
-          canManage={canManage} canManageItems={canManageItems} onClose={() => setOpen(null)} />
+        <RecordDialog recordId={open} onClose={() => setOpen(null)}>
+          <EmployeeEditor key={open} token={token} entityId={entityId} notify={notify} onChanged={onChanged} employeeId={open}
+            canManage={canManage} canManageItems={canManageItems} />
+        </RecordDialog>
       )}
     </section>
   );
@@ -397,8 +400,10 @@ export function RunsPanel(props: Common & {
       {creating === 'typed' && <RunEditor {...props} employees={active} onCreated={opened} onClose={() => setCreating(null)} />}
       {payingRun && <PayForm {...props} run={payingRun} chart={chart} onClose={() => setPaying(null)} />}
       {viewing && (
-        <RunView key={viewing} {...props} runId={viewing} employees={all} userId={userId} canRun={canRun} canApprove={canApprove} canPay={canPay}
-          onPay={(id) => setPaying(id)} onClose={() => setViewing(null)} />
+        <RecordDialog recordId={viewing} onClose={() => setViewing(null)}>
+          <RunView key={viewing} {...props} runId={viewing} employees={all} userId={userId} canRun={canRun} canApprove={canApprove} canPay={canPay}
+            onPay={(id) => setPaying(id)} onClose={() => setViewing(null)} />
+        </RecordDialog>
       )}
       {runs && runs.length === 0 && <EmptyState icon={Banknote} title={t('pay.run.none')}>{t('pay.run.noneBody')}</EmptyState>}
       {runs && runs.length > 0 && (

@@ -10,7 +10,7 @@ import { EmptyState } from '../../../components/EmptyState';
 import { LayoutEditor } from '../../../components/LayoutEditor';
 import { LoadProblem } from '../../../components/LoadProblem';
 import { useLocale } from '../../../components/LocaleProvider';
-import { useShownRecord } from '../../../components/useShownRecord';
+import { RecordDialog } from '../../../components/RecordDialog';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { useSession } from '../../../components/SessionProvider';
@@ -92,7 +92,6 @@ export default function CustomStatementsPage() {
   const [layouts, setLayouts] = useState<LayoutSummary[] | null>(null);
   const [periods, setPeriods] = useState<PeriodChoice[]>([]);
   const [selected, setSelected] = useState<LayoutSummary | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<{ form: LayoutForm; isNew: boolean; asTemplate: boolean } | null>(null);
   const [options, setOptions] = useState<RunOptions>({ periodId: '', date: '', yearToDate: false, compareTo: '' });
   const [report, setReport] = useState<LayoutReport | null>(null);
@@ -309,90 +308,92 @@ export default function CustomStatementsPage() {
         </section>
 
         {selected && (
-          <section ref={recordPanel} className="panel">
-            <div className="panel-head">
-              <h2>{localized(selected.name, selected.nameAr, locale)} <span className="muted">· {statementLabel(selected.statement, locale)}{report ? ` · ${dates} · ${report.currency}` : ''}</span></h2>
-            </div>
-            {session?.entityName && <p className="print-only muted"><bdi>{session.entityName}</bdi></p>}
-            <div className="report-options no-print">
-              {selected.statement === 'BALANCE_SHEET' ? (
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel">
+              <div className="panel-head">
+                <h2>{localized(selected.name, selected.nameAr, locale)} <span className="muted">· {statementLabel(selected.statement, locale)}{report ? ` · ${dates} · ${report.currency}` : ''}</span></h2>
+              </div>
+              {session?.entityName && <p className="print-only muted"><bdi>{session.entityName}</bdi></p>}
+              <div className="report-options no-print">
+                {selected.statement === 'BALANCE_SHEET' ? (
+                  <div className="field">
+                    <label htmlFor="cs-date">{t('cs.asOf')}</label>
+                    <input id="cs-date" type="date" value={options.date} onChange={(e) => setOptions({ ...options, date: e.target.value })} />
+                  </div>
+                ) : null}
                 <div className="field">
-                  <label htmlFor="cs-date">{t('cs.asOf')}</label>
-                  <input id="cs-date" type="date" value={options.date} onChange={(e) => setOptions({ ...options, date: e.target.value })} />
+                  <label htmlFor="cs-period">{selected.statement === 'BALANCE_SHEET' ? t('cs.orEndOf') : t('cs.fiscalPeriod')}</label>
+                  <select id="cs-period" value={options.periodId} onChange={(e) => setOptions({ ...options, periodId: e.target.value })}>
+                    {periods.length === 0 && <option value="">{t('cs.noPeriod')}</option>}
+                    {periods.map((p) => <option key={p.id} value={p.id}>{periodLabel(p, locale)}</option>)}
+                  </select>
                 </div>
-              ) : null}
-              <div className="field">
-                <label htmlFor="cs-period">{selected.statement === 'BALANCE_SHEET' ? t('cs.orEndOf') : t('cs.fiscalPeriod')}</label>
-                <select id="cs-period" value={options.periodId} onChange={(e) => setOptions({ ...options, periodId: e.target.value })}>
-                  {periods.length === 0 && <option value="">{t('cs.noPeriod')}</option>}
-                  {periods.map((p) => <option key={p.id} value={p.id}>{periodLabel(p, locale)}</option>)}
-                </select>
+                <div className="field">
+                  <label htmlFor="cs-compare">{t('cs.compareWith')}</label>
+                  <select id="cs-compare" value={options.compareTo} onChange={(e) => setOptions({ ...options, compareTo: e.target.value as CompareTo })}>
+                    <option value="">{t('cs.nothing')}</option>
+                    {compareChoices.map((c) => <option key={c} value={c}>{compareLabel(c, locale)}</option>)}
+                  </select>
+                </div>
+                {selected.statement !== 'BALANCE_SHEET' && (
+                  <label className="check-label"><input type="checkbox" checked={options.yearToDate} onChange={(e) => setOptions({ ...options, yearToDate: e.target.checked })} /> {t('cs.ytd')}</label>
+                )}
+                <button type="button" className="button" disabled={busy || (!options.periodId && !options.date)} onClick={() => void run()}><Play size={16} aria-hidden="true" /> {t('cs.run')}</button>
+                {mayRun && <button type="button" className="button secondary" disabled={busy || (!options.periodId && !options.date)} onClick={() => void keepRun()}><Save size={16} aria-hidden="true" /> {t('cs.runSave')}</button>}
+                <button type="button" className="button secondary" disabled={!report} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> {t('report.print')}</button>
               </div>
-              <div className="field">
-                <label htmlFor="cs-compare">{t('cs.compareWith')}</label>
-                <select id="cs-compare" value={options.compareTo} onChange={(e) => setOptions({ ...options, compareTo: e.target.value as CompareTo })}>
-                  <option value="">{t('cs.nothing')}</option>
-                  {compareChoices.map((c) => <option key={c} value={c}>{compareLabel(c, locale)}</option>)}
-                </select>
-              </div>
-              {selected.statement !== 'BALANCE_SHEET' && (
-                <label className="check-label"><input type="checkbox" checked={options.yearToDate} onChange={(e) => setOptions({ ...options, yearToDate: e.target.checked })} /> {t('cs.ytd')}</label>
+
+              {report && (
+                <div className="report-body">
+                  {!report.complete && (
+                    <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> {report.columns ? t('cs.unmappedEquity') : t('cs.unmappedAccounts')}{' '}
+                      {(report.unmappedAccounts ?? []).slice(0, 8).map((a) => `${a.accountCode} ${locale === 'ar' ? arabicNames?.get(a.accountCode) ?? a.accountName : a.accountName} (${money(a.balance)})`).join(t('per.sep'))}
+                      {(report.unmappedComponents ?? []).map((c) => c.name).join(t('per.sep'))}.
+                    </p>
+                  )}
+                  {report.cash && (
+                    <p className={report.cash.balanced ? 'success' : 'warning-text'}>
+                      {report.cash.balanced ? <CircleCheck size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}{' '}
+                      {report.cash.balanced
+                        ? t('cs.cashBalanced', { opening: money(report.cash.opening), closing: money(report.cash.closing) })
+                        : t('cs.cashOff', { opening: money(report.cash.opening), closing: money(report.cash.closing), difference: money(report.cash.difference) })}
+                    </p>
+                  )}
+                  <LayoutReportView report={report} locale={locale} names={arabicNames} />
+                </div>
               )}
-              <button type="button" className="button" disabled={busy || (!options.periodId && !options.date)} onClick={() => void run()}><Play size={16} aria-hidden="true" /> {t('cs.run')}</button>
-              {mayRun && <button type="button" className="button secondary" disabled={busy || (!options.periodId && !options.date)} onClick={() => void keepRun()}><Save size={16} aria-hidden="true" /> {t('cs.runSave')}</button>}
-              <button type="button" className="button secondary" disabled={!report} onClick={() => globalThis.print()}><Printer size={16} aria-hidden="true" /> {t('report.print')}</button>
-            </div>
 
-            {report && (
-              <div className="report-body">
-                {!report.complete && (
-                  <p className="warning-text"><TriangleAlert size={16} aria-hidden="true" /> {report.columns ? t('cs.unmappedEquity') : t('cs.unmappedAccounts')}{' '}
-                    {(report.unmappedAccounts ?? []).slice(0, 8).map((a) => `${a.accountCode} ${locale === 'ar' ? arabicNames?.get(a.accountCode) ?? a.accountName : a.accountName} (${money(a.balance)})`).join(t('per.sep'))}
-                    {(report.unmappedComponents ?? []).map((c) => c.name).join(t('per.sep'))}.
-                  </p>
-                )}
-                {report.cash && (
-                  <p className={report.cash.balanced ? 'success' : 'warning-text'}>
-                    {report.cash.balanced ? <CircleCheck size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}{' '}
-                    {report.cash.balanced
-                      ? t('cs.cashBalanced', { opening: money(report.cash.opening), closing: money(report.cash.closing) })
-                      : t('cs.cashOff', { opening: money(report.cash.opening), closing: money(report.cash.closing), difference: money(report.cash.difference) })}
-                  </p>
-                )}
-                <LayoutReportView report={report} locale={locale} names={arabicNames} />
+              <div className="no-print">
+              <h3 className="editor-subhead"><History size={16} aria-hidden="true" /> {t('cs.savedRuns', { code: selected.code })}</h3>
+              {layoutRuns.length === 0 ? (
+                <p className="muted">{t('cs.noRuns')} {mayRun ? t('cs.noRunsHint') : ''}</p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>{t('cs.col.saved')}</th><th>{t('cs.col.window')}</th><th>{t('cs.col.version')}</th><th>{t('cs.col.fingerprint')}</th><th>{t('cs.col.check')}</th><th aria-label={t('cs.col.reproduce')} /></tr></thead>
+                    <tbody>
+                      {layoutRuns.map((r) => {
+                        const check = checks[r.id];
+                        return (
+                          <tr key={r.id}>
+                            <td className="date-range">{r.createdAt.slice(0, 16).replace('T', ' ')}</td>
+                            <td className="date-range">{r.parameters.window.fromDate ? t('per.range', { start: r.parameters.window.fromDate, end: r.parameters.window.toDate }) : t('cs.asOfDate', { date: r.parameters.window.toDate })}</td>
+                            <td>v{r.layoutVersion}</td>
+                            <td><code title={r.outputHash}>{r.outputHash.slice(0, 12)}…</code></td>
+                            <td>{check ? (check.matches
+                              ? <span className="state tone-success">{t('cs.reproduces')}</span>
+                              : <span className="state tone-warning" title={check.differences.join('\n')}>{t(check.differences.length === 1 ? 'cs.differOne' : 'cs.differMany', { n: check.differences.length })}</span>) : ''}</td>
+                            <td className="row-actions"><button type="button" className="button secondary" disabled={busy} onClick={() => void reproduce(r.id)}><FileStack size={14} aria-hidden="true" /> {t('cs.reproduce')}</button></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               </div>
-            )}
-
-            <div className="no-print">
-            <h3 className="editor-subhead"><History size={16} aria-hidden="true" /> {t('cs.savedRuns', { code: selected.code })}</h3>
-            {layoutRuns.length === 0 ? (
-              <p className="muted">{t('cs.noRuns')} {mayRun ? t('cs.noRunsHint') : ''}</p>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead><tr><th>{t('cs.col.saved')}</th><th>{t('cs.col.window')}</th><th>{t('cs.col.version')}</th><th>{t('cs.col.fingerprint')}</th><th>{t('cs.col.check')}</th><th aria-label={t('cs.col.reproduce')} /></tr></thead>
-                  <tbody>
-                    {layoutRuns.map((r) => {
-                      const check = checks[r.id];
-                      return (
-                        <tr key={r.id}>
-                          <td className="date-range">{r.createdAt.slice(0, 16).replace('T', ' ')}</td>
-                          <td className="date-range">{r.parameters.window.fromDate ? t('per.range', { start: r.parameters.window.fromDate, end: r.parameters.window.toDate }) : t('cs.asOfDate', { date: r.parameters.window.toDate })}</td>
-                          <td>v{r.layoutVersion}</td>
-                          <td><code title={r.outputHash}>{r.outputHash.slice(0, 12)}…</code></td>
-                          <td>{check ? (check.matches
-                            ? <span className="state tone-success">{t('cs.reproduces')}</span>
-                            : <span className="state tone-warning" title={check.differences.join('\n')}>{t(check.differences.length === 1 ? 'cs.differOne' : 'cs.differMany', { n: check.differences.length })}</span>) : ''}</td>
-                          <td className="row-actions"><button type="button" className="button secondary" disabled={busy} onClick={() => void reproduce(r.id)}><FileStack size={14} aria-hidden="true" /> {t('cs.reproduce')}</button></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            </div>
-          </section>
+            </section>
+          </RecordDialog>
         )}
 
         <p className="muted page-foot no-print">{t('cs.footBefore')}{' '}
