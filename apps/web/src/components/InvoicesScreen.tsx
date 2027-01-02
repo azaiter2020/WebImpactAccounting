@@ -22,7 +22,7 @@ import { amountString, formatAmount } from '../lib/amounts';
 import {
   KIND_TEXT, STATUS_TEXT, canPostInvoice, paymentTerms, termsDueDate, getCustomerCredit, type CreditPosition, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
-  postInvoice, rateProblem, receiptsForSupplier, invoiceFilterFromAddress, statedRate, updateInvoice, lineWithItem, fillInvoicePrices,
+  postInvoice, rateProblem, receiptsForSupplier, invoiceFilterFromAddress, statedRate, updateInvoice, lineWithItem, fillInvoicePrices, lineWithWarehouse, startingWarehouse, itemGroups, movesStock, STOCK_SEPARATE, STOCK_UNSAID,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
@@ -31,6 +31,8 @@ import { usePriceLookup } from './usePriceLookup';
 import { useLastPrices } from './useLastPrices';
 import { lastPriceMap } from '../lib/item-prices';
 import { getOrder, invoiceFromOrder, listOrderItems, type OrderItem } from '../lib/orders';
+import { listStock, listWarehouses, type StockRow, type Warehouse } from '../lib/inventory';
+import { movementPrintHref } from '../lib/movement-print';
 import { invoicePrintHref } from '../lib/invoice-print';
 import { purchaseVoucherHref } from '../lib/purchase-invoice-print';
 import { emailStatusKey } from '../lib/payment-reminders';
@@ -167,13 +169,28 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
 
   // Items a line can name (none offered to someone who may not read items).
   const [items, setItems] = useState<OrderItem[]>([]);
+  // Where a stock item can be sold from or bought into, and how much is there.
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [stock, setStock] = useState<StockRow[]>([]);
   const mayReadItems = can(access, 'readItems');
+  const hasStock = mayReadItems && !access?.modulesOff?.includes('inventory');
   useEffect(() => {
     if (!token || !entityId || !mayReadItems || !form) return;
     let current = true;
-    listOrderItems(token, entityId).then((list) => { if (current) setItems(list); }, () => { /* Then lines name no item. */ });
+    // The warehouses arrive with the items, so that an item chosen at once is asked where it moves.
+    void Promise.all([
+      listOrderItems(token, entityId).catch((): OrderItem[] => [] /* Then lines name no item. */),
+      !hasStock ? [] : listWarehouses(token, entityId).catch((): Warehouse[] => [] /* Then the invoice moves no stock. */),
+      !hasStock ? [] : listStock(token, entityId).catch((): StockRow[] => [] /* Then what is there is not shown. */),
+    ]).then(([offered, places, there]) => {
+      if (!current) return;
+      setItems(offered);
+      setWarehouses(places);
+      setStock(there);
+    });
     return () => { current = false; };
-  }, [token, entityId, mayReadItems, !!form]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [token, entityId, mayReadItems, hasStock, !!form]); // eslint-disable-line react-hooks/exhaustive-deps
+  const inStock = (itemId: string | undefined, warehouseId: string) => stock.find((s) => s.item_id === itemId && s.warehouse_id === warehouseId)?.quantity ?? '0';
 
   // A customer invoice waiting to be posted: what the customer owes against their limit.
   const creditFor = kind === 'ar' && can(access, 'seeCreditLimits') && selected?.status === 'DRAFT' ? selected.partyId : null;
@@ -389,11 +406,20 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
     ? (last && last.prices.length > 0 ? tr('ord.lastPrices', { currency: last.currency }) : null)
     : priceNote(lookup, locale);
   const detailItems = !!selected?.lines.some((l) => l.itemCode);
+  const detailStock = !!selected?.lines.some((l) => l.warehouseCode);
   const detailDiscounts = !!selected?.lines.some((l) => Number(l.discountAmount ?? 0) !== 0);
   const linked = (line: InvoiceLineForm) => !!line.goodsReceiptId || !!line.salesOrderLineId;
   function chooseItem(index: number, itemId: string) {
-    changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? lineWithItem(l, itemId, items, kind, listPrices) : l)) }));
+    const item = items.find((i) => i.id === itemId);
+    changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index
+      ? lineWithWarehouse(lineWithItem(l, itemId, items, kind, listPrices), startingWarehouse(item, warehouses), item, kind) : l)) }));
   }
+  function chooseWarehouse(index: number, warehouseId: string) {
+    changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? lineWithWarehouse(l, warehouseId, items.find((x) => x.id === l.itemId), kind) : l)) }));
+  }
+  /** Whether the line can say where its goods move: it names a stock item. */
+  const asksWarehouse = (line: InvoiceLineForm) => !linked(line) && (movesStock(line) || (warehouses.some((w) => w.is_active) && items.find((i) => i.id === line.itemId)?.item_type === 'STOCK'));
+  const stockAccount = (line: InvoiceLineForm) => (kind === 'ap' && movesStock(line) ? accounts.find((a) => a.id === line.accountId) : undefined);
 
   return (
     <div className="shell">
@@ -501,10 +527,26 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                               {linked(line)
                                 ? <span className="muted">{tr('inv.itemLinked')}</span>
                                 : (
-                                  <select style={{ width: '11rem' }} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.item') })} value={line.itemId ?? ''} onChange={(e) => chooseItem(index, e.target.value)}>
+                                  <>
+                                  <select style={{ width: '15rem' }} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.item') })} value={line.itemId ?? ''} onChange={(e) => chooseItem(index, e.target.value)}>
                                     <option value="">—</option>
-                                    {items.filter((i) => i.is_active || i.id === line.itemId).map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
+                                    {itemGroups(items.filter((i) => i.is_active || i.id === line.itemId)).map((g) => (
+                                      <optgroup key={g.group} label={tr(`inv.itemGroup.${g.group}`)}>
+                                        {g.items.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
+                                      </optgroup>
+                                    ))}
                                   </select>
+                                  {asksWarehouse(line) && (
+                                    <select className="line-warehouse" style={{ width: '15rem', marginBlockStart: '0.375rem' }} id={`inv-line-${index + 1}-warehouse`} value={line.warehouseId ?? STOCK_SEPARATE}
+                                      aria-label={tr('inv.lineField', { n: index + 1, field: tr(`inv.${kind}.warehouse`) })} onChange={(e) => chooseWarehouse(index, e.target.value)}>
+                                      {line.warehouseId === STOCK_UNSAID && <option value={STOCK_UNSAID}>{tr(`inv.${kind}.chooseWarehouse`)}</option>}
+                                      {warehouses.filter((w) => w.is_active || w.id === line.warehouseId).map((w) => (
+                                        <option key={w.id} value={w.id}>{tr(`inv.${kind}.warehouseOption`, { warehouse: w.code, quantity: formatAmount(inStock(line.itemId, w.id), 0) })}</option>
+                                      ))}
+                                      <option value={STOCK_SEPARATE}>{tr(`inv.${kind}.separately`)}</option>
+                                    </select>
+                                  )}
+                                  </>
                                 )}
                             </td>
                           )}
@@ -522,9 +564,10 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                           )}
                           <td><input id={`inv-line-${index + 1}-tax`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.tax') })} className="number" inputMode="decimal" value={line.taxAmount} onChange={(e) => editLine(index, { taxAmount: e.target.value })} /></td>
                           <td>
-                            <select id={`inv-line-${index + 1}-account`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} disabled={!!line.goodsReceiptId} onChange={(e) => editLine(index, { accountId: e.target.value })}>
+                            <select id={`inv-line-${index + 1}-account`} aria-label={tr('inv.lineField', { n: index + 1, field: tr('inv.account') })} value={line.accountId} disabled={!!line.goodsReceiptId || !!stockAccount(line)} onChange={(e) => editLine(index, { accountId: e.target.value })}>
                               <option value="">{tr('inv.choose')}</option>
                               {line.goodsReceiptId && grniAccount && <option value={grniAccount.id}>{accountLabel(grniAccount)}</option>}
+                              {stockAccount(line) && !postableAccounts(lineAccounts, form.invoiceDate, line.accountId).some((a) => a.id === line.accountId) && <option value={line.accountId}>{accountLabel(stockAccount(line)!)}</option>}
                               {postableAccounts(lineAccounts, form.invoiceDate, line.accountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                             </select>
                           </td>
@@ -549,6 +592,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                 </table>
               </div>
               {matching && <p className="muted full-line">{tr('inv.receiptHint')}</p>}
+              {form.lines.some((l) => !linked(l) && l.warehouseId) && <p className="muted full-line">{tr(`inv.${kind}.stockHint`)}</p>}
               {coding && <p className="muted full-line">{tr('inv.taxCodeHint')}</p>}
               {pricesNote && <p className="muted full-line">{pricesNote}</p>}
               <div className="actions full-line">
@@ -654,11 +698,13 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               </dl>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{detailDiscounts && <th className="number">{tr('inv.discount')}</th>}{detailTaxCodes && <th>{tr('inv.taxCode')}</th>}<th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
+                  <thead><tr><th>#</th>{detailItems && <th>{tr('inv.item')}</th>}{detailStock && <th>{tr(`inv.${kind}.warehouse`)}</th>}<th>{tr('inv.description')}</th><th className="number">{tr('inv.quantity')}</th><th className="number">{tr('inv.price')}</th>{detailDiscounts && <th className="number">{tr('inv.discount')}</th>}{detailTaxCodes && <th>{tr('inv.taxCode')}</th>}<th className="number">{tr('inv.tax')}</th><th>{tr('inv.account')}</th>{detailProjects && <th>{tr('jr.dim.projects')}</th>}{detailReceipts && <th>{tr('inv.receipt')}</th>}{detailOrders && <th>{tr('inv.order')}</th>}<th className="number">{tr('inv.total')}</th></tr></thead>
                   <tbody>
                     {selected.lines.map((l) => (
                       <tr key={l.lineNumber}>
-                        <td>{l.lineNumber}</td>{detailItems && <td className="nowrap">{l.itemCode ?? ''}</td>}<td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
+                        <td>{l.lineNumber}</td>{detailItems && <td className="nowrap">{l.itemCode ?? ''}</td>}{detailStock && (
+                          <td className="nowrap">{l.warehouseCode ?? ''}{l.stockMovement && mayReadItems && <> · <Link href={movementPrintHref(l.stockMovement.id)}>{l.stockMovement.number}</Link></>}</td>
+                        )}<td>{l.description ?? ''}</td><td className="number">{formatAmount(l.quantity, 4)}</td>
                         <td className="number">{formatAmount(l.unitPrice)}</td>{detailDiscounts && <td className="number">{Number(l.discountAmount ?? 0) === 0 ? '' : formatAmount(l.discountAmount!)}</td>}{detailTaxCodes && <td className="nowrap">{l.taxCode ?? ''}</td>}<td className="number">{formatAmount(l.taxAmount)}</td>
                         <td>{accountName(l.accountId)}</td>{detailProjects && <td>{l.projectId ? projectName(l.projectId) : ''}</td>}{detailReceipts && <td>{l.goodsReceiptNumber ?? ''}</td>}{detailOrders && <td className="nowrap">{l.salesOrderNumber ?? ''}</td>}<td className="number">{formatAmount(l.lineTotal)}</td>
                       </tr>
@@ -692,6 +738,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   {tr(credit.owed.startsWith('-') ? 'credit.positionInFavour' : 'credit.position', { owed: formatAmount(credit.owed.replace(/^-/, '')), limit: formatAmount(credit.limit), available: formatAmount(credit.available ?? '0'), currency: credit.currency })}
                 </p>
               )}
+              {detailStock && selected.status === 'DRAFT' && <p className="muted">{tr(`inv.${kind}.stockOnPost`)}</p>}
               {allowed.post && selected.status === 'DRAFT' && (
                 canPostInvoice(selected, userId) ? (
                   <div className="form">

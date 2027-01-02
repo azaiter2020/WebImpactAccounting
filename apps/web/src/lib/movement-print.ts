@@ -35,8 +35,8 @@ export type MovementDocument = {
   unitCost: string;
   /** The value moved: signed only for adjustments and the like. */
   value: string; currency: string;
-  journal: string | null; order: string | null;
-  /** Who the goods were issued to, when there was no order. */
+  journal: string | null; order: string | null; invoice: string | null;
+  /** Who the goods went to, when there was no order. */
   customer: string | null;
   company: { name: string; details: string[] };
   recordedBy: string; recordedOn: string;
@@ -60,7 +60,7 @@ export function movementDocument(movement: MovementDetail, company: PrintSeller,
     change: movement.type === 'COUNT' ? quantityText(movement.quantityChange) : null,
     // Goods in or out are valued as handed over; an adjustment keeps its sign (up or down).
     unitCost: formatAmount(movement.unitCost), value: formatAmount(kind === 'other' ? movement.valueChange : movement.valueChange?.replace(/^-/, '')), currency: (currency ?? '').trim(),
-    journal: movement.journalNumber, order: movement.orderNumber, customer: movement.customerName,
+    journal: movement.journalNumber, order: movement.orderNumber, invoice: movement.invoiceNumber ?? null, customer: movement.customerName,
     company: {
       name: company.legalName || company.name,
       details: [present(company.taxId) ? T('print.taxId', { value: company.taxId }) : null,

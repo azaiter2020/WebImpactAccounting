@@ -180,7 +180,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
     : form.movementType === 'RETURN' ? returnLines.find((l) => l.id === form.orderLineId) ?? null : null;
   const customerLabel = (c: IssueCustomer) => `${c.code} · ${locale === 'ar' ? c.name_ar || c.name : c.name}${c.sales_hold_reason === null ? '' : ` (${t('hold.ar.tag')})`}`;
   const heldReason = issueCustomers.find((c) => c.id === form.issueTo)?.sales_hold_reason ?? null;
-  const returnLabel = (l: OrderLineToReturn) => t('stk.mv.returnLine', {
+  const returnLabel = (l: OrderLineToReturn) => t(l.reference_type === 'ar_invoice_line' ? 'stk.mv.returnInvoiceLine' : 'stk.mv.returnLine', {
     order: l.order_number, line: l.line_number, item: l.item_code, left: formatAmount(l.returnable, 0), customer: l.customer_name,
   });
   const receiptLabel = (r: ReturnableReceipt) => t(r.invoice_number ? 'stk.mv.receiptInvoiced' : 'stk.mv.receiptOpen', {
@@ -360,6 +360,7 @@ export function MovementsPanel({ token, entityId, items, warehouses, movements, 
               {movements.map((m) => (
                 <tr key={m.id}>
                   <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}{m.order_number && <span className="muted"> · {t('stk.mv.forOrder', { order: m.order_number })}</span>}
+                    {m.invoice_number && <span className="muted"> · {t('stk.mv.forInvoice', { invoice: m.invoice_number })}</span>}
                     {m.customer_name && <span className="muted"> · {t('stk.mv.forCustomer', { customer: m.customer_name })}</span>}
                     {m.reference_type === INTERNAL_USE && <span className="muted"> · {t('stk.mv.forInternalUse')}</span>}</td>
                   <td>{([...MOVEMENT_TYPES, ...PRODUCTION_MOVEMENTS, ...OTHER_MOVEMENTS] as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type as (typeof MOVEMENT_TYPES)[number] | (typeof PRODUCTION_MOVEMENTS)[number] | (typeof OTHER_MOVEMENTS)[number]}`) : m.movement_type}</td>

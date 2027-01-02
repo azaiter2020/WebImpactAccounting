@@ -66,6 +66,7 @@ export default function PrintMovementPage() {
             {doc.from && <><dt>{t('stk.mv.from')}</dt><dd><strong><bdi>{doc.from}</bdi></strong></dd></>}
             {doc.to && <><dt>{t('stk.mv.to')}</dt><dd><strong><bdi>{doc.to}</bdi></strong></dd></>}
             {doc.order && <><dt>{t('mvprint.order')}</dt><dd><bdi>{doc.order}</bdi></dd></>}
+            {doc.invoice && <><dt>{t('mvprint.invoice')}</dt><dd><bdi>{doc.invoice}</bdi></dd></>}
             {doc.customer && <><dt>{t('stk.mv.issueTo')}</dt><dd><bdi>{doc.customer}</bdi></dd></>}
             {doc.journal && <><dt>{t('mvprint.journal')}</dt><dd><bdi>{doc.journal}</bdi></dd></>}
             <dt>{t('mvprint.recordedBy')}</dt><dd>{doc.recordedBy && <><bdi>{doc.recordedBy}</bdi> · </>}<bdi>{doc.recordedOn}</bdi></dd>

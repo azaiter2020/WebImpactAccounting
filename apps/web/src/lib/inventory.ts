@@ -162,6 +162,8 @@ export type Movement = {
   /** What an issue said about who the goods went to: the customer named with no order, or internal use. */
   customer_name?: string | null;
   reference_type?: string | null;
+  /** The invoice that sold or bought the goods straight from or into stock. */
+  invoice_number?: string | null;
 };
 
 export type StockRow = {
@@ -195,7 +197,7 @@ export type MovementDetail = {
   from: { code: string; name: string; nameAr: string | null } | null;
   to: { code: string; name: string; nameAr: string | null } | null;
   quantity: string; unitCost: string | null; quantityChange: string; valueChange: string | null;
-  journalNumber: string | null; orderNumber: string | null; customerName: string | null; createdByName: string | null; createdAt: string;
+  journalNumber: string | null; orderNumber: string | null; invoiceNumber?: string | null; customerName: string | null; createdByName: string | null; createdAt: string;
 };
 
 export const getMovement = (token: string | null, entityId: string, id: string, fetcher: Fetch = fetch) =>
@@ -255,6 +257,8 @@ export type MovementForm = {
   unitCost: string;
   /** What the movement is against, or blank: a purchase/sales order line, or (a supplier return) the goods receipt. */
   orderLineId: string;
+  /** A customer return against an invoice line that sold from stock, not an order line. */
+  soldOnInvoice?: boolean;
   /** Who an issue with no order goes to: a customer's id, INTERNAL_USE, or blank while not said. */
   issueTo: string;
 };
@@ -313,7 +317,7 @@ export function movementRequest(form: MovementForm, idempotencyKey: string, /** 
       quantity: form.quantity.trim(),
       ...(cost !== 'none' && costGiven ? { unitCost: form.unitCost.trim() } : {}),
       ...(form.movementType === 'RECEIPT' && form.orderLineId ? { referenceType: 'purchase_order_line', referenceId: form.orderLineId } : {}),
-      ...((form.movementType === 'ISSUE' || form.movementType === 'RETURN') && form.orderLineId ? { referenceType: 'sales_order_line', referenceId: form.orderLineId } : {}),
+      ...((form.movementType === 'ISSUE' || form.movementType === 'RETURN') && form.orderLineId ? { referenceType: form.movementType === 'RETURN' && form.soldOnInvoice ? 'ar_invoice_line' : 'sales_order_line', referenceId: form.orderLineId } : {}),
       ...(form.movementType === 'ISSUE' && !form.orderLineId
         ? (form.issueTo === INTERNAL_USE ? { referenceType: INTERNAL_USE } : { referenceType: 'customer', referenceId: form.issueTo }) : {}),
       ...(form.movementType === 'SUPPLIER_RETURN' ? { referenceType: 'goods_receipt', referenceId: form.orderLineId } : {}),
@@ -341,6 +345,8 @@ export type OrderLineToReturn = {
   id: string; order_id: string; order_number: string; order_date: string; customer_name: string;
   line_number: number; item_id: string; item_code: string; item_name: string; warehouse_id: string | null;
   delivered_quantity: string; returned_quantity: string; returnable: string;
+  /** What the line is of: a sales order, or a customer invoice that sold from stock (its number and date are then the invoice's). */
+  reference_type?: string;
 };
 
 export async function listLinesToReturn(token: string | null, entityId: string, fetcher: Fetch = fetch): Promise<OrderLineToReturn[]> {
@@ -350,7 +356,7 @@ export async function listLinesToReturn(token: string | null, entityId: string, 
 /** The return form filled from a delivered line: its item, its warehouse (if it names one) and all that can come back. */
 export function returnOrderLine(form: MovementForm, line: OrderLineToReturn | null): MovementForm {
   if (!line) return { ...form, orderLineId: '' };
-  return { ...form, orderLineId: line.id, itemId: line.item_id, warehouseId: line.warehouse_id ?? form.warehouseId, quantity: plain(line.returnable) };
+  return { ...form, orderLineId: line.id, soldOnInvoice: line.reference_type === 'ar_invoice_line', itemId: line.item_id, warehouseId: line.warehouse_id ?? form.warehouseId, quantity: plain(line.returnable) };
 }
 
 /** A goods receipt with goods that can still go back to the supplier, and the invoice (if any) holding it. */
