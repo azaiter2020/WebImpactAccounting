@@ -16,7 +16,7 @@ for (const locale of ['en', 'ar'] as const) {
 
   test.describe(`depreciation runs, ${locale}`, () => {
     test('lists the runs and runs the next period after a confirmation', async ({ page }) => {
-      const app = await openApp(page, '/phase4', { locale, permissions: runner });
+      const app = await openApp(page, '/assets', { locale, permissions: runner });
       const sent: unknown[] = [];
       const problems: string[] = [];
       await page.route('**/api/v1/entities/*/depreciation-runs', async (route) => {
@@ -47,7 +47,7 @@ for (const locale of ['en', 'ar'] as const) {
     });
 
     test('a cancelled confirmation sends nothing', async ({ page }) => {
-      await openApp(page, '/phase4', { locale, permissions: runner });
+      await openApp(page, '/assets', { locale, permissions: runner });
       let posts = 0;
       await page.route('**/api/v1/entities/*/depreciation-runs', (route) => (route.request().method() === 'POST' ? (posts++, route.abort()) : route.fallback()));
       const panel = page.locator('section[aria-labelledby="dep-title"]');
@@ -58,7 +58,7 @@ for (const locale of ['en', 'ar'] as const) {
     });
 
     test('without the right to run, only the runs show', async ({ page }) => {
-      const app = await openApp(page, '/phase4', { locale, permissions: asAssets, without: ['assets.depreciation.run'] });
+      const app = await openApp(page, '/assets', { locale, permissions: asAssets, without: ['assets.depreciation.run'] });
       const panel = page.locator('section[aria-labelledby="dep-title"]');
       await expect(panel.locator('tbody tr')).toHaveCount(1);
       await expect(panel.getByRole('button')).toHaveCount(0);

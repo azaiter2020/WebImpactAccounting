@@ -4,7 +4,7 @@
  * screens a search in the command menu finds.
  */
 import {
-  ArrowLeftRight, CalendarCheck2, Handshake, Target, UserPlus, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Briefcase, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, FileSpreadsheet, ChartColumn,
+  Armchair, FolderKanban, PiggyBank, ReceiptText, WalletCards, ArrowLeftRight, CalendarCheck2, Handshake, Target, UserPlus, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, FileSpreadsheet, ChartColumn,
   ChartLine, ChartPie, ClipboardList, ClipboardPen, Coins, Contact, Factory, FileInput, FileOutput, FileSignature, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, ListChecks, LayoutDashboard, LayoutList, ListTree, Network, Receipt,
   Gauge, Hash, Package, Percent, Repeat, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Tags, TrendingUp, Truck, Users, Wallet, Waves, Webhook, Mail, Paperclip, WalletMinimal, type LucideIcon,
 } from 'lucide-react';
@@ -110,7 +110,11 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'cash-forecast', href: '/cash/forecast', label: 'Cash forecast', icon: TrendingUp, keywords: 'cash flow forecast projection liquidity expected receipts payments weekly' },
       { key: 'inventory', href: '/inventory', label: 'Inventory', icon: Boxes, keywords: 'stock items warehouse' },
       { key: 'manufacturing', href: '/manufacturing', label: 'Manufacturing', icon: Factory, keywords: 'production bill of materials bom work in progress wip raw materials finished goods' },
-      { key: 'phase4', href: '/phase4', label: 'Assets, payroll & projects', icon: Briefcase, keywords: 'operations payroll assets projects fixed' },
+      { key: 'assets', href: '/assets', label: 'Fixed assets', icon: Armchair, keywords: 'operations assets fixed depreciation register equipment' },
+      { key: 'payroll', href: '/payroll', label: 'Payroll', icon: WalletCards, keywords: 'operations salaries wages employees leave payslips nssf' },
+      { key: 'projects', href: '/projects', label: 'Projects', icon: FolderKanban, keywords: 'operations jobs costs time timesheet profit' },
+      { key: 'budgets', href: '/budgets', label: 'Budgets', icon: PiggyBank, keywords: 'operations budget plan actual spending' },
+      { key: 'tax', href: '/tax', label: 'Tax summary', icon: ReceiptText, keywords: 'operations vat tax return collected paid' },
     ],
   },
   {
@@ -158,7 +162,7 @@ export const SECTIONS: readonly NavSection[] = [
 export type SidebarKey =
   | 'crm-leads' | 'crm-opportunities' | 'crm-follow-ups'
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-sales' | 'ap-purchases' | 'ar-orders' | 'ar-quotations' | 'ar-price-lists' | 'ap-orders' | 'ap-requisitions' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ap-expense-claims' | 'ap-employee-advances' | 'ar-reminders' | 'cash-forecast'
-  | 'accounts' | 'journals' | 'recurring-journals' | 'amortization' | 'opening-balances' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'phase4'
+  | 'accounts' | 'journals' | 'recurring-journals' | 'amortization' | 'opening-balances' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'assets' | 'payroll' | 'projects' | 'budgets' | 'tax'
   | 'trial-balance' | 'general-ledger' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
   | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'roles' | 'external-auditors' | 'sod-rules' | 'audit' | 'files' | 'webhooks' | 'emails' | 'numbering'
   | 'settings' | 'platform-rates' | 'platform-currencies' | 'platform-tenants' | 'notifications' | 'account' | 'security';
@@ -190,7 +194,7 @@ const LABEL_AR: Record<string, string> = {
   'ap-invoices': 'فواتير الموردين', 'ap-payments': 'المدفوعات', 'ar-ageing': 'أعمار ذمم العملاء', 'ap-ageing': 'أعمار ذمم الموردين', 'ar-sales': 'المبيعات حسب العميل', 'ap-purchases': 'المشتريات حسب المورّد', 'ar-orders': 'أوامر البيع', 'ar-quotations': 'عروض الأسعار', 'ar-price-lists': 'قوائم الأسعار', 'ar-recurring': 'الفواتير المتكررة', 'ap-orders': 'أوامر الشراء', 'ap-requisitions': 'طلبات الشراء', 'ap-recurring': 'فواتير الموردين المتكررة', 'ap-payment-runs': 'الدفعات الجماعية', 'ap-expense-claims': 'مطالبات المصاريف', 'ap-employee-advances': 'سلف الموظفين', 'ar-reminders': 'تذكيرات الدفع', 'cash-forecast': 'توقعات النقدية', accounts: 'دليل الحسابات', journals: 'القيود اليومية', 'recurring-journals': 'القيود المتكررة', amortization: 'المصاريف المدفوعة مقدماً والإيرادات المؤجلة', 'opening-balances': 'الأرصدة الافتتاحية', approvals: 'الموافقات',
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'general-ledger': 'دفتر الأستاذ العام', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
-  'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', phase4: 'الأصول والرواتب والمشاريع', periods: 'الفترات المحاسبية',
+  'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', assets: 'الأصول الثابتة', payroll: 'الرواتب', projects: 'المشاريع', budgets: 'الموازنات', tax: 'ملخص الضرائب', periods: 'الفترات المحاسبية',
   'fiscal-years': 'السنوات المالية', settings: 'الإعدادات', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', numbering: 'ترقيم المستندات', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', 'sod-rules': 'فصل المهام', roles: 'الأدوار والصلاحيات', audit: 'سجل التدقيق', files: 'الملفات المرفقة', webhooks: 'خطافات الويب', emails: 'الرسائل المرسلة',
   'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', 'platform-tenants': 'الجهات المشتركة', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
 };

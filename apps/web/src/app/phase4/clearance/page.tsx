@@ -40,7 +40,7 @@ export default function PrintClearancePage() {
   return (
     <main className="print-page">
       <div className="print-toolbar no-print">
-        <Link className="button secondary" href="/phase4?section=payroll">
+        <Link className="button secondary" href="/payroll">
           <ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('clrprint.back')}
         </Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>

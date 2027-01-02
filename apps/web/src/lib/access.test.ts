@@ -10,8 +10,8 @@ describe('access', () => {
     expect(canOpen('/ap', clerk)).toBe(true);
     expect(canOpen('/periods', clerk)).toBe(true);
     expect(canOpen('/users', clerk)).toBe(false);
-    expect(canOpen('/phase4', { roles: [], permissions: ['tax.report.read'] })).toBe(true);
-    expect(canOpen('/phase4', { roles: [], permissions: [] })).toBe(false);
+    expect(canOpen('/phase5', { roles: [], permissions: ['integration.export.create'] })).toBe(true);
+    expect(canOpen('/phase5', { roles: [], permissions: [] })).toBe(false);
   });
 
   it('shows everything while access is unknown, and screens it does not list', () => {
@@ -82,10 +82,10 @@ describe('screens not open', () => {
     expect(screenBlocked('/manufacturing', { ...base, modulesOff: ['manufacturing'] })).toEqual({ reason: 'off', module: 'manufacturing' });
     expect(screenBlocked('/manufacturing', { ...base, modulesOff: [] })).toEqual({ reason: 'denied' });
     expect(screenBlocked('/manufacturing', base)).toEqual({ reason: 'denied' });
-    // The phase 4 screen opens with any of five modules: only "off" when all of them are.
-    expect(screenBlocked('/phase4', { ...base, modulesOff: ['payroll'] })).toEqual({ reason: 'denied' });
-    expect(screenBlocked('/phase4', { ...base, modulesOff: ['assets', 'projects', 'tax', 'payroll', 'budgets'] }))
-      .toEqual({ reason: 'off', module: 'assets' });
+    // Consolidation and integrations share a screen: only "off" when both are.
+    expect(screenBlocked('/phase5', { ...base, modulesOff: ['integrations'] })).toEqual({ reason: 'denied' });
+    expect(screenBlocked('/phase5', { ...base, modulesOff: ['consolidation', 'integrations'] }))
+      .toEqual({ reason: 'off', module: 'consolidation' });
   });
 
   it('keeps the list of items for a company that sells or buys without stock, and names inventory once nothing needs it', () => {

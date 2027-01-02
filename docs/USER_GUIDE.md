@@ -104,8 +104,7 @@ The administrator does this once, in this order.
 9. **Customers** and **Suppliers**: add them, each with its account in the chart.
 10. **Inventory**: choose **Set the accounts**, then add warehouses and items. Give each stock item its three
     accounts: inventory, cost of sales and sales.
-11. **Assets, payroll & projects**: for fixed assets, add the asset categories. For payroll, choose
-    **Set the accounts** and add the pay items.
+11. **Fixed assets**: add the asset categories. **Payroll**: choose **Set the accounts** and add the pay items.
 12. **FX revaluation**, if you trade in a foreign currency: choose **Set the accounts** and
     **Record the approved policy**.
 
@@ -250,7 +249,7 @@ date under **Reverses itself on**.
 
 ## Payroll and fixed assets
 
-Both are under **Assets, payroll & projects**.
+Each has its own screen in the menu, under **Operations**: **Payroll** and **Fixed assets**.
 
 - **Payroll:** set up each employee's salary and pay items once. Each month choose **New payroll run**, check
   each person's pay, then **Submit for approval**. The finance director or chief accountant chooses **Approve and post**. Once the

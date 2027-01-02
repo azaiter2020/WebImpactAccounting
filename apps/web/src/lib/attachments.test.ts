@@ -105,7 +105,7 @@ describe('the file register', () => {
     expect(ownerHref('ap_credit_note', 'c1')).toBe('/ap/credit-notes/print?id=c1');
     expect(ownerHref('bank_statement', 'b1')).toBe('/cash/bank/print?id=b1');
     expect(ownerHref('customer', 'c1')).toBe('/ar?id=c1');
-    expect(ownerHref('project', 'p1')).toBe('/phase4?section=projects&project=p1');
+    expect(ownerHref('project', 'p1')).toBe('/projects?project=p1');
     expect(ownerHref('cash_transaction', 't1')).toBeNull();
     expect(registerHref({ ownerType: 'cash_transaction', ownerId: 't1', journalId: 'j 9' })).toBe('/journals?id=j%209');
     expect(registerHref({ ownerType: 'cash_transaction', ownerId: 't1', journalId: null })).toBeNull();

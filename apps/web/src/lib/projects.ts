@@ -1,5 +1,5 @@
 /**
- * Projects (Assets, payroll & projects screen): budgets in the company's
+ * Projects (Projects screen): budgets in the company's
  * currency and the costs tracked against them. Costs are a management record
  * and do not post to the ledger.
  */

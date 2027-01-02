@@ -58,7 +58,7 @@ export default function PrintPayStatementPage() {
   return (
     <main className="print-page">
       <div className="print-toolbar no-print">
-        <Link className="button secondary" href="/phase4?section=payroll"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('slip.back')}</Link>
+        <Link className="button secondary" href="/payroll"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('slip.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>

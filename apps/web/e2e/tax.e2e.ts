@@ -54,7 +54,7 @@ test('a tax code on an invoice line works out the tax, and is sent with the line
 
 for (const locale of ['en', 'ar'] as const) {
   test(`the tax summary is of the chosen period, and shows tax without a code (${locale})`, async ({ page }) => {
-    const app = await openApp(page, '/phase4?section=tax', {
+    const app = await openApp(page, '/tax', {
       locale,
       answers: ({ path }) => (path !== `${api}/tax-summary` ? null : { body: {
         summary: [{ direction: 'OUTPUT', taxable_amount: '1500.0000', tax_amount: '165.0000' }],

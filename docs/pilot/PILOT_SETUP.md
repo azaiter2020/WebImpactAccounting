@@ -50,7 +50,7 @@ The administrator does this, in this order. The user guide explains each screen.
 | **10. Customers** | Choose **Import** and load **Customers**. Pick the receivable account for rows that name none: 411 in the Lebanese chart |
 | **11. Suppliers** | The same with **Suppliers**. The payable account is 401 |
 | **12. Inventory** | Choose **Set the accounts**, add the **Warehouses**, then load **Items** |
-| **13. Assets, payroll & projects** | Add the **Asset categories**. For payroll, set the accounts, then add the pay items and **Employees** |
+| **13. Fixed assets** and **Payroll** | Under Fixed assets, add the **Asset categories**. Under Payroll, set the accounts, then add the pay items and **Employees** |
 | **14. FX revaluation** | Only with foreign currencies: set the accounts and record the approved policy |
 
 Warehouses, asset categories, employees, bank accounts and users are typed in: they have no file to load.

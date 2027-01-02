@@ -56,7 +56,7 @@ test('a project form cannot be sent twice, and says when it could not be sent', 
   let sent = 0;
   let reply: () => void = () => undefined;
   const held = new Promise<void>((done) => { reply = done; });
-  await openApp(page, '/phase4?section=projects', {
+  await openApp(page, '/projects', {
     permissions: ['project.read', 'project.manage', 'projects.project.create', 'projects.project.read', 'projects.project.manage'],
     answers: async (call) => {
       if (call.path !== `${api}/projects` || call.method !== 'POST') return null;
