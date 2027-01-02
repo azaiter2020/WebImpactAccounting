@@ -147,22 +147,22 @@ export function waitingReference(item: Pick<WaitingItem, 'kind' | 'reference' | 
 /** Where the item is approved. */
 export function waitingHref(item: Pick<WaitingItem, 'kind' | 'id'> & { date?: string; parentId?: string | null }): string {
   const id = encodeURIComponent(item.id);
-  if (item.kind === 'budget') return `/phase4?section=budgets&budget=${id}`;
-  if (item.kind === 'payroll_run') return `/phase4?section=payroll&run=${id}`;
+  if (item.kind === 'budget') return `/budgets?budget=${id}`;
+  if (item.kind === 'payroll_run') return `/payroll?run=${id}`;
   if (item.kind === 'purchase_requisition') return `/ap/requisitions?id=${id}`;
   if (item.kind === 'amortization_schedule') return `/journals/prepayments?id=${id}`;
   if (item.kind === 'opening_balance') return `/journals/opening-balances?id=${id}`;
   if (item.kind === 'expense_claim') return `/ap/expense-claims?id=${id}`;
   if (item.kind === 'employee_advance') return `/ap/employee-advances?id=${id}`;
   if (item.kind === 'stock_count') return `/inventory?count=${id}`;
-  if (item.kind === 'asset_verification') return `/phase4?section=assets&count=${id}`;
-  if (item.kind === 'employee_leave') return `/phase4?section=payroll&leave=${id}`;
+  if (item.kind === 'asset_verification') return `/assets?count=${id}`;
+  if (item.kind === 'employee_leave') return `/payroll?leave=${id}`;
   // Invoices open on their screen; a credit note opens the invoice it credits, where it is posted.
   if (item.kind === 'ar_invoice' || item.kind === 'ap_invoice') return `/${item.kind.slice(0, 2)}/invoices?id=${id}`;
   if (item.kind === 'ar_credit_note' || item.kind === 'ap_credit_note') return `/${item.kind.slice(0, 2)}/invoices${item.parentId ? `?id=${encodeURIComponent(item.parentId)}` : ''}`;
   // A period reopen request opens on the periods screen, at its period (which opens the request).
   if (item.kind === 'period_reopen') return item.parentId ? `/periods#period-${encodeURIComponent(item.parentId)}` : '/periods';
   // Project hours: the project, from the earliest day waiting.
-  if (item.kind === 'project_time') return `/phase4?section=projects&time=${id}${item.date ? `&from=${encodeURIComponent(item.date)}` : ''}`;
+  if (item.kind === 'project_time') return `/projects?time=${id}${item.date ? `&from=${encodeURIComponent(item.date)}` : ''}`;
   return `/ap/payment-runs?id=${id}`;
 }

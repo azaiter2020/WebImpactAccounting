@@ -91,18 +91,18 @@ describe('other work waiting', () => {
     // Whoever approves any of it finds the inbox in the menu.
     for (const permission of Object.values(OTHER_APPROVALS).flat()) expect(canOpen('/approvals', { roles: [], permissions: [permission] }), permission).toBe(true);
     expect(canOpen('/approvals', { roles: [], permissions: ['ar.invoice.create'] })).toBe(false);
-    expect(waitingHref({ kind: 'budget', id: 'b 1' })).toBe('/phase4?section=budgets&budget=b%201');
-    expect(waitingHref({ kind: 'payroll_run', id: 'r1' })).toBe('/phase4?section=payroll&run=r1');
+    expect(waitingHref({ kind: 'budget', id: 'b 1' })).toBe('/budgets?budget=b%201');
+    expect(waitingHref({ kind: 'payroll_run', id: 'r1' })).toBe('/payroll?run=r1');
     expect(waitingHref({ kind: 'payment_run', id: 'p1' })).toBe('/ap/payment-runs?id=p1');
     expect(waitingHref({ kind: 'amortization_schedule', id: 's1' })).toBe('/journals/prepayments?id=s1');
     expect(waitingHref({ kind: 'opening_balance', id: 'o1' })).toBe('/journals/opening-balances?id=o1');
     expect(waitingHref({ kind: 'expense_claim', id: 's1' })).toBe('/ap/expense-claims?id=s1');
     expect(waitingHref({ kind: 'employee_advance', id: 's1' })).toBe('/ap/employee-advances?id=s1');
     expect(waitingHref({ kind: 'stock_count', id: 's1' })).toBe('/inventory?count=s1');
-    expect(waitingHref({ kind: 'asset_verification', id: 's1' })).toBe('/phase4?section=assets&count=s1');
-    expect(waitingHref({ kind: 'employee_leave', id: 'l1' })).toBe('/phase4?section=payroll&leave=l1');
-    expect(waitingHref({ kind: 'project_time', id: 'p1', date: '2026-06-01' })).toBe('/phase4?section=projects&time=p1&from=2026-06-01');
-    expect(waitingHref({ kind: 'project_time', id: 'p1' })).toBe('/phase4?section=projects&time=p1');
+    expect(waitingHref({ kind: 'asset_verification', id: 's1' })).toBe('/assets?count=s1');
+    expect(waitingHref({ kind: 'employee_leave', id: 'l1' })).toBe('/payroll?leave=l1');
+    expect(waitingHref({ kind: 'project_time', id: 'p1', date: '2026-06-01' })).toBe('/projects?time=p1&from=2026-06-01');
+    expect(waitingHref({ kind: 'project_time', id: 'p1' })).toBe('/projects?time=p1');
     expect(waitingHref({ kind: 'ap_invoice', id: 'i1' })).toBe('/ap/invoices?id=i1');
     expect(waitingHref({ kind: 'ar_credit_note', id: 'c1', parentId: 'i1' })).toBe('/ar/invoices?id=i1');
     expect(waitingHref({ kind: 'period_reopen', id: 'r1', parentId: 'p1' })).toBe('/periods#period-p1');

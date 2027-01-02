@@ -5,7 +5,7 @@ import { openApp } from './support';
 test('a failed list says so, and "Try again" loads it', async ({ page }) => {
   let broken = true;
   const asked: string[] = [];
-  await openApp(page, '/phase4?section=tax', {
+  await openApp(page, '/tax', {
     answers: ({ path }) => {
       asked.push(path);
       if (!path.endsWith('/tax-summary')) return null;

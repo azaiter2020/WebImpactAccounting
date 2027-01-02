@@ -42,7 +42,7 @@ export default function PrintAssetCardPage() {
   return (
     <main className="print-page">
       <div className="print-toolbar no-print">
-        <Link className="button secondary" href="/phase4?section=assets"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('acard.back')}</Link>
+        <Link className="button secondary" href="/assets"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('acard.back')}</Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('print.print')}
         </button>

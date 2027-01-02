@@ -47,7 +47,7 @@ export default function PrintTimesheetsPage() {
   return (
     <main className="print-page">
       <div className="print-toolbar no-print">
-        <Link className="button secondary" href="/phase4"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('tsprint.back')}</Link>
+        <Link className="button secondary" href="/projects"><ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('tsprint.back')}</Link>
         <button className="button" type="button" disabled={!doc || doc.sheets.length === 0} onClick={() => globalThis.print()}>
           <Printer size={16} aria-hidden="true" /> {t('tsprint.print')}
         </button>

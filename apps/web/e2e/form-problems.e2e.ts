@@ -24,7 +24,7 @@ test('the reason a journal cannot be saved belongs to the field it is about, and
 });
 
 test('a form that checks one thing after another points to each field in turn', async ({ page }) => {
-  await openApp(page, '/phase4', { permissions: ['assets.asset.read', 'assets.asset.create', 'assets.category.create', 'assets.category.manage'] });
+  await openApp(page, '/assets', { permissions: ['assets.asset.read', 'assets.asset.create', 'assets.category.create', 'assets.category.manage'] });
   await page.getByRole('button', { name: 'Add category' }).click();
   const add = page.getByRole('button', { name: 'Add', exact: true });
   await add.click();

@@ -76,11 +76,14 @@ test('someone who may not see credit limits finds them hidden, and sends none', 
   await expect(page.getByRole('dialog').getByLabel('Credit limit')).toHaveCount(0);
 });
 
-test('a company with payroll alone opens the shared screen on payroll', async ({ page }) => {
+test('a company with payroll alone has its screen only, also from the old shared address', async ({ page }) => {
   const without = ['assets.asset.read', 'tax.report.read', 'projects.project.read', 'budget.read'];
   const asked: string[] = [];
   await openApp(page, '/phase4', { permissions: ['payroll.run.read'], without, answers: (call) => { asked.push(call.path); return null; } });
-  await expect(page.getByRole('tab')).toHaveText(['Payroll']);
+  await expect(page).toHaveURL(/\/payroll$/);
+  const menu = page.locator('aside.sidebar');
+  await expect(menu.locator('a[href="/payroll"]')).toBeVisible();
+  for (const other of ['/assets', '/projects', '/budgets', '/tax']) await expect(menu.locator(`a[href="${other}"]`)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /^Employees/ })).toBeVisible();
   expect(asked.filter((p) => /assets|depreciation|project/.test(p))).toEqual([]);
 });
@@ -92,7 +95,7 @@ test('someone in payroll who may not see pay finds the people and no amounts', a
     asked.push(call.path);
     return call.path === `${base}/payroll-employees` ? { body: { employees: [employee] } } : null;
   };
-  await openApp(page, '/phase4?section=payroll', { permissions: ['payroll.run.read', 'payroll.employee.manage'], without: ['payroll.employee.pay_read', 'payroll.employee.pay_update'], answers });
+  await openApp(page, '/payroll', { permissions: ['payroll.run.read', 'payroll.employee.manage'], without: ['payroll.employee.pay_read', 'payroll.employee.pay_update'], answers });
   await expect(page.getByText('Maya Test')).toBeVisible();
   await expect(page.getByRole('heading', { name: /Payroll runs/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Add employee' }).click();

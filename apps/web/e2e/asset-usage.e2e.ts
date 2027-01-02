@@ -35,7 +35,7 @@ for (const locale of ['en', 'ar'] as const) {
       usage.push({ ...saved, periodName: 'February 2026', startDate: '2026-02-01', endDate: '2026-02-28' });
       return route.fulfill(json(saved));
     });
-    await page.goto('/phase4?section=assets');
+    await page.goto('/assets');
 
     await page.getByRole('button', { name: L('Register asset', 'تسجيل أصل') }).first().click();
     await page.locator('#categoryId').selectOption(id('c1'));

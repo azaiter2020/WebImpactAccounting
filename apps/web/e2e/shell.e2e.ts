@@ -51,7 +51,7 @@ for (const [locale, title] of [['en', 'Page not found'], ['ar', 'الصفحة غ
 test('a removal asks first, and the safe answer has the focus', async ({ page }) => {
   const run = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'payroll-run.json'), 'utf8'));
   const removed: string[] = [];
-  await openApp(page, `/phase4?section=payroll&run=${PAYROLL.runId}`, {
+  await openApp(page, `/payroll?run=${PAYROLL.runId}`, {
     permissions: ['payroll.run.read', 'payroll.run.create'],
     answers: ({ method, path }) => {
       if (method === 'DELETE') { removed.push(path); return { body: { ...run, status: 'DRAFT' } }; }

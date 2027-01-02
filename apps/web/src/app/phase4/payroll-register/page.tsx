@@ -37,7 +37,7 @@ export default function PrintPayrollRegisterPage() {
   return (
     <main className="print-page">
       <div className="print-toolbar no-print">
-        <Link className="button secondary" href={data ? `/phase4?section=payroll&run=${encodeURIComponent(data.run.id)}` : '/phase4?section=payroll'}>
+        <Link className="button secondary" href={data ? `/payroll?run=${encodeURIComponent(data.run.id)}` : '/payroll'}>
           <ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('regprint.back')}
         </Link>
         <button className="button" type="button" disabled={!doc} onClick={() => globalThis.print()}>

@@ -49,7 +49,7 @@ export default function PayslipsPage() {
   return (
     <main className="print-page">
       <div className="print-toolbar no-print">
-        <Link className="button secondary" href={runId ? `/phase4?section=payroll&run=${encodeURIComponent(runId)}` : '/phase4?section=payroll'}>
+        <Link className="button secondary" href={runId ? `/payroll?run=${encodeURIComponent(runId)}` : '/payroll'}>
           <ArrowLeft size={16} aria-hidden="true" className="flip-rtl" /> {t('slip.back')}
         </Link>
         <button className="button" type="button" disabled={!slips || slips.length === 0} onClick={() => globalThis.print()}>

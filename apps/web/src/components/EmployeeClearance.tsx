@@ -56,7 +56,7 @@ export function EmployeeClearancePanel({ token, entityId, employeeId, version }:
         {!isZeroAmount(data.balance.owes) && <li>{t('clr.owes', { amount: formatAmount(data.balance.owes) })}</li>}
         {!isZeroAmount(data.balance.owed) && <li>{t('clr.owed', { amount: formatAmount(data.balance.owed) })}</li>}
         {data.waitingLeave.map((l) => (
-          <li key={l.id}><AppLink href={`/phase4?section=payroll&leave=${encodeURIComponent(l.id)}`}>{t('clr.leaveWaiting', { type: t(`leave.type.${l.leaveType}` as 'leave.type.ANNUAL'), from: l.startDate, to: l.endDate, days: dayCount(l.days) })}</AppLink></li>
+          <li key={l.id}><AppLink href={`/payroll?leave=${encodeURIComponent(l.id)}`}>{t('clr.leaveWaiting', { type: t(`leave.type.${l.leaveType}` as 'leave.type.ANNUAL'), from: l.startDate, to: l.endDate, days: dayCount(l.days) })}</AppLink></li>
         ))}
         {data.leave && leftOver > 0 && <li>{t('clr.leaveLeft', { left: dayCount(leftOver), year: String(data.leave.year), taken: dayCount(data.leave.taken), entitlement: dayCount(data.leave.entitlement) })}</li>}
         {data.leave && leftOver < 0 && <li>{t('clr.leaveOver', { over: dayCount(-leftOver), year: String(data.leave.year), entitlement: dayCount(data.leave.entitlement) })}</li>}

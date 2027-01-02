@@ -31,7 +31,7 @@ test.describe('on a phone', () => {
     await expect(page.locator('.header-search')).toHaveAccessibleName(/Search/);
   });
 
-  for (const path of ['/phase4', '/inventory', '/periods', '/reports']) {
+  for (const path of ['/assets', '/payroll', '/projects', '/budgets', '/tax', '/inventory', '/periods', '/reports']) {
     test(`${path} is not wider than the screen`, async ({ page }) => {
       await openApp(page, path, { permissions: ['assets.asset.read', 'inventory.item.read', 'accounting.period.read'] });
       await expect(page.locator('main h1').first()).toBeVisible();

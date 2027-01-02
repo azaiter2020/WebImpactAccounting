@@ -37,8 +37,8 @@ describe('searchScreens', () => {
   });
 
   it('ranks a label prefix before a word prefix before a keyword match', () => {
-    // "Payments" and "Payables ageing" start with it; "payroll" is a word of the assets screen; Receipts and Suppliers match only by keyword, in menu order.
-    expect(labels(searchScreens(SECTIONS, 'pay'))).toEqual(['Payment reminders', 'Payments', 'Payment runs', 'Payables ageing', 'Assets, payroll & projects', 'Receipts', 'Suppliers', 'Prepayments & deferrals', 'Cash forecast']);
+    // "Payments", "Payables ageing" and "Payroll" start with it; Receipts and Suppliers match only by keyword, in menu order.
+    expect(labels(searchScreens(SECTIONS, 'pay'))).toEqual(['Payment reminders', 'Payments', 'Payment runs', 'Payables ageing', 'Payroll', 'Receipts', 'Suppliers', 'Prepayments & deferrals', 'Cash forecast']);
     // "Balance sheet" starts with it; "Opening balances" and "Trial balance" have a word that does; the general ledger shows running balances.
     expect(labels(searchScreens(SECTIONS, 'balance'))).toEqual(['Balance sheet', 'Opening balances', 'Trial balance', 'General ledger']);
     expect(labels(searchScreens(SECTIONS, 'invoices'))).toEqual(['Customer invoices', 'Recurring invoices', 'Supplier invoices', 'Recurring supplier invoices']);
@@ -61,8 +61,8 @@ describe('menu groups', () => {
     expect(new Set(rest.map((s) => s.icon)).size).toBe(rest.length);
   });
 
-  it('still finds the assets screen by its old name', () => {
-    expect(labels(searchScreens(SECTIONS, 'operations'))).toContain('Assets, payroll & projects');
+  it('still finds the screens that shared one by its old name', () => {
+    expect(labels(searchScreens(SECTIONS, 'operations'))).toEqual(expect.arrayContaining(['Fixed assets', 'Payroll', 'Projects', 'Budgets', 'Tax summary']));
   });
 
   it('opens the group of the screen being shown', () => {

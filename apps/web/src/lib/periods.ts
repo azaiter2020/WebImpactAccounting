@@ -288,7 +288,7 @@ export type SubledgerKey = 'ar' | 'ap' | 'inventory' | 'grni' | 'asset_cost' | '
 
 /** Where each subledger's own reconciliation is shown. */
 export const SUBLEDGER_SCREEN: Record<SubledgerKey, string> = {
-  ar: '/cash', ap: '/cash', inventory: '/inventory', grni: '/inventory', asset_cost: '/phase4', asset_depreciation: '/phase4', payroll: '/phase4', wip: '/manufacturing',
+  ar: '/cash', ap: '/cash', inventory: '/inventory', grni: '/inventory', asset_cost: '/assets', asset_depreciation: '/assets', payroll: '/payroll', wip: '/manufacturing',
 };
 
 export type Checklist = {
