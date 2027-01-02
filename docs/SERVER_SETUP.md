@@ -102,3 +102,28 @@ attachments folder; it never overwrites.
    ```
 3. Start the rest (step 3 of the first start). If the program is newer than the backup, run the migrations
    first (the `db:migrate:up` line of step 2).
+
+## A practice server on your own computer
+
+To try the system, train people or rehearse the steps above without a server, run the same containers on
+your own computer with Docker Desktop. `docker/docker-compose.practice.yml` changes only what has to differ:
+
+- It has its own database, separate from the development one, and can run next to the development app.
+- People open `http://practice.localhost:8088`, which works only on that computer.
+- No email leaves the computer. Read them all, invitations included, at `http://localhost:8089`.
+
+Use made-up data: it is for practice, and its backups are on the same disk.
+
+1. Make a settings file outside the project folder with `DB_PASSWORD`, `API_DB_PASSWORD`, `JWT_SECRET` and
+   `ENCRYPTION_KEK` (each from `openssl rand -hex 32`), and `BACKUP_DIR` (a folder on your computer, as a full path).
+2. In the commands of the first start, let `dc` stand for this instead, and use port **5542** in place of
+   5432 in `DATABASE_URL`:
+
+   ```bash
+   alias dc='docker compose -f docker/docker-compose.yml -f docker/docker-compose.practice.yml --env-file <settings file>'
+   ```
+
+   There is no `.secrets` folder to make. Start everything with `dc up -d --build`.
+3. Make the operator and add a company as in step 5 of the first start.
+
+`dc stop` stops it and `dc start` starts it again; the data stays. `dc down -v` removes it with all its data.
