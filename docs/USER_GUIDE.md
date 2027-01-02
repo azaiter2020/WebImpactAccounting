@@ -45,7 +45,7 @@ people**.
 |---|---|
 | **Tenant administration** | Everything in the company, including users and settings |
 | **Finance director/controller** | Posts customer and supplier invoices, approves journals, requisitions and payroll, puts customers and suppliers on hold, closes periods |
-| **Chief accountant** | Approves journals and payroll, puts customers and suppliers on hold, runs depreciation, posts stock counts, works through the close checklist |
+| **Chief accountant** | Approves journals and payroll, pays the salaries, puts customers and suppliers on hold, runs depreciation, posts stock counts, works through the close checklist |
 | **General accountant** | Prepares journals, and posts them once approved |
 | **AR clerk** | Customers, customer invoices, receipts |
 | **AP clerk** | Suppliers, supplier invoices, payments |
@@ -207,7 +207,8 @@ counted. The chief accountant then chooses **Post the count**.
 Under **Bank reconciliation**, choose **Enter a statement** for each statement the bank sends. Then, for each
 line:
 
-- **Match** it to the receipt, payment or transfer in the books, or
+- **Match** it to the receipt, payment or transfer in the books, or to the salaries, a payroll payment to the
+  authorities or a fixed asset bought or sold, or
 - **Book it** if the books don't have it yet, such as bank charges or interest.
 
 What is left on either side is what you and the bank disagree on. Attach the bank's copy.
@@ -230,8 +231,11 @@ date under **Reverses itself on**.
 Both are under **Assets, payroll & projects**.
 
 - **Payroll:** set up each employee's salary and pay items once. Each month choose **New payroll run**, check
-  each person's pay, then **Submit for approval**. The finance director or chief accountant chooses **Approve and post**. The Lebanese
-  payroll rules come from public sources, so have a payroll specialist confirm them before the first real run.
+  each person's pay, then **Submit for approval**. The finance director or chief accountant chooses **Approve and post**. Once the
+  salaries have left the bank, the chief accountant opens the run and chooses **Pay net pay**; the payroll officer cannot.
+  What is paid to the authorities is recorded under **Paid to the authorities**, with **Record a payment**, also by the
+  chief accountant. The cashier then matches each payment to its line on the bank statement. The Lebanese payroll
+  rules come from public sources, so have a payroll specialist confirm them before the first real run.
 - **Fixed assets:** an administrator adds the assets; the chief accountant then uses **Run depreciation** once a month. A posted run cannot be changed.
   For an asset depreciated by units of production, open it and use **Record units** before the month's run.
 
