@@ -13,6 +13,7 @@ const screens: { path: string; ready: string }[] = [
   { path: '/', ready: 'main.main h1' },
   { path: '/accounts', ready: 'table tbody tr .account-code' },
   { path: '/journals', ready: 'text=JE-000013' },
+  { path: '/settings', ready: '.settings-tile' },
   { path: '/reports/balance-sheet', ready: 'main.main table tbody tr' },
   { path: '/reports/profit-and-loss', ready: 'main.main table tbody tr' },
   { path: '/reports/cash-flow', ready: 'main.main table tbody tr' },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  breadcrumb, openGroupFor, screenHref, screenIcon, searchScreens, sectionOf, SECTIONS, visibleSections,
+  breadcrumb, openGroupFor, screenHref, screenIcon, searchScreens, sectionOf, SECTIONS, settingsPanel, SETTINGS_CATEGORIES, visibleSections,
 } from './navigation';
 
 const labels = (matches: { link: { label: string } }[]) => matches.map((m) => m.link.label);
@@ -78,6 +78,28 @@ describe('menu groups', () => {
       expect(openGroupFor(key, 'Sales')).toBe('Sales');
       expect(openGroupFor(key, null)).toBeNull();
     }
+  });
+});
+
+describe('settings', () => {
+  const settings = SECTIONS.find((s) => s.panel)!;
+
+  it('has an icon for every screen of the section, once, and for the account screens', () => {
+    const keys = SETTINGS_CATEGORIES.flatMap((c) => [...c.keys] as string[]);
+    expect([...keys].sort()).toEqual([...settings.links.slice(1).map((l) => l.key), 'account', 'security'].sort());
+    expect(settingsPanel(null).flatMap((c) => c.tiles).map((tile) => tile.key)).toEqual(keys);
+  });
+
+  it('shows only what the access opens; everyone has their own account', () => {
+    expect(settingsPanel({ roles: [], permissions: [] }).map((c) => c.id)).toEqual(['account']);
+    const some = settingsPanel({ roles: [], permissions: ['identity.user.read'] }).flatMap((c) => c.tiles.map((tile) => tile.key));
+    expect(some).toContain('users');
+    expect(some).not.toContain('audit');
+  });
+
+  it('leads back to the panel from its screens, and folds no group of its own', () => {
+    expect(breadcrumb('users')).toEqual({ section: 'Settings', label: 'Users', href: '/settings' });
+    expect(openGroupFor('users', 'Sales')).toBe('Sales');
   });
 });
 

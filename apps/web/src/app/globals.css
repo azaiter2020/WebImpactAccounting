@@ -213,6 +213,7 @@ main:focus { outline: none; }
 /* Columns may shrink below a label's width, so a long screen name ends in an ellipsis instead of running past the menu edge. */
 .nav, .nav-group, .nav-group-links, .nav-group-inner { grid-template-columns: minmax(0, 1fr); }
 .nav-group.pinned { gap: 1px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--sidebar-border); }
+.nav-group.single { padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--sidebar-border); }
 /* A group's header folds and unfolds its screens. */
 .nav-group-toggle {
   display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
@@ -294,6 +295,8 @@ main:focus { outline: none; }
 }
 .breadcrumb { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13.5px; color: var(--text-muted); white-space: nowrap; }
 .breadcrumb svg { color: var(--gray-300); flex: 0 0 auto; }
+.breadcrumb a { color: inherit; text-decoration: none; }
+.breadcrumb a:hover { color: var(--text); text-decoration: underline; }
 .breadcrumb [aria-current="page"] { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .header-end { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; }
 .header-search {
@@ -423,6 +426,21 @@ kbd {
 }
 .topbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+
+/* ── Settings: a panel of icons ────────────────────────────── */
+.settings-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 6px; }
+.settings-tile { display: flex; align-items: flex-start; gap: 14px; height: 100%; padding: 12px; border: 1px solid transparent; border-radius: var(--radius); color: var(--text); text-decoration: none; transition: background 0.12s ease, border-color 0.12s ease; }
+.settings-tile:hover { background: var(--brand-50); border-color: var(--brand-200); }
+.settings-tile:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+.settings-icon { flex: 0 0 auto; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: var(--brand-50); color: var(--brand-600); box-shadow: inset 0 0 0 1px var(--border); }
+.settings-icon.money { background: var(--success-50); color: var(--success-700); }
+.settings-icon.people { background: var(--violet-50); color: var(--violet-700); }
+.settings-icon.records { background: var(--warning-50); color: var(--warning-700); }
+.settings-icon.account { background: var(--gray-100); color: var(--gray-700); }
+.settings-text { display: grid; gap: 3px; min-width: 0; }
+.settings-text strong { font-size: 14.5px; font-weight: 600; }
+.settings-tile:hover strong { color: var(--brand-700); }
+.settings-text span { font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); }
 
 /* ── Cards and panels ──────────────────────────────────────── */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 4px; }

@@ -110,7 +110,7 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
   const opened = useRef<ComponentRef<'button'> | null>(null);
   const keepInView = () => {
     const button = opened.current;
-    const targets = button ? [button.parentElement, button] : [navRef.current?.querySelector('[aria-current="page"]')];
+    const targets = button ? [button.parentElement, button] : [navRef.current?.querySelector('a.active')];
     for (const el of targets) el?.scrollIntoView({ block: 'nearest' });
   };
   useEffect(() => {
@@ -173,6 +173,21 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
 
   const renderGroup = (section: NavSection): ReactNode => {
     const title = sectionTitle(section.title, locale);
+    if (section.panel) {
+      // One entry for the whole section: marked on each of its screens, and the way back from them.
+      const [home] = section.links;
+      const inside = section.links.some((l) => l.key === active);
+      const Icon = section.icon;
+      return home && (
+        <div key={section.title} className="nav-group single">
+          <AppLink href={home.href} className={inside ? 'active' : undefined} aria-current={active === home.key ? 'page' : inside ? 'true' : undefined}
+            title={collapsed ? title : undefined}>
+            <Icon size={18} aria-hidden="true" />
+            <span className="nav-label">{title}</span>
+          </AppLink>
+        </div>
+      );
+    }
     if (section.pinned) {
       return <div key={section.title} role="group" aria-label={title} className="nav-group pinned">{section.links.map((l) => renderLink(l, collapsed))}</div>;
     }
@@ -269,8 +284,12 @@ export function Sidebar({ active, unread }: { active: SidebarKey; unread?: numbe
         </button>
         {crumb && (
           <nav className="breadcrumb" aria-label={t('breadcrumb')}>
-            <span>{crumb.section}</span>
-            <ChevronRight size={14} aria-hidden="true" />
+            {crumb.section !== crumb.label && (
+              <>
+                {crumb.href ? <AppLink href={crumb.href}>{crumb.section}</AppLink> : <span>{crumb.section}</span>}
+                <ChevronRight size={14} aria-hidden="true" />
+              </>
+            )}
             <span aria-current="page">{crumb.label}</span>
           </nav>
         )}

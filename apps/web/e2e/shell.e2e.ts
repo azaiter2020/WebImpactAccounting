@@ -81,7 +81,7 @@ test('only one menu group is open at a time', async ({ page }) => {
   // Let the page finish loading first: a click any earlier does nothing.
   await expect(page.getByText('JE-000013')).toBeVisible();
   await expect(open).toHaveText(['Accounting']);
-  for (const title of ['Settings', 'Sales', 'Reports']) {
+  for (const title of ['Operations', 'Sales', 'Reports']) {
     await group(title).click();
     await expect(open).toHaveText([title]);
     // Still in view once the group before it has folded.
@@ -99,6 +99,20 @@ test('only one menu group is open at a time', async ({ page }) => {
   await page.goBack();
   await expect(page).toHaveURL(/\/journals$/);
   await expect(open).toHaveText(['Accounting']);
+});
+
+test('settings are icons on one screen, reached from one menu entry', async ({ page }) => {
+  await openApp(page, '/journals');
+  const entry = page.locator('aside.sidebar a[href="/settings"]');
+  await entry.click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(entry).toHaveAttribute('aria-current', 'page');
+  await page.locator('main').getByRole('link', { name: /^Currencies/ }).click();
+  await expect(page).toHaveURL(/\/currencies$/);
+  await expect(entry).toHaveClass(/active/);
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
 
 test('a menu link opens its screen without loading the app again', async ({ page }) => {
