@@ -336,6 +336,9 @@ export async function arApReadRoutes(app: FastifyInstance) {
                   (SELECT a.name_en FROM account a WHERE a.id = ${s.lineAccount}) AS account_name,
                   (SELECT a.name_ar FROM account a WHERE a.id = ${s.lineAccount}) AS account_name_ar,
                   item_id, (SELECT code FROM item WHERE item.id = item_id) AS item_code,
+                  warehouse_id, (SELECT w.code FROM warehouse w WHERE w.id = warehouse_id) AS warehouse_code,
+                  (SELECT json_build_object('id', m.id, 'number', m.movement_number) FROM inventory_movement m
+                    WHERE m.reference_type = '${s.invoice}_line' AND m.reference_id = ${s.invoice}_line.id AND m.movement_type = '${kind === 'ar' ? 'ISSUE' : 'RECEIPT'}') AS stock_movement,
                   tax_code_id, (SELECT c.code FROM tax_code c WHERE c.id = tax_code_id) AS tax_code,
                   ${kind === 'ap'
                     ? 'goods_receipt_id, (SELECT movement_number FROM inventory_movement m WHERE m.id = goods_receipt_id) AS goods_receipt_number'
@@ -403,6 +406,8 @@ export async function arApReadRoutes(app: FastifyInstance) {
             ...(l.sales_order_line_id ? { salesOrderLineId: l.sales_order_line_id, salesOrderNumber: l.sales_order_number } : {}),
             ...(l.project_id ? { projectId: l.project_id } : {}),
             ...(l.item_id ? { itemId: l.item_id, itemCode: l.item_code } : {}),
+            ...(l.warehouse_id ? { warehouseId: l.warehouse_id, warehouseCode: l.warehouse_code } : {}),
+            ...(l.stock_movement ? { stockMovement: l.stock_movement } : {}),
             ...(l.tax_code_id ? { taxCodeId: l.tax_code_id, taxCode: l.tax_code } : {}),
           })),
           settlements: settlements.map((d) => ({

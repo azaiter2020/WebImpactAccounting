@@ -99,7 +99,7 @@ export const ToDeliverOut = z.object({
   lines: z.array(z.object({ ...lineOf, customer_name: z.string(), quantity: money, delivered_quantity: money, remaining: money }).loose()),
 });
 export const ToReturnOut = z.object({
-  lines: z.array(z.object({ ...lineOf, customer_name: z.string(), delivered_quantity: money, returned_quantity: money, returnable: money }).loose()),
+  lines: z.array(z.object({ ...lineOf, customer_name: z.string(), delivered_quantity: money, returned_quantity: money, returnable: money, reference_type: z.string() }).loose()),
 });
 export const ToReceiveOut = z.object({
   lines: z.array(z.object({

@@ -155,7 +155,7 @@ The administrator and the sales officer make changes; the finance director, exec
 2. **Sales orders**: record what the customer ordered. An order posts nothing to the ledger.
 3. Deliver: the warehouse records an **Issue** against the order in **Inventory**.
 4. **Invoice this order** on the order makes a draft invoice. For a sale with no order, use **New invoice**
-   under **Customer invoices**.
+   under **Customer invoices**. See "Goods on an invoice" below for selling goods that way.
 5. Someone else opens the draft and chooses **Post the invoice**. Only then does the customer owe it.
    For an invoice in another currency, choose **Use it** beside the recorded rate, or type the agreed one.
 6. **Receipts**: when the customer pays, choose **New receipt**, enter the amount, and say how much goes to
@@ -174,8 +174,8 @@ allowed to override the limit.
    buyer chooses **Make purchase order**. Requisitions waiting for you are also under **Approvals**.
 2. **Purchase orders**: record what you order.
 3. Receive: the warehouse records a **Receipt** against the order in **Inventory**.
-4. **Supplier invoices**: enter the invoice and match its lines to the goods received. Attach the supplier's
-   copy.
+4. **Supplier invoices**: enter the invoice and match its lines to the goods received. For goods nobody recorded
+   as received, see "Goods on an invoice" below. Attach the supplier's copy.
 5. Someone else opens the draft and chooses **Post the invoice**.
 6. Pay, in one of two ways:
    - **Payments** pays one supplier. It posts at once.
@@ -185,9 +185,26 @@ allowed to override the limit.
 Money that staff spend goes through **Expense claims** and **Employee advances**. Someone else approves a claim,
 then the cashier chooses **Pay back**.
 
+## Goods on an invoice
+
+A line of a customer or supplier invoice can name an item: finished goods, raw materials, other stock items or
+services. One invoice can mix them.
+
+1. Choose the **Item** on the line. For a stock item, a warehouse list appears under it, with the quantity in each.
+   If you have only one warehouse, it is already chosen.
+2. On a customer invoice, choose the warehouse the goods leave from. On a supplier invoice, choose the one they go into.
+3. When someone else posts the invoice, the goods move and their cost is recorded. Nothing moves while it is a draft.
+
+Choose **Delivered separately** or **Received separately** when the warehouse records the movement in **Inventory**.
+Never do both, or the goods are counted twice. An invoice made from a sales order, or matched to goods received, moves
+no goods.
+
+An invoice cannot be posted if the warehouse holds less than it sells. When a customer brings goods back, record a
+**Customer return** against the invoice line, then credit the invoice.
+
 ## Stock
 
-Everything is under **Inventory**, with **Record movement**.
+Everything else is under **Inventory**, with **Record movement**.
 
 | To record | Choose |
 |---|---|

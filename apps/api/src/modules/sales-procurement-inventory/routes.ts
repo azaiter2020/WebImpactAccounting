@@ -3,7 +3,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { decimal } from '../../utils/decimal.js';
-import { requirePermission } from '../../middleware/auth.js';
+import { requireAnyPermission, requireModuleOn, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { parseRequest } from '../../utils/request-validation.js';
 import { refusal } from '../../utils/refusal.js';
@@ -313,7 +313,8 @@ export async function salesProcurementInventoryRoutes(app: FastifyInstance) {
 
   fastify.get<{ Params: { entityId: string } }>(
     '/entities/:entityId/warehouses',
-    { schema: { response: { 200: WarehouseListOut } }, preHandler: [requireEntityContext, requirePermission('inventory.warehouse.read')] },
+    // Whoever reads the items sees the warehouses in the stock list too, and chooses one on an invoice line.
+    { schema: { response: { 200: WarehouseListOut } }, preHandler: [requireEntityContext, requireAnyPermission('inventory.warehouse.read', 'inventory.item.read'), requireModuleOn('inventory')] },
     async (request) => {
       const result = await fastify.pg.query(
         `SELECT id, code, name, name_ar, branch_id, allow_negative_stock, is_active

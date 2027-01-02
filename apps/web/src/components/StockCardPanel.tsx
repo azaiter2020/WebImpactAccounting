@@ -123,7 +123,7 @@ export function StockCardPanel({ token, entityId, items, warehouses, request }: 
                   <td className="nowrap">{l.number}</td>
                   <td>{typeName(l.type)}</td>
                   <td className="nowrap"><bdi>{cardPlace(l)}</bdi></td>
-                  <td>{[l.orderNumber, l.journalNumber].filter(Boolean).join(' · ')}</td>
+                  <td>{[l.orderNumber, l.invoiceNumber, l.journalNumber].filter(Boolean).join(' · ')}</td>
                   <td className="number">{qty(l.quantityIn)}</td>
                   <td className="number">{qty(l.quantityOut)}</td>
                   {values && <td className="number">{Number(l.valueChange) === 0 ? '' : amount(l.valueChange)}</td>}

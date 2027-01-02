@@ -108,6 +108,8 @@ export type InvoiceDetail = Invoice & {
     projectId?: string;
     /** The item the line sells or buys (a line billing an order line or goods receipt has that one's). */
     itemId?: string; itemCode?: string;
+    /** The warehouse its goods leave or enter when the invoice is posted, and the stock movement once it is. */
+    warehouseId?: string; warehouseCode?: string; stockMovement?: { id: string; number: string };
     /** The line's income or expense account (older APIs leave it out). */
     account?: { code: string; name: string; nameAr: string | null } | null }>;
   /** `type`: a receipt or payment, or a credit note's credit used here later (older APIs leave it out). */
@@ -505,7 +507,12 @@ export type InvoiceLineForm = {
   projectId?: string;
   /** The item the line sells or buys ('' or left out for none). A line matched to a goods receipt or order line takes that one's. */
   itemId?: string;
+  /** For a stock item: the warehouse it leaves or enters on posting, STOCK_SEPARATE, or STOCK_UNSAID while not chosen. Left out: nothing to ask. */
+  warehouseId?: string;
 };
+/** The goods of the line are delivered or received apart from the invoice. */
+export const STOCK_SEPARATE = 'separate';
+export const STOCK_UNSAID = 'unsaid';
 export type InvoiceForm = {
   partyId: string;
   invoiceNumber: string;
@@ -527,7 +534,7 @@ export const emptyInvoiceLine = (): InvoiceLineForm => ({ description: '', quant
  */
 export function matchLineToReceipt(line: InvoiceLineForm, receipt: UnmatchedReceipt | null, grniAccountId: string): InvoiceLineForm {
   if (!receipt) return { ...line, goodsReceiptId: '', accountId: line.goodsReceiptId ? '' : line.accountId };
-  const { itemId: _taken, ...rest } = line; // the receipt's item is the line's
+  const { itemId: _taken, warehouseId: _moved, ...rest } = line; // the receipt's item is the line's
   return {
     ...rest,
     goodsReceiptId: receipt.id,
@@ -539,7 +546,36 @@ export function matchLineToReceipt(line: InvoiceLineForm, receipt: UnmatchedRece
 }
 
 /** What an invoice line needs of an item to fill itself in. */
-export type LineItem = { id: string; name: string; sales_account_id?: string | null };
+export type LineItem = { id: string; name: string; sales_account_id?: string | null; item_type?: string; inventory_account_id?: string | null };
+
+/** The warehouse a stock item just chosen starts at: the company's only one, else not said yet (nothing to ask without one). */
+export function startingWarehouse(item: LineItem | undefined, warehouses: Array<{ id: string; is_active: boolean }>): string | undefined {
+  const active = warehouses.filter((w) => w.is_active);
+  if (item?.item_type !== 'STOCK' || active.length === 0) return undefined;
+  if (!item.inventory_account_id) return STOCK_SEPARATE; // it has no stock account to post to
+  return active.length === 1 ? active[0]!.id : STOCK_UNSAID;
+}
+
+/** Whether the line's goods move with the invoice. */
+export const movesStock = (line: Pick<InvoiceLineForm, 'warehouseId'>) => !!line.warehouseId && line.warehouseId !== STOCK_SEPARATE && line.warehouseId !== STOCK_UNSAID;
+
+/** A line with its warehouse chosen. Goods bought into one are coded to the item's inventory account; taken off, the account is asked for again. */
+export function lineWithWarehouse(line: InvoiceLineForm, warehouseId: string | undefined, item: LineItem | undefined, kind: Kind): InvoiceLineForm {
+  const { warehouseId: _before, ...rest } = line;
+  const next: InvoiceLineForm = { ...rest, ...(warehouseId ? { warehouseId } : {}) };
+  if (kind === 'ar') return next;
+  if (movesStock(next)) return { ...next, accountId: item?.inventory_account_id ?? '' };
+  return movesStock(line) ? { ...next, accountId: '' } : next;
+}
+
+/** Items to choose from, by what they are: finished goods, raw materials, the other stock items, services, the rest. */
+export const ITEM_GROUPS = ['finished', 'raw', 'stock', 'service', 'other'] as const;
+export type ItemGroup = (typeof ITEM_GROUPS)[number];
+export function itemGroups<T extends { item_type?: string; production_role?: string | null }>(items: T[]): Array<{ group: ItemGroup; items: T[] }> {
+  const groupOf = (i: T): ItemGroup => (i.item_type === 'SERVICE' ? 'service' : i.item_type !== 'STOCK' ? 'other'
+    : i.production_role === 'FINISHED_GOOD' ? 'finished' : i.production_role === 'RAW_MATERIAL' ? 'raw' : 'stock');
+  return ITEM_GROUPS.map((group) => ({ group, items: items.filter((i) => groupOf(i) === group) })).filter((g) => g.items.length > 0);
+}
 
 /**
  * A line once its item is chosen ('' for none). The description takes the item's name when it was
@@ -625,7 +661,8 @@ export function invoiceFormProblem(form: InvoiceForm, kind: Kind, parties: Party
   if (form.lines.length === 0) return { text: T('arap.addLine') };
   for (const [index, line] of form.lines.entries()) {
     const n = index + 1;
-    if (!line.accountId) return problemIn(`line-${n}-account`, T(`arap.${kind}.lineAccount`, { n }));
+    if (!line.accountId && line.warehouseId !== STOCK_UNSAID) return problemIn(`line-${n}-account`, T(`arap.${kind}.lineAccount`, { n }));
+    if (line.warehouseId === STOCK_UNSAID) return problemIn(`line-${n}-warehouse`, T(`arap.${kind}.lineWarehouse`, { n }));
     const quantity = parseAmount(line.quantity);
     if (quantity === null || quantity <= BigInt(0)) return problemIn(`line-${n}-quantity`, T('arap.lineQuantity', { n }));
     if (parseAmount(line.unitPrice) === null) return problemIn(`line-${n}-price`, T('arap.linePrice', { n }));
@@ -673,6 +710,7 @@ export function invoiceEditForm(invoice: InvoiceDetail): InvoiceForm {
       ...(l.taxCodeId ? { taxCodeId: l.taxCodeId } : {}),
       ...(l.projectId ? { projectId: l.projectId } : {}),
       ...(l.itemId && !l.goodsReceiptId && !l.salesOrderLineId ? { itemId: l.itemId } : {}),
+      ...(l.warehouseId ? { warehouseId: l.warehouseId } : {}),
     })),
   };
 }
@@ -707,6 +745,7 @@ export function invoiceRequest(form: InvoiceForm, kind: Kind, parties: Party[], 
       ...(kind === 'ar' && l.salesOrderLineId ? { salesOrderLineId: l.salesOrderLineId } : {}),
       ...(l.projectId ? { projectId: l.projectId } : {}),
       ...(l.itemId && !(kind === 'ap' && l.goodsReceiptId) && !(kind === 'ar' && l.salesOrderLineId) ? { itemId: l.itemId } : {}),
+      ...(movesStock(l) ? { warehouseId: l.warehouseId } : {}),
     })),
     ...statedRate(form.rate, form.currency, baseCurrency),
   };

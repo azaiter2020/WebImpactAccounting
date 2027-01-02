@@ -11,7 +11,7 @@ import { csvField } from './reports';
 
 export type StockCardLine = {
   movementId: string; date: string; number: string; type: string;
-  fromWarehouse: string | null; toWarehouse: string | null; orderNumber: string | null; journalNumber: string | null;
+  fromWarehouse: string | null; toWarehouse: string | null; orderNumber: string | null; invoiceNumber?: string | null; journalNumber: string | null;
   quantityIn: string; quantityOut: string; valueChange: string | null; unitCost: string | null;
   balanceQuantity: string; balanceValue: string | null;
 };
@@ -60,7 +60,7 @@ export function stockCardCsv(card: StockCard, head: string[], typeName: (type: s
   const rows: string[][] = [
     head,
     [card.fromDate, '', words.opening, '', '', '', '', '', card.opening.quantity, card.opening.value ?? ''],
-    ...card.lines.map((l) => [l.date, l.number, typeName(l.type), cardPlace(l), l.orderNumber ?? l.journalNumber ?? '',
+    ...card.lines.map((l) => [l.date, l.number, typeName(l.type), cardPlace(l), l.orderNumber ?? l.invoiceNumber ?? l.journalNumber ?? '',
       l.quantityIn, l.quantityOut, l.valueChange ?? '', l.balanceQuantity, l.balanceValue ?? '']),
     [card.toDate, '', words.closing, '', '', card.totals.quantityIn, card.totals.quantityOut, '', card.closing.quantity, card.closing.value ?? ''],
   ];

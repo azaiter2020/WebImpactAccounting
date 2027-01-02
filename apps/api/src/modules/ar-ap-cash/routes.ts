@@ -2,7 +2,7 @@ import { FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { decimal } from '../../utils/decimal.js';
-import { requirePermission } from '../../middleware/auth.js';
+import { moduleOffRefusal, requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { Money } from '@impact-erp/domain';
 import { orEmptyBody, parseRequest, isoDate } from '../../utils/request-validation.js';
@@ -38,6 +38,8 @@ import { invoiceFunctional } from './document-fx.js';
 import { Refusal, createPostedJournal, documentRate, type PostingLine } from './document-posting.js';
 import { reconcileReceivablesAndPayables } from './ar-ap-reconciliation.js';
 import { recordSettlement, settlementCashAccount, settlementParty } from './settlement.js';
+import { moveInvoiceStock, type StockLine } from './invoice-stock.js';
+import type { EntityRequest } from '../sales-procurement-inventory/inventory-routes.js';
 import { goodsReceiptRoutes, lockReceipts, matchedLinePosting, matchedReceipts } from './goods-receipt-matching.js';
 import {
   ApInvoiceSchema, ArInvoiceSchema, EditApInvoiceSchema, EditArInvoiceSchema, RateFields, checkInvoiceDraft, createInvoiceDraft, duplicateReferenceRefusal, insertInvoiceLines,
@@ -299,10 +301,20 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
     return current;
   }
 
+  /** Whoever writes a line that moves stock must be someone who may see the company's stock, in a company that has the stock module. */
+  function refuseStockLines(request: FastifyRequest, body: InvoiceDraft) {
+    if (!body.lines.some((l) => l.warehouseId)) return;
+    if (request.user!.modulesOff?.includes('inventory')) throw new Refusal(403, moduleOffRefusal('inventory'));
+    if (!request.user!.permissions.includes('inventory.item.read')) {
+      throw new Refusal(403, refusal('invoice_stock_not_allowed', 'You may not choose a warehouse on an invoice: it needs access to the stock'));
+    }
+  }
+
   async function createInvoice(kind: 'ar' | 'ap', request: FastifyRequest, reply: FastifyReply) {
     // Checked against Ar/ApInvoiceSchema by the route.
     const body = request.body as InvoiceDraft & { idempotencyKey: string };
     return refusing(reply, async () => {
+      refuseStockLines(request, body);
       const invoice = await createInvoiceDraft(fastify, kind,
         { tenantId: request.tenantContext!.tenantId, entityId: paramsOf(request).entityId, userId: request.tenantContext!.userId }, body);
       reply.code(201).send({ id: invoice.id, invoice_number: invoice.invoice_number, status: invoice.status, exchangeRate: invoice.exchange_rate });
@@ -318,6 +330,7 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
     // Checked against EditAr/EditApInvoiceSchema by the route.
     const body = request.body as InvoiceDraft;
     return refusing(reply, async () => {
+      refuseStockLines(request, body);
       await checkInvoiceDraft(fastify, kind, request.tenantContext!.tenantId, paramsOf(request).entityId, body, paramsOf(request).id);
       const rate = await documentRate(fastify, paramsOf(request).entityId, body.currency, body.invoiceDate, body, false);
       const { lineAmounts, subtotal, taxAmount, total } = invoiceTotals(body.lines);
@@ -408,7 +421,8 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
 
       const accountColumn = kind === 'ar' ? 'revenue_account_id' : 'expense_account_id';
       const lines = (await fastify.pg.query(
-        `SELECT line_number, ${accountColumn} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount, project_id FROM ${table}_line WHERE invoice_id = $1 ORDER BY line_number`,
+        `SELECT id, line_number, ${accountColumn} AS account_id, line_total::text AS line_total, tax_amount::text AS tax_amount, project_id,
+                item_id, warehouse_id, quantity::text AS quantity FROM ${table}_line WHERE invoice_id = $1 ORDER BY line_number`,
         [invoice.id]
       )).rows;
       // The income/expense side: each line's net amount, then the tax.
@@ -424,11 +438,14 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
         accountId: invoice.party_account_id, side: kind === 'ar' ? 'debit' : 'credit',
         txn: invoice.total_amount, func: valued.total, ...party,
       };
+      // Lines selling from or buying into a warehouse: a supplier's line costs the stock its net amount in the company's currency.
+      const stockLines: StockLine[] = (lines as Array<{ id: string; line_number: number; item_id: string; warehouse_id: string | null; quantity: string }>).flatMap((l, index) => (l.warehouse_id
+        ? [{ id: l.id, lineNumber: l.line_number, itemId: l.item_id, warehouseId: l.warehouse_id, quantity: l.quantity, cost: Money.toString(valued.lines[index]!) }] : []));
       let others: PostingLine[] = amounts.map((a, index) => ({
         accountId: a.accountId, side: kind === 'ar' ? 'credit' : 'debit', txn: a.txn, func: valued.lines[index]!, ...party,
         ...(a.projectId ? { projectId: a.projectId } : {}),
       }));
-      if (kind === 'ap') {
+      const matchReceipts = async () => {
         // A line matched to a goods receipt clears GRNI at the value received; the rest is price variance.
         const matched = await matchedReceipts(fastify.pg, paramsOf(request).entityId, invoice.id);
         if (matched.byLine.size > 0) {
@@ -436,16 +453,23 @@ export async function arApCashRoutes(fastify: FastifyInstance) {
             const received = index < lines.length ? matched.byLine.get(lines[index].line_number) : undefined;
             if (received === undefined) return [line];
             return matchedLinePosting({
-              txn: String(line.txn), func: line.func, receiptValue: received, grniAccountId: line.accountId,
+              txn: String(line.txn), func: line.func, receiptValue: received, grniAccountId: matched.grniAccountId ?? line.accountId,
               varianceAccountId: matched.varianceAccountId, supplierId: invoice.supplier_id,
             }).map((m) => (line.projectId ? { ...m, projectId: line.projectId } : m));
           });
         }
-      }
+      };
 
       // One transaction (the request's queries share a connection), so a
       // rejected status change can't leave a posted journal behind.
       const journal = await fastify.pg.transaction(async () => {
+        if (stockLines.length > 0) {
+          // Held first: the same invoice posted twice at once would otherwise move its stock twice.
+          const held = await fastify.pg.query(`SELECT 1 FROM ${table} WHERE id = $1 AND status = 'DRAFT' AND updated_at::text = $2 FOR UPDATE`, [invoice.id, invoice.version]);
+          if (held.rows.length === 0) throw new Refusal(409, refusal('invoice_changed', `Invoice ${invoice.invoice_number} changed while it was being posted: reload it and try again`, { invoice: invoice.invoice_number }));
+          await moveInvoiceStock(fastify, request as EntityRequest, kind, invoice, stockLines);
+        }
+        if (kind === 'ap') await matchReceipts();
         // A customer on sales hold, then the credit limit: checked with the customer locked, so two invoices posted at once can't both pass.
         let creditOverride: Record<string, unknown> | null = null;
         if (kind === 'ar') {

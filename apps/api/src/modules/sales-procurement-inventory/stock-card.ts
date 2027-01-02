@@ -31,7 +31,7 @@ type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: 
 
 export type StockCardLine = {
   movementId: string; date: string; number: string; type: string;
-  fromWarehouse: string | null; toWarehouse: string | null; orderNumber: string | null; journalNumber: string | null;
+  fromWarehouse: string | null; toWarehouse: string | null; orderNumber: string | null; invoiceNumber: string | null; journalNumber: string | null;
   quantityIn: string; quantityOut: string; valueChange: string | null; unitCost: string | null;
   balanceQuantity: string; balanceValue: string | null;
 };
@@ -47,7 +47,7 @@ export type StockCard = {
 
 export type CardRow = {
   id: string; movement_date: string; movement_number: string; movement_type: string;
-  from_warehouse: string | null; to_warehouse: string | null; order_number: string | null; journal_number: string | null;
+  from_warehouse: string | null; to_warehouse: string | null; order_number: string | null; invoice_number?: string | null; journal_number: string | null;
   unit_cost: string | null; q: string; v: string | null;
 };
 
@@ -67,7 +67,7 @@ export function runCard(opening: { quantity: string; value: string }, rows: Card
     if (Money.isPositive(v)) valueIn = Money.add(valueIn, v); else valueOut = Money.sub(valueOut, v);
     return {
       movementId: r.id, date: r.movement_date, number: r.movement_number, type: r.movement_type,
-      fromWarehouse: r.from_warehouse, toWarehouse: r.to_warehouse, orderNumber: r.order_number, journalNumber: r.journal_number,
+      fromWarehouse: r.from_warehouse, toWarehouse: r.to_warehouse, orderNumber: r.order_number, invoiceNumber: r.invoice_number ?? null, journalNumber: r.journal_number,
       quantityIn: qty(Money.isPositive(q) ? q : Money.ZERO), quantityOut: qty(Money.isNegative(q) ? Money.neg(q) : Money.ZERO),
       valueChange: withValues ? val(v) : null, unitCost: r.unit_cost,
       balanceQuantity: qty(quantity), balanceValue: withValues ? val(value) : null,
@@ -116,7 +116,7 @@ export async function buildStockCard(db: Queryable, entityId: string, itemId: st
   if (count.n > STOCK_CARD_MAX_LINES) return { tooMany: count.n } as const;
   const rows = (await db.query(
     `SELECT x.*, fw.code AS from_warehouse, tw.code AS to_warehouse, j.journal_number,
-            COALESCE(po.order_number, so.order_number) AS order_number
+            COALESCE(po.order_number, so.order_number) AS order_number, COALESCE(inv.invoice_number, bill.invoice_number) AS invoice_number
      FROM (SELECT m.id, m.movement_date::text AS movement_date, m.movement_number, m.movement_type, m.created_at,
                   m.from_warehouse_id, m.to_warehouse_id, m.journal_id, m.reference_type, m.reference_id,
                   m.unit_cost::text AS unit_cost, m.value_change AS v ${source} AND m.movement_date BETWEEN $4::date AND $5::date) x
@@ -127,6 +127,10 @@ export async function buildStockCard(db: Queryable, entityId: string, itemId: st
      LEFT JOIN purchase_order po ON po.id = pl.order_id
      LEFT JOIN sales_order_line sl ON x.reference_type = 'sales_order_line' AND sl.id = x.reference_id
      LEFT JOIN sales_order so ON so.id = sl.order_id
+     LEFT JOIN ar_invoice_line il ON x.reference_type = 'ar_invoice_line' AND il.id = x.reference_id
+     LEFT JOIN ar_invoice inv ON inv.id = il.invoice_id
+     LEFT JOIN ap_invoice_line bl ON x.reference_type = 'ap_invoice_line' AND bl.id = x.reference_id
+     LEFT JOIN ap_invoice bill ON bill.id = bl.invoice_id
      ORDER BY x.movement_date, x.created_at, x.movement_number`,
     [...params, fromDate, toDate]
   )).rows as Array<CardRow & { v: string }>;
@@ -142,7 +146,7 @@ const StockCardSchema = z.object({
   opening: z.object({ quantity: z.string(), value: n }),
   lines: z.array(z.object({
     movementId: z.string().uuid(), date: z.string(), number: z.string(), type: z.string(),
-    fromWarehouse: n, toWarehouse: n, orderNumber: n, journalNumber: n,
+    fromWarehouse: n, toWarehouse: n, orderNumber: n, invoiceNumber: n, journalNumber: n,
     quantityIn: z.string(), quantityOut: z.string(), valueChange: n, unitCost: n,
     balanceQuantity: z.string(), balanceValue: n,
   })),
