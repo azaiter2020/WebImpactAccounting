@@ -75,7 +75,7 @@ export default function PrintItemListPage() {
               <thead>
                 <tr>
                   <th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('icat.category')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th>
-                  <th>{t('stk.colValuation')}</th><th className="number">{t('stk.standardCost')}</th><th>{t('stk.ia.inventory')}</th>
+                  <th>{t('stk.colValuation')}</th><th className="number">{t('stk.standardCost')}</th><th>{t('dacc.inventoryAccountId')}</th>
                   {doc.all && <th>{t('stk.colStatus')}</th>}
                 </tr>
               </thead>

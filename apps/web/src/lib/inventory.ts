@@ -10,6 +10,7 @@ import { formatAmount } from './amounts';
 import { readApiError } from './api-error';
 import type { ReconciliationEntry } from './reconciliation';
 import { csvField } from './reports';
+import type { DefaultAccounts } from './default-accounts';
 
 export type InventoryReconciliation = {
   asOfDate: string;
@@ -126,6 +127,12 @@ export type Item = {
   inventory_account_id?: string | null;
   cogs_account_id?: string | null;
   sales_account_id?: string | null;
+  /** Its own in place of the company's default accounts (null: the company's). */
+  sales_tax_account_id?: string | null;
+  sales_tax_code_id?: string | null;
+  purchase_account_id?: string | null;
+  purchase_tax_account_id?: string | null;
+  purchase_tax_code_id?: string | null;
   has_movements?: boolean;
   /** Stock only: RAW_MATERIAL or FINISHED_GOOD (a bill of materials makes only finished goods). */
   production_role?: 'RAW_MATERIAL' | 'FINISHED_GOOD' | null;
@@ -138,7 +145,7 @@ export function itemMatches(item: Pick<Item, 'code' | 'name' | 'name_ar' | 'barc
   return !needle || [item.code, item.name, item.name_ar, item.barcode].some((v) => (v ?? '').toLowerCase().includes(needle));
 }
 
-export type ItemAccountsInput = { inventoryAccountId: string | null; cogsAccountId: string | null; salesAccountId: string | null };
+export type ItemAccountsInput = DefaultAccounts;
 
 export type Warehouse = { id: string; code: string; name: string; name_ar?: string | null; is_active: boolean };
 
@@ -180,9 +187,6 @@ export const PRODUCTION_MOVEMENTS = ['PRODUCTION_ISSUE', 'PRODUCTION_RETURN', 'P
 /** Movements other screens or panels make (a landed cost adds value, no quantity; opening balances), listed with the rest. */
 export const OTHER_MOVEMENTS = ['LANDED_COST', 'OPENING'] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
-
-/** The account types each item account takes (the API checks the same). */
-export const ITEM_ACCOUNT_TYPES = { inventoryAccountId: ['ASSET'], cogsAccountId: ['EXPENSE'], salesAccountId: ['REVENUE'] } as const;
 
 async function send<T>(fetcher: Fetch, url: string, method: string, token: string | null, body: unknown, fallback: string): Promise<T> {
   const response = await fetcher(url, { method, headers: headers(token, true), body: JSON.stringify(body) });

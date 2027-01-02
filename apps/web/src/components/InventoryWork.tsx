@@ -6,9 +6,12 @@ import Link from 'next/link';
 import { errorText } from '../lib/api-error';
 import { FormEvent, useEffect, useState } from 'react';
 import { formatAmount, isZeroAmount, sumShown } from '../lib/amounts';
-import { accountName, postableAccounts, type Account } from '../lib/fx-revaluation';
+import type { Account } from '../lib/fx-revaluation';
+import type { DefaultAccounts } from '../lib/default-accounts';
+import type { TaxCode } from '../lib/tax-codes';
+import { DefaultAccountSelects } from './DefaultAccountSelects';
 import {
-  INTERNAL_USE, ITEM_ACCOUNT_TYPES, MOVEMENT_TYPES, OTHER_MOVEMENTS, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
+  INTERNAL_USE, MOVEMENT_TYPES, OTHER_MOVEMENTS, loadSlowStock, slowStockCsv, type SlowStock, type SlowStockLine, PRODUCTION_MOVEMENTS, createWarehouse, updateWarehouse, deliverOrderLine, movableItems, movementRequest, receiveOrderLine, recordMovement, returnOrderLine, returnToSupplier, revaluesStock, unitCostField, updateItem, updateItemAccounts, loadStockValuation, quantityText, stockValuationCsv,
   type StockValuation, type StockValuationItem,
   type IssueCustomer, type Item, type ItemAccountsInput, type Movement, type MovementForm, type MovementProblem, type OrderLineToDeliver, type OrderLineToReceive, type OrderLineToReturn, type ReturnableReceipt, type StockRow, type Warehouse,
 } from '../lib/inventory';
@@ -446,36 +449,15 @@ export function StockPanel({ stock, onCard, items = [], categories = [] }: {
   );
 }
 
-const ACCOUNT_FIELDS = [
-  { field: 'inventoryAccountId', column: 'inventory_account_id', label: 'stk.ia.inventory' },
-  { field: 'cogsAccountId', column: 'cogs_account_id', label: 'stk.ia.cogs' },
-  { field: 'salesAccountId', column: 'sales_account_id', label: 'stk.ia.sales' },
-] as const;
-
-/** Account selects for an item: the create form's, or an item's being edited. */
-export function ItemAccountFields({ accounts, value, onChange, lockInventory, idPrefix }: {
+/** Account and tax code selects for an item: the create form's, or an item's being edited. What is left open says which of the company's it takes. */
+export function ItemAccountFields({ accounts, value, onChange, lockInventory, idPrefix, defaults, taxCodes }: {
   accounts: Account[] | null; value: ItemAccountsInput; onChange: (value: ItemAccountsInput) => void; lockInventory?: boolean; idPrefix: string;
+  defaults: DefaultAccounts; taxCodes: TaxCode[];
 }) {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
   return (
-    <>
-      {ACCOUNT_FIELDS.map(({ field, label }) => {
-        const types: readonly string[] = ITEM_ACCOUNT_TYPES[field];
-        const locked = field === 'inventoryAccountId' && lockInventory;
-        return (
-          <div className="field" key={field}>
-            <label htmlFor={`${idPrefix}-${field}`}>{t(label)}</label>
-            <select id={`${idPrefix}-${field}`} value={value[field] ?? ''} disabled={locked}
-              onChange={(e) => onChange({ ...value, [field]: e.target.value || null })}>
-              <option value="">{t('stk.ia.none')}</option>
-              {postableAccounts((accounts ?? []).filter((a) => types.includes(a.accountType) || a.id === value[field]), undefined, value[field])
-                .map((a) => <option key={a.id} value={a.id}>{accountName(a, locale)}</option>)}
-            </select>
-            {locked && <p className="muted">{t('stk.ia.locked')}</p>}
-          </div>
-        );
-      })}
-    </>
+    <DefaultAccountSelects accounts={accounts} taxCodes={taxCodes} value={value} idPrefix={idPrefix} onChange={(field, id) => onChange({ ...value, [field]: id })}
+      fallback={defaults} {...(lockInventory ? { locked: 'inventoryAccountId' as const, lockedHint: t('stk.ia.locked') } : {})} />
   );
 }
 
@@ -496,10 +478,12 @@ export function ProductionRoleField({ id, value, onChange, name }: { id: string;
 
 export const itemAccountsOf = (item: Item): ItemAccountsInput => ({
   inventoryAccountId: item.inventory_account_id ?? null, cogsAccountId: item.cogs_account_id ?? null, salesAccountId: item.sales_account_id ?? null,
+  salesTaxAccountId: item.sales_tax_account_id ?? null, salesTaxCodeId: item.sales_tax_code_id ?? null, purchaseAccountId: item.purchase_account_id ?? null,
+  purchaseTaxAccountId: item.purchase_tax_account_id ?? null, purchaseTaxCodeId: item.purchase_tax_code_id ?? null,
 });
 
-export function ItemAccountsEditor({ token, entityId, item, accounts, categories = [], onDone, notify }: {
-  token: string | null; entityId: string; item: Item; accounts: Account[] | null; categories?: ItemCategory[]; onDone: (saved: boolean) => Promise<void> | void; notify: Notify;
+export function ItemAccountsEditor({ token, entityId, item, accounts, defaults, taxCodes, categories = [], onDone, notify }: {
+  defaults: DefaultAccounts; taxCodes: TaxCode[]; token: string | null; entityId: string; item: Item; accounts: Account[] | null; categories?: ItemCategory[]; onDone: (saved: boolean) => Promise<void> | void; notify: Notify;
 }) {
   const [category, setCategory] = useState<string>(item.category_id ?? '');
   const [value, setValue] = useState<ItemAccountsInput>(() => itemAccountsOf(item));
@@ -538,7 +522,8 @@ export function ItemAccountsEditor({ token, entityId, item, accounts, categories
     <FormDialog title={t('stk.ia.title', { code: item.code })} onClose={() => void onDone(false)}>
       <p className="muted">{t('stk.ia.intro')}</p>
       <form className="form" onSubmit={(e) => void save(e)}>
-        <ItemAccountFields accounts={accounts} value={value} onChange={setValue} lockInventory={Boolean(item.has_movements)} idPrefix="ia" />
+        <ItemAccountFields accounts={accounts} value={value} onChange={setValue} lockInventory={Boolean(item.has_movements)} idPrefix="ia"
+          defaults={{ ...defaults, inventoryAccountId: null, cogsAccountId: null, ...(isStock ? { purchaseAccountId: null } : {}) }} taxCodes={taxCodes} />
         {isStock && <ProductionRoleField id="ia-role" value={role} onChange={setRole} />}
         <CategorySelect id="ia-category" categories={categories} value={category} onChange={setCategory} />
         {error && <p className="error full-line" role="alert">{error}</p>}

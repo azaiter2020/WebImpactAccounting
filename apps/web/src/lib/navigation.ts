@@ -4,7 +4,7 @@
  * screens a search in the command menu finds.
  */
 import {
-  Armchair, FolderKanban, PiggyBank, ReceiptText, WalletCards, ArrowLeftRight, CalendarCheck2, Handshake, Target, UserPlus, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, FileSpreadsheet, ChartColumn,
+  Armchair, BookMarked, FolderKanban, PiggyBank, ReceiptText, WalletCards, ArrowLeftRight, CalendarCheck2, Handshake, Target, UserPlus, BadgeDollarSign, Banknote, Bell, BellRing, Building, Building2, BookOpen, BookOpenText, ClipboardCheck, Boxes, Calculator, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, FileSpreadsheet, ChartColumn,
   ChartLine, ChartPie, ClipboardList, ClipboardPen, Coins, Contact, Factory, FileInput, FileOutput, FileSignature, Fingerprint, Globe, HandCoins, History, Hourglass, KeyRound, Landmark, Layers, ListChecks, LayoutDashboard, LayoutList, ListTree, Network, Receipt,
   Gauge, Hash, Package, Percent, Repeat, Scale, Settings, ShieldAlert, ShieldCheck, ShoppingCart, Tags, TrendingUp, Truck, Users, Wallet, Waves, Webhook, Mail, Paperclip, WalletMinimal, type LucideIcon,
 } from 'lucide-react';
@@ -134,6 +134,7 @@ export const SECTIONS: readonly NavSection[] = [
       { key: 'currencies', href: '/currencies', label: 'Currencies', icon: Coins, keywords: 'fx' },
       { key: 'exchange-rates', href: '/exchange-rates', label: 'Exchange rates', icon: ArrowLeftRight, keywords: 'fx rates' },
       { key: 'tax-codes', href: '/tax-codes', label: 'Tax codes', icon: Percent, keywords: 'vat wht withholding income tax rates' },
+      { key: 'default-accounts', href: '/settings/default-accounts', label: 'Default accounts', icon: BookMarked, keywords: 'revenue income sales tax vat expense purchase inventory cost of sales account default invoice item' },
       { key: 'numbering', href: '/settings/numbering', label: 'Document numbering', icon: Hash, keywords: 'invoice number series sequence credit note prefix automatic code item master data restart reset year month' },
       { key: 'entities', href: '/entities', label: 'Legal entities', icon: Building, keywords: 'companies company deactivate inactive registration tax id' },
       { key: 'structure', href: '/structure', label: 'Company structure', icon: Building2, keywords: 'branches departments cost centres centers profit dimensions' },
@@ -164,7 +165,7 @@ export type SidebarKey =
   | 'overview' | 'ar' | 'ar-invoices' | 'ar-receipts' | 'ap' | 'ap-invoices' | 'ap-payments' | 'ar-ageing' | 'ap-ageing' | 'ar-sales' | 'ap-purchases' | 'ar-orders' | 'ar-quotations' | 'ar-price-lists' | 'ap-orders' | 'ap-requisitions' | 'ar-recurring' | 'ap-recurring' | 'ap-payment-runs' | 'ap-expense-claims' | 'ap-employee-advances' | 'ar-reminders' | 'cash-forecast'
   | 'accounts' | 'journals' | 'recurring-journals' | 'amortization' | 'opening-balances' | 'approvals' | 'fx-revaluation' | 'phase5' | 'cash' | 'bank-reconciliation' | 'inventory' | 'manufacturing' | 'assets' | 'payroll' | 'projects' | 'budgets' | 'tax'
   | 'trial-balance' | 'general-ledger' | 'balance-sheet' | 'profit-and-loss' | 'cash-flow' | 'changes-in-equity' | 'kpis' | 'custom-statements' | 'scheduled-reports'
-  | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'entities' | 'structure' | 'users' | 'roles' | 'external-auditors' | 'sod-rules' | 'audit' | 'files' | 'webhooks' | 'emails' | 'numbering'
+  | 'periods' | 'fiscal-years' | 'currencies' | 'exchange-rates' | 'tax-codes' | 'default-accounts' | 'entities' | 'structure' | 'users' | 'roles' | 'external-auditors' | 'sod-rules' | 'audit' | 'files' | 'webhooks' | 'emails' | 'numbering'
   | 'settings' | 'platform-rates' | 'platform-currencies' | 'platform-tenants' | 'notifications' | 'account' | 'security';
 
 /** Screens outside the menu: reached from the header instead. */
@@ -177,7 +178,7 @@ const OTHER_SCREENS: Record<string, { section: string; label: string; href?: str
 /** How the settings screen groups its icons. Every screen of the Settings section is in one of these. */
 export const SETTINGS_CATEGORIES = [
   { id: 'company', keys: ['entities', 'structure', 'numbering'] },
-  { id: 'money', keys: ['currencies', 'exchange-rates', 'tax-codes'] },
+  { id: 'money', keys: ['currencies', 'exchange-rates', 'tax-codes', 'default-accounts'] },
   { id: 'people', keys: ['users', 'roles', 'external-auditors', 'sod-rules'] },
   { id: 'records', keys: ['audit', 'files', 'emails', 'webhooks'] },
   { id: 'account', keys: ['account', 'security'] },
@@ -195,7 +196,7 @@ const LABEL_AR: Record<string, string> = {
   'fx-revaluation': 'إعادة تقييم العملات', phase5: 'التوحيد والتكامل', 'trial-balance': 'ميزان المراجعة', 'general-ledger': 'دفتر الأستاذ العام', 'balance-sheet': 'الميزانية العمومية',
   'profit-and-loss': 'الأرباح والخسائر', 'cash-flow': 'التدفقات النقدية', 'changes-in-equity': 'التغيرات في حقوق الملكية', kpis: 'النسب الرئيسية',
   'custom-statements': 'القوائم المخصصة', 'scheduled-reports': 'التقارير المجدولة', cash: 'النقدية', 'bank-reconciliation': 'التسوية المصرفية', inventory: 'المخزون', manufacturing: 'التصنيع', assets: 'الأصول الثابتة', payroll: 'الرواتب', projects: 'المشاريع', budgets: 'الموازنات', tax: 'ملخص الضرائب', periods: 'الفترات المحاسبية',
-  'fiscal-years': 'السنوات المالية', settings: 'الإعدادات', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', numbering: 'ترقيم المستندات', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', 'sod-rules': 'فصل المهام', roles: 'الأدوار والصلاحيات', audit: 'سجل التدقيق', files: 'الملفات المرفقة', webhooks: 'خطافات الويب', emails: 'الرسائل المرسلة',
+  'fiscal-years': 'السنوات المالية', settings: 'الإعدادات', currencies: 'العملات', 'exchange-rates': 'أسعار الصرف', 'tax-codes': 'رموز الضرائب', 'default-accounts': 'الحسابات الافتراضية', numbering: 'ترقيم المستندات', entities: 'الكيانات القانونية', structure: 'هيكل الشركة', users: 'المستخدمون', 'external-auditors': 'المدققون الخارجيون', 'sod-rules': 'فصل المهام', roles: 'الأدوار والصلاحيات', audit: 'سجل التدقيق', files: 'الملفات المرفقة', webhooks: 'خطافات الويب', emails: 'الرسائل المرسلة',
   'platform-rates': 'الأسعار المشتركة', 'platform-currencies': 'دليل العملات', 'platform-tenants': 'الجهات المشتركة', notifications: 'الإشعارات', account: 'تغيير كلمة المرور', security: 'التحقق بخطوتين',
 };
 

@@ -165,8 +165,9 @@ export type InvoiceFilter = {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The invoices screen showing a filter, for links from other screens (the close checklist). */
-export function invoicesHref(kind: Kind, filter: Pick<InvoiceFilter, 'files' | 'booked' | 'from' | 'to'>): string {
+export function invoicesHref(kind: Kind, filter: Pick<InvoiceFilter, 'status' | 'files' | 'booked' | 'from' | 'to'>): string {
   const q = new globalThis.URLSearchParams();
+  if (filter.status) q.set('status', filter.status);
   if (filter.files) q.set('files', filter.files);
   if (filter.booked) q.set('booked', 'true');
   if (filter.from) q.set('from', filter.from);
@@ -177,8 +178,10 @@ export function invoicesHref(kind: Kind, filter: Pick<InvoiceFilter, 'files' | '
 /** The filter an invoices address asks for (what invoicesHref wrote); anything not understood is left out. */
 export function invoiceFilterFromAddress(search: string): InvoiceFilter {
   const p = new globalThis.URLSearchParams(search);
+  const status = p.get('status');
   const files = p.get('files'); const from = p.get('from'); const to = p.get('to');
   return {
+    ...(status && ['DRAFT', 'POSTED', 'PAID'].includes(status) ? { status } : {}),
     ...(files === 'with' || files === 'without' ? { files } : {}),
     ...(p.get('booked') === 'true' ? { booked: true as const } : {}),
     ...(from && DAY.test(from) ? { from } : {}),
@@ -546,7 +549,12 @@ export function matchLineToReceipt(line: InvoiceLineForm, receipt: UnmatchedRece
 }
 
 /** What an invoice line needs of an item to fill itself in. */
-export type LineItem = { id: string; name: string; sales_account_id?: string | null; item_type?: string; inventory_account_id?: string | null };
+export type LineItem = { id: string; name: string; sales_account_id?: string | null; item_type?: string; inventory_account_id?: string | null } & ItemInvoiceDefaults;
+/** An item's own tax and purchase accounts and tax codes, in place of the company's (lib/default-accounts.ts; older APIs leave them out). */
+export type ItemInvoiceDefaults = {
+  sales_tax_account_id?: string | null; sales_tax_code_id?: string | null;
+  purchase_account_id?: string | null; purchase_tax_account_id?: string | null; purchase_tax_code_id?: string | null;
+};
 
 /** The warehouse a stock item just chosen starts at: the company's only one, else not said yet (nothing to ask without one). */
 export function startingWarehouse(item: LineItem | undefined, warehouses: Array<{ id: string; is_active: boolean }>): string | undefined {

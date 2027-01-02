@@ -4,7 +4,7 @@ import { SeriesHint } from './SeriesHint';
 import { useSeries } from './useSeries';
 import { Plus, Printer, Repeat } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FormDialog } from './FormDialog';
 import { ScreenMessage } from './ScreenMessage';
 import { EmptyState } from './EmptyState';
@@ -19,7 +19,7 @@ import { ApiError, errorText } from '../lib/api-error';
 import { can, canOpen } from '../lib/access';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  addDays, emptyInvoiceLine, invoiceStatusLabel, lineWithItem, paymentTerms, invoiceTotals, listParties, type InvoiceForm, type InvoiceLineForm, type Kind, type Party,
+  addDays, invoiceStatusLabel, lineWithItem, paymentTerms, invoiceTotals, listParties, type InvoiceForm, type InvoiceLineForm, type Kind, type Party,
 } from '../lib/ar-ap';
 import { listCurrencies, type Currency } from '../lib/currencies';
 import { listAccounts, postableAccounts, type Account } from '../lib/fx-revaluation';
@@ -37,6 +37,8 @@ import { activeChoices, itemLabel, listProjectTags, type StructureItem } from '.
 import { listOrderItems, type OrderItem } from '../lib/orders';
 import { lineTaxCodes, withLineTax } from '../lib/invoice-tax';
 import { useTaxCodes } from '../lib/use-tax-codes';
+import { invoiceFiller } from '../lib/default-accounts';
+import { useDefaultAccounts } from '../lib/use-default-accounts';
 import { FormProblem } from './FormProblem';
 
 const STATUS_TONE: Record<RecurringStatus, string> = { ACTIVE: 'tone-success', PAUSED: 'tone-warning', ENDED: 'tone-neutral' };
@@ -361,10 +363,17 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
   const taxCodes = useTaxCodes(token, entityId, true);
   const { form, schedule } = editor;
   const isNew = editor.kind === 'new';
+  // The accounts and tax codes a line takes by itself: its item's own, else the company's.
+  const defaults = useDefaultAccounts(token, entityId, true);
+  const filler = useMemo(() => invoiceFiller(kind, defaults, accounts, taxCodes, items), [kind, defaults, accounts, taxCodes, items]);
   const edit = (change: Partial<InvoiceForm>) => {
     const next = { ...form, ...change };
-    onChange({ ...editor, form: withLineTax(form, next, taxCodes, currencies.find((c) => c.code === next.currency)?.minorUnits ?? 2) });
+    onChange({ ...editor, form: filler.withTaxAccount(form, withLineTax(form, next, taxCodes, currencies.find((c) => c.code === next.currency)?.minorUnits ?? 2)) });
   };
+  // A new template's empty lines are filled once the lists they are filled from are here.
+  useEffect(() => {
+    if (isNew) edit(filler.start(form));
+  }, [filler, isNew]); // eslint-disable-line react-hooks/exhaustive-deps
   const coding = lineTaxCodes(taxCodes, form.invoiceDate, undefined).length > 0 || form.lines.some((l) => l.taxCodeId);
   const editSchedule = <K extends keyof InvoiceScheduleForm>(field: K, value: InvoiceScheduleForm[K]) =>
     onChange({ ...editor, schedule: { ...schedule, [field]: value } });
@@ -373,7 +382,7 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
   const totals = invoiceTotals(form);
   const tagging = projects.some((p) => p.isActive) || form.lines.some((l) => l.projectId);
   const naming = items.some((i) => i.is_active) || form.lines.some((l) => l.itemId);
-  const chooseItem = (index: number, itemId: string) => edit({ lines: form.lines.map((l, i) => (i === index ? lineWithItem(l, itemId, items, kind) : l)) });
+  const chooseItem = (index: number, itemId: string) => edit({ lines: form.lines.map((l, i) => (i === index ? filler.afterItem(l, lineWithItem(l, itemId, items, kind), form.invoiceDate) : l)) });
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
   const lineAccounts = accounts.filter((a) => LINE_TYPES[kind].includes(a.accountType));
   const taxAccounts = accounts.filter((a) => TAX_TYPES.includes(a.accountType));
@@ -505,7 +514,7 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
         </table>
       </div>
       <div className="actions full-line">
-        <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyInvoiceLine()] })}>{t('inv.addLine')}</button>
+        <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, filler.newLine(form.invoiceDate)] })}>{t('inv.addLine')}</button>
       </div>
       {totals.tax > BigInt(0) && (
         <div className="field">
@@ -514,6 +523,7 @@ function TemplateEditor({ kind, editor, parties, accounts, currencies, baseCurre
             <option value="">{t('inv.chooseTax')}</option>
             {postableAccounts(taxAccounts, form.invoiceDate, form.taxAccountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
           </select>
+          {filler.taxAccounts(form).length > 1 && <span className="warning-text">{t('inv.taxAccountsDiffer')}</span>}
         </div>
       )}
       <dl className="facts full-line">

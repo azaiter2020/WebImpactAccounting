@@ -2,7 +2,7 @@
 
 import { FileInput, FileOutput, Paperclip, Plus, Printer } from 'lucide-react';
 import Link from 'next/link';
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withFileCount } from '../lib/attachments';
 import { FormDialog } from './FormDialog';
 import { ScreenMessage } from './ScreenMessage';
@@ -20,7 +20,7 @@ import { can } from '../lib/access';
 import { ApiError, errorText } from '../lib/api-error';
 import { amountString, formatAmount } from '../lib/amounts';
 import {
-  KIND_TEXT, STATUS_TEXT, canPostInvoice, paymentTerms, termsDueDate, getCustomerCredit, type CreditPosition, invoiceStatusLabel, createInvoice, deleteInvoice, emptyInvoiceLine, functionalTotal, getInvoice,
+  KIND_TEXT, STATUS_TEXT, canPostInvoice, paymentTerms, termsDueDate, getCustomerCredit, type CreditPosition, invoiceStatusLabel, createInvoice, deleteInvoice, functionalTotal, getInvoice,
   invoiceEditForm, invoiceFormProblem, invoiceRequest, invoiceTotals, isEditableInvoice, listInvoices, listParties, listUnmatchedReceipts, matchLineToReceipt, newInvoiceForm, noRate,
   postInvoice, rateProblem, receiptsForSupplier, invoiceFilterFromAddress, statedRate, updateInvoice, lineWithItem, fillInvoicePrices, lineWithWarehouse, startingWarehouse, itemGroups, movesStock, STOCK_SEPARATE, STOCK_UNSAID,
   type Invoice, type InvoiceDetail, type InvoiceFilter, type InvoiceForm, type InvoiceLineForm, type Kind, type Party, type RateField as Rate, type UnmatchedReceipt,
@@ -48,6 +48,8 @@ import { Sidebar } from './Sidebar';
 import { useLoads } from '../lib/use-loads';
 import { lineTaxCodes, withLineTax, withOrderTaxCodes } from '../lib/invoice-tax';
 import { useTaxCodes } from '../lib/use-tax-codes';
+import { invoiceFiller } from '../lib/default-accounts';
+import { useDefaultAccounts } from '../lib/use-default-accounts';
 import { FormProblem } from './FormProblem';
 import type { Problem } from '../lib/form-problem';
 
@@ -137,8 +139,16 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   const taxCodes = useTaxCodes(token, entityId, form !== null);
   const retax = useRef((_before: InvoiceForm, after: InvoiceForm) => after);
   const decimalsOf = (currency: string) => currencies.find((c) => c.code === currency)?.minorUnits ?? 2;
-  retax.current = (before, after) => withLineTax(before, after, taxCodes, decimalsOf(after.currency));
+  // The accounts and tax codes a line takes by itself: its item's own, else the company's.
+  const [items, setItems] = useState<OrderItem[]>([]);
+  const defaults = useDefaultAccounts(token, entityId, form !== null);
+  const filler = useMemo(() => invoiceFiller(kind, defaults, accounts, taxCodes, items), [kind, defaults, accounts, taxCodes, items]);
+  retax.current = (before, after) => filler.withTaxAccount(before, withLineTax(before, after, taxCodes, decimalsOf(after.currency)));
   const changeForm = useCallback((change: (f: InvoiceForm) => InvoiceForm) => setForm((f) => (f ? retax.current(f, change(f)) : f)), []);
+  // A new invoice's empty lines are filled once the lists they are filled from are here. An invoice being changed stays as it was saved.
+  useEffect(() => {
+    if (!editingId) changeForm(filler.start);
+  }, [filler, editingId, changeForm]);
   // A sales order holds its tax without a code: its lines take the code that gives that tax once the codes are here.
   const billedDecimals = billing && form ? decimalsOf(form.currency) : 2;
   useEffect(() => {
@@ -168,7 +178,6 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   }, [pricesKey, changeForm]);
 
   // Items a line can name (none offered to someone who may not read items).
-  const [items, setItems] = useState<OrderItem[]>([]);
   // Where a stock item can be sold from or bought into, and how much is there.
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [stock, setStock] = useState<StockRow[]>([]);
@@ -388,7 +397,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   };
   const functional = form && totals ? functionalTotal(totals.total, form, baseCurrency) : null;
   const accountLabel = (a: Account) => `${a.code} ${locale === 'ar' && a.nameAr ? a.nameAr : a.nameEn}`;
-  const startNew = () => { setForm(newInvoiceForm(localToday(new Date()), baseCurrency)); setEditingId(null); setSubmitted(false); loadReceipts(null); };
+  const startNew = () => { setForm(filler.start(newInvoiceForm(localToday(new Date()), baseCurrency))); setEditingId(null); setSubmitted(false); loadReceipts(null); };
   const matching = kind === 'ap' && grniAccountId !== null && (receipts.length > 0 || !!form?.lines.some((l) => l.goodsReceiptId));
   const grniAccount = accounts.find((a) => a.id === grniAccountId);
   const receiptLabel = (r: UnmatchedReceipt) => tr('inv.receiptOption', {
@@ -412,10 +421,11 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
   function chooseItem(index: number, itemId: string) {
     const item = items.find((i) => i.id === itemId);
     changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index
-      ? lineWithWarehouse(lineWithItem(l, itemId, items, kind, listPrices), startingWarehouse(item, warehouses), item, kind) : l)) }));
+      ? filler.afterItem(l, lineWithWarehouse(lineWithItem(l, itemId, items, kind, listPrices), startingWarehouse(item, warehouses), item, kind), f.invoiceDate) : l)) }));
   }
   function chooseWarehouse(index: number, warehouseId: string) {
-    changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? lineWithWarehouse(l, warehouseId, items.find((x) => x.id === l.itemId), kind) : l)) }));
+    changeForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index
+      ? filler.afterItem(l, lineWithWarehouse(l, warehouseId, items.find((x) => x.id === l.itemId), kind), f.invoiceDate) : l)) }));
   }
   /** Whether the line can say where its goods move: it names a stock item. */
   const asksWarehouse = (line: InvoiceLineForm) => !linked(line) && (movesStock(line) || (warehouses.some((w) => w.is_active) && items.find((i) => i.id === line.itemId)?.item_type === 'STOCK'));
@@ -596,7 +606,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
               {coding && <p className="muted full-line">{tr('inv.taxCodeHint')}</p>}
               {pricesNote && <p className="muted full-line">{pricesNote}</p>}
               <div className="actions full-line">
-                <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, emptyInvoiceLine()] })}>{tr('inv.addLine')}</button>
+                <button className="button secondary" type="button" onClick={() => edit({ lines: [...form.lines, filler.newLine(form.invoiceDate)] })}>{tr('inv.addLine')}</button>
               </div>
               {totals.tax > BigInt(0) && (
                 <div className="field">
@@ -605,6 +615,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                     <option value="">{tr('inv.chooseTax')}</option>
                     {postableAccounts(taxAccounts, form.invoiceDate, form.taxAccountId).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
                   </select>
+                  {filler.taxAccounts(form).length > 1 && <span className="warning-text">{tr('inv.taxAccountsDiffer')}</span>}
                 </div>
               )}
               <dl className="facts full-line">
@@ -738,6 +749,7 @@ export function InvoicesScreen({ kind }: { kind: Kind }) {
                   {tr(credit.owed.startsWith('-') ? 'credit.positionInFavour' : 'credit.position', { owed: formatAmount(credit.owed.replace(/^-/, '')), limit: formatAmount(credit.limit), available: formatAmount(credit.available ?? '0'), currency: credit.currency })}
                 </p>
               )}
+              {selected.status === 'DRAFT' && <p className="muted">{tr('inv.draftNotBooked')}</p>}
               {detailStock && selected.status === 'DRAFT' && <p className="muted">{tr(`inv.${kind}.stockOnPost`)}</p>}
               {allowed.post && selected.status === 'DRAFT' && (
                 canPostInvoice(selected, userId) ? (

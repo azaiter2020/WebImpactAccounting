@@ -9,7 +9,7 @@
 import { readApiError } from './api-error';
 import { amountString, parseAmount } from './amounts';
 import { translate, type Locale, type MessageKey } from './i18n';
-import { newInvoiceForm, type InvoiceEmail, type InvoiceForm, type Kind } from './ar-ap';
+import { newInvoiceForm, type ItemInvoiceDefaults, type InvoiceEmail, type InvoiceForm, type Kind } from './ar-ap';
 import { problemIn, type Problem } from './form-problem';
 
 type Fetch = typeof fetch;
@@ -55,7 +55,7 @@ export type OrderDetail = Order & { lines: OrderLine[]; email?: InvoiceEmail | n
 
 /** An item an order line can name. */
 export type OrderItem = { id: string; code: string; name: string; is_active: boolean; base_uom?: string; sales_account_id?: string | null;
-  item_type?: string; production_role?: string | null; inventory_account_id?: string | null };
+  item_type?: string; production_role?: string | null; inventory_account_id?: string | null } & ItemInvoiceDefaults;
 
 const PATH: Record<Kind, string> = { ar: 'sales-orders', ap: 'purchase-orders' };
 const base = (entityId: string) => `/api/v1/entities/${encodeURIComponent(entityId)}`;

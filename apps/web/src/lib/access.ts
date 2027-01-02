@@ -175,6 +175,7 @@ export const SCREEN_PERMISSIONS: Record<string, readonly string[]> = {
   '/settings/emails': ['notification.email.read'],
   '/settings/files': ['document.attachment.read'],
   '/settings/numbering': ['ar.series.manage'],
+  '/settings/default-accounts': ['accounting.coa.read'],
   '/audit': ['audit.read'],
   // Journals to approve or post, and the other work the inbox lists (OTHER_APPROVALS in approvals.ts).
   '/approvals': ['accounting.journal.approve', 'accounting.journal.post', 'accounting.amortization.approve', 'budget.approve', 'payroll.run.approve', 'payroll.leave.approve',

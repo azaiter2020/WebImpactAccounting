@@ -29,6 +29,9 @@ import { useSeries } from '../../components/useSeries';
 import { Sidebar } from '../../components/Sidebar';
 import { StatTile } from '../../components/StatTile';
 import { can } from '../../lib/access';
+import { NO_DEFAULT_ACCOUNTS } from '../../lib/default-accounts';
+import { useDefaultAccounts } from '../../lib/use-default-accounts';
+import { useTaxCodes } from '../../lib/use-tax-codes';
 import { formatAmount, sumAmounts } from '../../lib/amounts';
 import { accountLabel, accountName, listAccounts, postableAccounts, type Account } from '../../lib/fx-revaluation';
 import {
@@ -48,7 +51,6 @@ import { RecordDialog } from '../../components/RecordDialog';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 
-const NO_ITEM_ACCOUNTS: ItemAccountsInput = { inventoryAccountId: null, cogsAccountId: null, salesAccountId: null };
 
 const ITEM_TYPES = ['STOCK', 'NON_STOCK', 'SERVICE'] as const;
 const VALUATIONS = ['WEIGHTED_AVERAGE', 'FIFO', 'STANDARD', 'LOT'] as const;
@@ -81,13 +83,17 @@ export default function InventoryPage() {
   const [returnableReceipts, setReturnableReceipts] = useState<ReturnableReceipt[]>([]);
   const [issueCustomers, setIssueCustomers] = useState<IssueCustomer[]>([]);
   const [baseCurrency, setBaseCurrency] = useState('');
-  const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_ITEM_ACCOUNTS);
+  const [newItemAccounts, setNewItemAccounts] = useState<ItemAccountsInput>(NO_DEFAULT_ACCOUNTS);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   /** The item being renamed, and the name typed so far. */
   const [renamingItem, setRenamingItem] = useState<{ id: string; name: string } | null>(null);
   const { token, entityId, access } = useSession();
   const { t, locale } = useLocale();
   const mayCreate = can(access, 'createItem');
+  // What an item without accounts of its own takes, shown beside each choice.
+  const choosing = adding || editingItem !== null;
+  const defaults = useDefaultAccounts(token, entityId, choosing);
+  const taxCodes = useTaxCodes(token ?? '', entityId, choosing);
   // The item series: an item added without a code takes its next code.
   const [itemsAdded, setItemsAdded] = useState(0);
   const itemSeries = useSeries(token, entityId, 'ITEM', mayCreate, itemsAdded);
@@ -230,15 +236,13 @@ export default function InventoryPage() {
           baseUomCode: form.get('baseUomCode'),
           ...(form.get('categoryId') ? { categoryId: form.get('categoryId') } : {}),
           standardCost: String(form.get('standardCost') || '0').trim() || '0',
-          ...(newItemAccounts.inventoryAccountId ? { inventoryAccountId: newItemAccounts.inventoryAccountId } : {}),
-          ...(newItemAccounts.cogsAccountId ? { cogsAccountId: newItemAccounts.cogsAccountId } : {}),
-          ...(newItemAccounts.salesAccountId ? { salesAccountId: newItemAccounts.salesAccountId } : {}),
+          ...Object.fromEntries(Object.entries(newItemAccounts).filter(([, id]) => id)),
         }),
       });
       if (!response.ok) throw await readApiError(response, 'Unable to add the item');
       const made = await response.json() as { code: string };
       formElement.reset();
-      setNewItemAccounts(NO_ITEM_ACCOUNTS);
+      setNewItemAccounts(NO_DEFAULT_ACCOUNTS);
       setAdding(false);
       setItemsAdded((n) => n + 1);
       setMessage({ text: t('stk.created', { code: made.code }), ok: true });
@@ -337,7 +341,7 @@ export default function InventoryPage() {
               <ProductionRoleField id="productionRole" name="productionRole" />
               <CategorySelect id="categoryId" name="categoryId" categories={categories ?? []} />
               {seesCosts && <div className="field"><label htmlFor="standardCost">{t('stk.standardCost')}</label><input id="standardCost" name="standardCost" type="number" min="0" step="0.0001" defaultValue="0" /></div>}
-              <ItemAccountFields accounts={accounts} value={newItemAccounts} onChange={setNewItemAccounts} idPrefix="new-item" />
+              <ItemAccountFields accounts={accounts} value={newItemAccounts} onChange={setNewItemAccounts} idPrefix="new-item" defaults={defaults} taxCodes={taxCodes} />
               <div className="actions">
                 <button className="button" type="submit" disabled={!entityId || busy}>{t('stk.create')}</button>
                 <button className="button secondary" type="button" onClick={() => setAdding(false)}>{t('stk.cancel')}</button>
@@ -347,7 +351,7 @@ export default function InventoryPage() {
         )}
 
         {editingItem && entityId && (
-          <ItemAccountsEditor key={editingItem.id} token={token} entityId={entityId} item={editingItem} accounts={accounts} categories={categories ?? []} notify={notify}
+          <ItemAccountsEditor key={editingItem.id} defaults={defaults} taxCodes={taxCodes} token={token} entityId={entityId} item={editingItem} accounts={accounts} categories={categories ?? []} notify={notify}
             onDone={async (saved) => { setEditingItem(null); if (saved) await loadInventory(); }} />
         )}
 
@@ -377,7 +381,7 @@ export default function InventoryPage() {
           {items && items.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('icat.category')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th><th>{t('stk.colValuation')}</th>{seesCosts && <th className="number">{t('stk.standardCost')}</th>}<th>{t('stk.ia.inventory')}</th><th>{t('stk.colStatus')}</th>{mayCreate && <th aria-label={t('stk.ia.edit')} />}</tr></thead>
+                <thead><tr><th>{t('stk.colCode')}</th><th>{t('stk.name')}</th><th>{t('icat.category')}</th><th>{t('stk.colType')}</th><th>{t('stk.colUnit')}</th><th>{t('stk.colValuation')}</th>{seesCosts && <th className="number">{t('stk.standardCost')}</th>}<th>{t('dacc.inventoryAccountId')}</th><th>{t('stk.colStatus')}</th>{mayCreate && <th aria-label={t('stk.ia.edit')} />}</tr></thead>
                 <tbody>
                   {shown.length === 0 && <tr><td colSpan={(mayCreate ? 10 : 9) - (seesCosts ? 0 : 1)} className="empty">{t('stk.noMatch')}</td></tr>}
                   {shown.map((item) => (
