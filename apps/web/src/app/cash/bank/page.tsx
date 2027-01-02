@@ -53,7 +53,9 @@ import { useLoads } from '../../../lib/use-loads';
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `stmt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** Where a book entry opens: a receipt or payment its voucher, a transfer the cash screen. */
-const entryHref = (e: BookEntry) => (e.kind === 'receipt' || e.kind === 'payment' ? receiptPrintHref(e.id, e.kind === 'receipt' ? 'ar' : 'ap') : '/cash');
+const entryHref = (e: BookEntry) => (e.kind === 'receipt' || e.kind === 'payment' ? receiptPrintHref(e.id, e.kind === 'receipt' ? 'ar' : 'ap')
+  // Salaries, payroll remittances and assets: the entry is the journal itself.
+  : ['payroll_out', 'remittance_out', 'asset_out', 'asset_in'].includes(e.kind) ? `/journals?id=${encodeURIComponent(e.id)}` : '/cash');
 
 /** A statement line being booked: against which account, described how, at what rate. */
 /** suggestedOn: the day a like line was booked to the account offered, when one was. */
@@ -61,7 +63,7 @@ type Booking = { lineId: string; accountId: string; description: string; rate: R
 
 /**
  * Bank statements for one cash or bank account, each line matched to the
- * receipt, payment or transfer it shows. What stays unmatched on either side
+ * receipt, payment, transfer or other entry it shows. What stays unmatched on either side
  * is what the bank and the books disagree on.
  */
 export default function BankReconciliationPage() {

@@ -317,6 +317,39 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     expect((await pay({ paymentDate: '2026-12-29' })).status).toBe(409);
   });
 
+  it('matches the salaries and what is paid over to lines of the bank statement', async () => {
+    const currency = (await data.owner.query('SELECT TRIM(base_currency) AS code FROM legal_entity WHERE id = $1', [T.entityId])).rows[0].code as string;
+    const bank = (await call(app, 'POST', path('cash-accounts'), { token, body: { code: 'SAL-BANK', name: 'Bank', accountType: 'BANK', currency, glAccountId: acc.bank } })).body.id as string;
+    const enter = async (day: string, opening: number, amount: number) => {
+      const made = await call(app, 'POST', path('bank-statements'), { token, body: {
+        cashAccountId: bank, statementDate: day, openingBalance: opening, closingBalance: opening + amount, idempotencyKey: randomUUID(), lines: [{ date: day, amount }] } });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body.id as string;
+    };
+    const read = async (id: string) => (await call(app, 'GET', path(`bank-statements/${id}`), { token })).body;
+    const id = await enter('2026-12-29', 0, -1570);
+    const open = await read(id);
+    const salaries = { kind: 'payroll_out', number: expect.any(String), date: '2026-12-28', amount: '-1570.0000' };
+    expect(open.unmatchedBook).toMatchObject([salaries]);
+    expect(open.lines[0].suggestion).toMatchObject(salaries);
+    expect(open.lines[0].status).toBe('UNMATCHED');
+    const line = open.lines[0].id as string;
+    const match = (body: Record<string, unknown>) => call(app, 'POST', path(`bank-statement-lines/${line}/match`), { token, body });
+    expect((await match({ kind: 'claim_out', id: open.unmatchedBook[0].id })).body.code).toBe('book_entry_not_found');
+    expect((await match({ kind: 'payroll_out', id: open.unmatchedBook[0].id })).body).toMatchObject({ status: 'MATCHED', match: { kind: 'payroll_out' } });
+    expect(await read(id)).toMatchObject({ unmatchedBook: [], lines: [{ match: salaries }], reconciliation: { difference: '0.0000', reconciled: true } });
+
+    // A second account on the same ledger account no longer offers it; undone, both do again.
+    const other = (await call(app, 'POST', path('cash-accounts'), { token, body: { code: 'SAL-BANK2', name: 'Bank 2', accountType: 'BANK', currency, glAccountId: acc.bank } })).body.id as string;
+    const activity = async (account: string) => (await call(app, 'GET', path(`cash-accounts/${account}/activity`), { token })).body;
+    expect((await activity(other)).entries).toEqual([]);
+    expect(await activity(bank)).toMatchObject({ totalOut: '1570.0000', closing: '-1570.0000', entries: [{ kind: 'payroll_out', paymentMethod: 'PAYROLL', amount: '1570.0000', journalId: open.unmatchedBook[0].id }] });
+    expect((await call(app, 'DELETE', path(`bank-statement-lines/${line}/match`), { token })).body.status).toBe('UNMATCHED');
+    expect((await activity(other)).entries).toHaveLength(1);
+    expect((await call(app, 'POST', path(`bank-statements/${id}/match-suggested`), { token, body: {} })).body.matched).toBe(1);
+    await data.owner.query('DELETE FROM cash_account WHERE id = $1', [other]);
+  });
+
   it('reconciles the payroll liabilities to the ledger, as of a date', async () => {
     const before = await reconcile('2026-12-24');
     expect(before).toMatchObject({ runCount: 0, register: '0.0000', ledgerBalance: '0.0000', unexplained: '0.0000' });
@@ -349,6 +382,9 @@ describe.skipIf(!integrationEnabled)('payroll posting and reconciliation', () =>
     ]);
     expect((await remit({ idempotencyKey: key })).status).toBe(200);
     expect((await remit({ amount: '1' })).body.code).toBe('payroll_remittance_exceeds');
+    const cash = (await data.owner.query("SELECT id FROM cash_account WHERE legal_entity_id = $1 AND code = 'SAL-BANK'", [T.entityId])).rows[0].id;
+    expect((await call(app, 'GET', path(`cash-accounts/${cash}/activity`), { token })).body.entries[0])
+      .toMatchObject({ kind: 'remittance_out', partyName: 'DEDUCTIONS', amount: '230.0000', reference: 'NSSF Dec', paymentMethod: 'REMITTANCE' });
     const list = await call(app, 'GET', path('payroll-remittances'), { token: auditorToken });
     expect(list.body).toMatchObject({ outstanding: { deductions: '0.0000', contributions: '387.0000' }, remittances: [expect.objectContaining({
       kind: 'DEDUCTIONS', amount: '230.0000', liability_account_code: '2210', paid_from_account_code: '1000', created_by_name: expect.any(String),

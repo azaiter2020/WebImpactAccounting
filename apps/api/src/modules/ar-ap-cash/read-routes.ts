@@ -7,6 +7,7 @@ import { requireAnyPermission, requirePermission } from '../../middleware/auth.j
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { invoiceEmailState, receiptEmailState } from './invoice-emails.js';
 import { DocumentRefused, InvoiceDetailOut, InvoiceListOut, SETTLEMENT_LIST_OUT, SettlementOut } from './document-schemas.js';
+import { CASH_JOURNALS } from './cash-journals.js';
 import { CashAccountListOut, CashActivityOut, CashRefused } from './cash-schemas.js';
 import { parseRequest, isoDate } from '../../utils/request-validation.js';
 
@@ -163,9 +164,10 @@ export async function arApReadRoutes(app: FastifyInstance) {
   );
 
   // What went through one cash or bank account: the receipts taken into it and the
-  // payments made from it, and transfers to and from the company's other accounts,
+  // payments made from it, transfers to and from the company's other accounts, and
+  // salaries, payroll remittances and assets paid through it (cash-journals.ts),
   // in its currency, newest first. With a start date the movements before it are
-  // brought forward. Journals entered straight to its ledger account are not tied
+  // brought forward. Other journals entered straight to its ledger account are not tied
   // to a cash account, so they are not here.
   const ActivityQuery = z.object({
     from: isoDate.optional(),
@@ -243,7 +245,11 @@ export async function arApReadRoutes(app: FastifyInstance) {
                t.reference, 'ADVANCE_RETURN', e.first_name || ' ' || e.last_name, t.created_at, t.journal_id
         FROM cash_transaction t JOIN employee_advance_return x ON x.cash_transaction_id = t.id
         JOIN employee_advance d ON d.id = x.advance_id JOIN payroll_employee e ON e.id = d.employee_id
-        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'ADVANCE_RETURN'`;
+        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'ADVANCE_RETURN'
+        UNION ALL
+        SELECT kind, id, number, date, abs(signed), signed, reference,
+               CASE kind WHEN 'payroll_out' THEN 'PAYROLL' WHEN 'remittance_out' THEN 'REMITTANCE' ELSE 'ASSET' END, party, created_at, id
+        FROM (${CASH_JOURNALS}) journals`;
       const params = [cashAccountId, entityId, query.from ?? null, query.to ?? null];
       const inRange = '($3::date IS NULL OR date >= $3::date) AND ($4::date IS NULL OR date <= $4::date)';
       const totals = (await fastify.pg.query(

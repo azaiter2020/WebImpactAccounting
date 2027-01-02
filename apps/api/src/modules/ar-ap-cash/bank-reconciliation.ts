@@ -12,10 +12,12 @@ import { Refusal, createPostedJournal, documentRate } from './document-posting.j
 import { CashRefused, LineBookedOut, LineMatchedOut, MatchedSuggestedOut, StatementLinesOut, StatementListOut, StatementOut, StatementSavedOut } from './cash-schemas.js';
 import { BankBookingsOut } from './cash-schemas.js';
 import { dropAttachments } from '../attachments/routes.js';
+import { CASH_JOURNAL_KINDS, CASH_JOURNALS, type CashJournalKind } from './cash-journals.js';
 
 /**
  * Bank statements, entered for one cash or bank account, and each statement
- * line matched to the receipt, payment or transfer it shows. What is left
+ * line matched to what it shows: a receipt, payment, transfer, salary payment
+ * or another of the kinds bookMovements lists. What is left
  * unmatched on either side is what the bank and the books disagree on. A
  * match is the same account and the same amount, signed (money in positive);
  * the dates may differ, as the bank clears later than the books record.
@@ -39,7 +41,7 @@ const StatementSchema = z.object({
   importFormat: z.enum(['MANUAL', 'CSV', 'MT940', 'CAMT053', 'OFX']).default('MANUAL'),
   idempotencyKey: z.string().min(1).max(255),
 });
-const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank', 'refund', 'bounce', 'void_in', 'claim_out', 'advance_out', 'advance_in']), id: z.string().uuid() });
+const MatchSchema = z.object({ kind: z.enum(['receipt', 'payment', 'transfer', 'bank', 'refund', 'bounce', 'void_in', 'claim_out', 'advance_out', 'advance_in', ...CASH_JOURNAL_KINDS]), id: z.string().uuid() });
 /** Booking a statement line the books did not have: against which income or expense account, at what rate (foreign currency). */
 const BookSchema = z.object({
   accountId: z.string().uuid(),
@@ -57,7 +59,7 @@ const amount = (v: unknown) => Money.toString(Money.round(String(v)));
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 type BookRow = { kind: BookMovement['kind']; id: string; number: string; date: unknown; signed: string; party: string; reference: string | null; line_id: string | null };
 type BookMovement = {
-  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in' | 'claim_out' | 'advance_out' | 'advance_in'; id: string; number: string; date: string;
+  kind: 'receipt' | 'payment' | 'transfer_in' | 'transfer_out' | 'bank_in' | 'bank_out' | 'refund_in' | 'refund_out' | 'bounce' | 'void_in' | 'claim_out' | 'advance_out' | 'advance_in' | CashJournalKind; id: string; number: string; date: string;
   amount: string; partyName: string; reference: string | null; matchedLineId: string | null;
 };
 
@@ -130,6 +132,9 @@ async function bookMovements(db: Db, entityId: string, cashAccountId: string, th
        FROM cash_transaction t JOIN employee_advance_return x ON x.cash_transaction_id = t.id
        JOIN employee_advance d ON d.id = x.advance_id JOIN payroll_employee e ON e.id = d.employee_id
        WHERE t.cash_account_id = $1 AND t.legal_entity_id = $2 AND t.transaction_type = 'ADVANCE_RETURN'
+       UNION ALL
+       -- Salaries, payroll deductions and contributions, assets bought or sold.
+       SELECT kind, id, number, date, signed, party, reference, line_id FROM (${CASH_JOURNALS}) journals
      ) m
      WHERE ($3::date IS NULL OR date <= $3::date) AND ($4::uuid IS NULL OR id = $4::uuid)
      ORDER BY date, number`,
@@ -140,6 +145,10 @@ async function bookMovements(db: Db, entityId: string, cashAccountId: string, th
     reference: r.reference ?? null, matchedLineId: r.line_id ?? null,
   }));
 }
+
+/** Where a statement line keeps what it is matched to. */
+const matchColumn = (kind: BookMovement['kind']) => (kind === 'receipt' ? 'matched_receipt_id' : kind === 'payment' ? 'matched_payment_id'
+  : (CASH_JOURNAL_KINDS as readonly string[]).includes(kind) ? 'matched_journal_id' : 'matched_cash_transaction_id');
 
 /**
  * The balance of the cash account's ledger account at the end of a day, in the
@@ -453,15 +462,14 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
         const book = await bookMovements(client, entityId, line.cash_account_id, null, body.id);
         const movement = book.find((m) => m.id === body.id
           && (body.kind === 'transfer' || body.kind === 'bank' || body.kind === 'refund' ? m.kind.startsWith(body.kind) : m.kind === body.kind));
-        if (!movement) throw new Refusal(404, refusal('book_entry_not_found', 'No such receipt, payment, transfer or refund on this account'));
+        if (!movement) throw new Refusal(404, refusal('book_entry_not_found', 'No such entry on this account'));
         if (movement.matchedLineId) throw new Refusal(409, refusal('book_entry_matched', `${movement.number} is already matched to a statement line`, { number: movement.number }));
         if (!Money.eq(movement.amount, line.amount)) {
           throw new Refusal(400, refusal('match_amount_differs', `Line ${line.line_number} is ${amount(line.amount)} and ${movement.number} is ${movement.amount}`,
             { line: line.line_number, lineAmount: amount(line.amount), number: movement.number, amount: movement.amount }));
         }
-        const column = body.kind === 'receipt' ? 'matched_receipt_id' : body.kind === 'payment' ? 'matched_payment_id' : 'matched_cash_transaction_id';
         await client.query(
-          `UPDATE bank_statement_line SET ${column} = $2, status = 'MATCHED', matched_by = $3, matched_at = now() WHERE id = $1`,
+          `UPDATE bank_statement_line SET ${matchColumn(movement.kind)} = $2, status = 'MATCHED', matched_by = $3, matched_at = now() WHERE id = $1`,
           [lineId, body.id, request.tenantContext!.userId]
         );
         return { id: lineId, status: 'MATCHED', match: { kind: movement.kind, id: movement.id, number: movement.number } };
@@ -499,9 +507,8 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
           const offer = offers.get(line.id);
           const movement = offer ? open.find((m) => m.kind === offer.kind && m.id === offer.id) : undefined;
           if (!movement) continue;
-          const column = movement.kind === 'receipt' ? 'matched_receipt_id' : movement.kind === 'payment' ? 'matched_payment_id' : 'matched_cash_transaction_id';
           await client.query(
-            `UPDATE bank_statement_line SET ${column} = $2, status = 'MATCHED', matched_by = $3, matched_at = now() WHERE id = $1`,
+            `UPDATE bank_statement_line SET ${matchColumn(movement.kind)} = $2, status = 'MATCHED', matched_by = $3, matched_at = now() WHERE id = $1`,
             [line.id, movement.id, request.tenantContext!.userId]
           );
           matched.push({ line: line.lineNumber, number: movement.number });
@@ -610,7 +617,7 @@ export async function bankReconciliationRoutes(fastify: FastifyInstance) {
         { number: booked.transaction_number }));
     }
     const updated = (await fastify.pg.query(
-      `UPDATE bank_statement_line l SET matched_receipt_id = NULL, matched_payment_id = NULL, matched_cash_transaction_id = NULL,
+      `UPDATE bank_statement_line l SET matched_receipt_id = NULL, matched_payment_id = NULL, matched_cash_transaction_id = NULL, matched_journal_id = NULL,
               status = 'UNMATCHED', matched_by = NULL, matched_at = NULL
        FROM bank_statement s WHERE s.id = l.statement_id AND l.id = $1 AND s.legal_entity_id = $2 RETURNING l.id`,
       [lineId, entityId]

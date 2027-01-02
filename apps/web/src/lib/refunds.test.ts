@@ -65,12 +65,18 @@ describe('refunds through a cash account', () => {
     expect(movementParty({ kind: 'refund_in', partyName: 'Olive Supply' }, t)).toBe('Refund from Olive Supply');
     expect(movementParty({ kind: 'transfer_in', partyName: 'TILL' }, t)).toBe('From TILL');
     expect(movementParty({ kind: 'receipt', partyName: 'Cedar Shop' }, t)).toBe('Cedar Shop');
+    expect(movementParty({ kind: 'payroll_out', partyName: 'PAY-1' }, t)).toBe('Salaries paid');
+    expect(movementParty({ kind: 'remittance_out', partyName: 'DEDUCTIONS' }, t)).toBe('Payroll deductions paid over');
+    expect(movementParty({ kind: 'remittance_out', partyName: 'CONTRIBUTIONS' }, t)).toBe('Employer contributions paid over');
+    expect(movementParty({ kind: 'asset_out', partyName: 'Van' }, t)).toBe('Asset bought: Van');
+    expect([movementIn('asset_in'), movementIn('asset_out'), movementIn('payroll_out')]).toEqual([true, false, false]);
   });
 
   it('matches a statement line to a refund as a refund', () => {
     const entry = { kind: 'refund_out', id: 'f1', number: 'RF-1', date: '2026-12-05', amount: '-30.0000', partyName: 'C', reference: null } as BookEntry;
     expect(matchKind(entry)).toBe('refund');
     expect(matchKind({ ...entry, kind: 'refund_in' })).toBe('refund');
+    expect(matchKind({ ...entry, kind: 'payroll_out' })).toBe('payroll_out');
   });
 
   it('adds refunds to the statement\'s invoiced column', () => {
