@@ -15,6 +15,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { requireEntityContext } from '../../middleware/tenant-context.js';
 import { lockIdempotencyKey } from '../../services/idempotency.js';
 import { toCsv } from '../../utils/csv-table.js';
+import { newStockItemAccounts } from './default-accounts.js';
 import { ITEM_CSV_COLUMNS, itemsFromCsv, sampleItemCsv, type ItemProblem, type ItemRow } from './item-import.js';
 
 const IMPORT_TYPE = 'ITEMS';
@@ -171,6 +172,8 @@ export async function itemImportRoutes(app: FastifyInstance) {
       const again = await earlier(client);
       if (again) return again;
       const added: Preview[] = [];
+      // As on the item form: a stock item without its own takes the company's inventory and cost of sales accounts.
+      const usual = await newStockItemAccounts(client as never, entityId);
       for (const { row, ids, categoryId } of ready) {
         let unitId = units.get(row.unit.toLowerCase());
         if (!unitId) {
@@ -184,7 +187,8 @@ export async function itemImportRoutes(app: FastifyInstance) {
              sales_account_id, cogs_account_id, inventory_account_id, standard_cost, is_active, production_role, category_id)
            VALUES ($1, $2, $3, $4, $5, $6, $7, 'WEIGHTED_AVERAGE', $8, $9, $10, $11, 0, true, $12, $13) RETURNING id`,
           [tenantId, entityId, row.code, row.name, row.nameAr, row.barcode, row.itemType, unitId,
-            ids.salesAccount, ids.cogsAccount, ids.inventoryAccount, row.productionRole, categoryId]
+            ids.salesAccount, ids.cogsAccount ?? (row.itemType === 'STOCK' ? usual.cogsAccountId : null),
+            ids.inventoryAccount ?? (row.itemType === 'STOCK' ? usual.inventoryAccountId : null), row.productionRole, categoryId]
         );
         added.push({ ...preview(row), id: inserted.rows[0].id });
       }

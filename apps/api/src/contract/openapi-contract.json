@@ -8102,6 +8102,61 @@
    ]
   }
  },
+ "GET /api/v1/entities/{entityId}/default-accounts": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": null,
+  "responses": {
+   "200": [
+    "cogsAccountId",
+    "inventoryAccountId",
+    "itemsWithoutAccounts",
+    "purchaseAccountId",
+    "purchaseTaxAccountId",
+    "purchaseTaxCodeId",
+    "salesAccountId",
+    "salesTaxAccountId",
+    "salesTaxCodeId"
+   ]
+  }
+ },
+ "PUT /api/v1/entities/{entityId}/default-accounts": {
+  "parameters": [
+   "path:entityId"
+  ],
+  "body": [
+   "cogsAccountId",
+   "fillItems?",
+   "inventoryAccountId",
+   "purchaseAccountId",
+   "purchaseTaxAccountId",
+   "purchaseTaxCodeId",
+   "salesAccountId",
+   "salesTaxAccountId",
+   "salesTaxCodeId"
+  ],
+  "responses": {
+   "200": [
+    "cogsAccountId",
+    "inventoryAccountId",
+    "itemsFilled",
+    "itemsWithoutAccounts",
+    "purchaseAccountId",
+    "purchaseTaxAccountId",
+    "purchaseTaxCodeId",
+    "salesAccountId",
+    "salesTaxAccountId",
+    "salesTaxCodeId"
+   ],
+   "400": [
+    "error"
+   ],
+   "403": [
+    "error"
+   ]
+  }
+ },
  "GET /api/v1/entities/{entityId}/departments": {
   "parameters": [
    "path:entityId"
@@ -11234,7 +11289,12 @@
     "items[].name",
     "items[].name_ar",
     "items[].production_role",
+    "items[].purchase_account_id",
+    "items[].purchase_tax_account_id",
+    "items[].purchase_tax_code_id",
     "items[].sales_account_id",
+    "items[].sales_tax_account_id",
+    "items[].sales_tax_code_id",
     "items[].standard_cost",
     "items[].valuation_method"
    ]
@@ -11255,7 +11315,12 @@
    "name",
    "nameAr?",
    "productionRole?",
+   "purchaseAccountId?",
+   "purchaseTaxAccountId?",
+   "purchaseTaxCodeId?",
    "salesAccountId?",
+   "salesTaxAccountId?",
+   "salesTaxCodeId?",
    "standardCost?",
    "valuationMethod?"
   ],
@@ -11402,7 +11467,12 @@
   "body": [
    "cogsAccountId?",
    "inventoryAccountId?",
-   "salesAccountId?"
+   "purchaseAccountId?",
+   "purchaseTaxAccountId?",
+   "purchaseTaxCodeId?",
+   "salesAccountId?",
+   "salesTaxAccountId?",
+   "salesTaxCodeId?"
   ],
   "responses": {
    "200": [
@@ -11410,7 +11480,12 @@
     "cogs_account_id",
     "id",
     "inventory_account_id",
-    "sales_account_id"
+    "purchase_account_id",
+    "purchase_tax_account_id",
+    "purchase_tax_code_id",
+    "sales_account_id",
+    "sales_tax_account_id",
+    "sales_tax_code_id"
    ],
    "400": [
     "error"
