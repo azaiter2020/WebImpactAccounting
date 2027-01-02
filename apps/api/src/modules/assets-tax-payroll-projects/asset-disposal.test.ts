@@ -193,4 +193,33 @@ describe.skipIf(!integrationEnabled)('fixed asset disposals', () => {
       expect.objectContaining({ asset_number: 'FA-A', status: 'DISPOSED', disposal_date: '2026-12-31', disposal_gain_loss: '100.0000' }),
     ]));
   });
+
+  it('matches assets bought and sold through the bank to lines of its statement', async () => {
+    const path = (rest: string) => `/entities/${T.entityId}/${rest}`;
+    const currency = (await data.owner.query('SELECT TRIM(base_currency) AS code FROM legal_entity WHERE id = $1', [T.entityId])).rows[0].code;
+    const bought = await call(app, 'POST', path('assets'), { token, body: {
+      categoryId, assetNumber: 'FA-C', name: 'Van', acquisitionDate: '2026-12-31', inServiceDate: '2026-12-31', acquisitionCost: 900, creditAccountId: acc.bank, idempotencyKey: randomUUID() } });
+    expect(bought.status, JSON.stringify(bought.body)).toBe(201);
+    assets['FA-C'] = bought.body.id;
+    const sold = await dispose('FA-C', { disposalDate: '2026-12-31', proceeds: 950, proceedsAccountId: acc.bank });
+    expect(sold.status, JSON.stringify(sold.body)).toBe(201);
+
+    const bank = (await call(app, 'POST', path('cash-accounts'), { token, body: { code: 'FA-BANK', name: 'Bank', accountType: 'BANK', currency, glAccountId: acc.bank } })).body.id;
+    const made = await call(app, 'POST', path('bank-statements'), { token, body: {
+      cashAccountId: bank, statementDate: '2026-12-31', openingBalance: 0, closingBalance: -4750, idempotencyKey: randomUUID(),
+      lines: [-3600, -1200, -900, 950].map((amount) => ({ date: '2026-12-31', amount })) } });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const read = async () => (await call(app, 'GET', path(`bank-statements/${made.body.id}`), { token })).body;
+    const open = await read();
+    const entry = (kind: string, number: string, amount: string) => expect.objectContaining({ kind, number, amount });
+    expect(open.unmatchedBook).toHaveLength(4);
+    expect(open.unmatchedBook).toEqual(expect.arrayContaining([
+      entry('asset_out', 'FA-A', '-3600.0000'), entry('asset_out', 'FA-B', '-1200.0000'), entry('asset_out', 'FA-C', '-900.0000'), entry('asset_in', 'FA-C', '950.0000'),
+    ]));
+    for (const line of open.lines) {
+      const book = open.unmatchedBook.find((m: { amount: string }) => m.amount === line.amount);
+      expect((await call(app, 'POST', path(`bank-statement-lines/${line.id}/match`), { token, body: { kind: book.kind, id: book.id } })).status).toBe(200);
+    }
+    expect(await read()).toMatchObject({ unmatchedBook: [], reconciliation: { difference: '0.0000', reconciled: true } });
+  });
 });

@@ -18,7 +18,7 @@ const movementHref = (e: CashMovement) => (e.kind === 'receipt' || e.kind === 'p
 
 /**
  * What went through one cash or bank account: receipts taken into it, payments
- * made from it and transfers to and from the company's other accounts, in its currency. Journals entered straight to its
+ * made from it (salaries and assets too) and transfers to and from the company's other accounts, in its currency. Other journals entered straight to its
  * ledger account are not tied to a cash account, so they are not here.
  */
 export function CashAccountActivity({ account, onClose }: { account: CashAccount; onClose: () => void }) {
@@ -84,7 +84,8 @@ export function CashAccountActivity({ account, onClose }: { account: CashAccount
                       <td className="nowrap"><Link href={movementHref(e)}>{e.number}</Link></td>
                       <td>{movementParty(e, t)}</td>
                       <td>{e.paymentMethod === 'TRANSFER' ? t('cashact.transfer') : e.paymentMethod === 'BANK' ? t('cashact.bankEntry')
-                        : e.paymentMethod === 'REFUND' ? t('cashact.refund') : e.paymentMethod === 'BOUNCE' ? t('cashact.bounce') : e.paymentMethod === 'VOID' ? t('cashact.void') : e.paymentMethod === 'CLAIM' ? t('cashact.claim') : e.paymentMethod === 'ADVANCE' ? t('cashact.advance') : e.paymentMethod === 'ADVANCE_RETURN' ? t('cashact.advanceBack') : paymentMethodLabel(e.paymentMethod, locale)}</td>
+                        : e.paymentMethod === 'REFUND' ? t('cashact.refund') : e.paymentMethod === 'BOUNCE' ? t('cashact.bounce') : e.paymentMethod === 'VOID' ? t('cashact.void') : e.paymentMethod === 'CLAIM' ? t('cashact.claim') : e.paymentMethod === 'ADVANCE' ? t('cashact.advance') : e.paymentMethod === 'ADVANCE_RETURN' ? t('cashact.advanceBack')
+                        : e.paymentMethod === 'PAYROLL' ? t('cashact.payroll') : e.paymentMethod === 'REMITTANCE' ? t('cashact.remittance') : e.paymentMethod === 'ASSET' ? t('cashact.asset') : paymentMethodLabel(e.paymentMethod, locale)}</td>
                       <td>{e.reference ?? ''}</td>
                       <td className="number">{incoming(e) ? formatAmount(e.amount) : ''}</td>
                       <td className="number">{incoming(e) ? '' : formatAmount(e.amount)}</td>

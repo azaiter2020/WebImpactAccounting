@@ -13,6 +13,8 @@ decisions.
 
 | Work | Pull request |
 |---|---|
+| Salaries, payroll payments to the authorities and fixed assets bought or sold can be matched to the bank statement, and show in the cash account's activity | #41 |
+| A practice server that runs next to the development app | #40 |
 | Packages: a customer takes accounting, CRM, stock or payroll, alone or together; operators tick them for each customer | #39 |
 | Roles and permissions: a company makes its own roles, down to single sensitive fields (stock costs, credit limits, suppliers' bank details, pay, employees' personal numbers) | #39 |
 | Testing a webhook always answers with how the address replied | #38 |
