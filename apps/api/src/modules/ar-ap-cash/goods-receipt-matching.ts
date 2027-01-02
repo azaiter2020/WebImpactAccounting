@@ -154,7 +154,7 @@ export async function matchedReceipts(pg: Queryable, entityId: string, invoiceId
     [invoiceId]
   )).rows as Array<{ line_number: number; value: string }>;
   const setup = rows.length > 0 ? await grniAccount(pg, entityId) : undefined;
-  return { byLine: new Map(rows.map((r) => [r.line_number, r.value])), varianceAccountId: setup?.price_variance_account_id ?? null };
+  return { byLine: new Map(rows.map((r) => [r.line_number, r.value])), varianceAccountId: setup?.price_variance_account_id ?? null, grniAccountId: setup?.grni_account_id ?? null };
 }
 
 export type ReturnCreditLine = { accountId: string; quantity: number | string; goodsReturnId?: string | undefined };

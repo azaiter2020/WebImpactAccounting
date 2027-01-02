@@ -14,6 +14,7 @@ import { foreignRecordProblem, taxCodeDateProblem, type CompanyReference } from 
 import { currenciesNotInUse } from '../masterdata/currencies-in-use.js';
 import { Refusal, documentRate } from './document-posting.js';
 import { goodsReceiptProblem, lockReceipts } from './goods-receipt-matching.js';
+import { stockLineProblem } from './invoice-stock.js';
 import { lockSalesOrderLines } from './sales-order-invoicing.js';
 import { takeSeriesNumber } from './document-series.js';
 import { isoDate } from '../../utils/request-validation.js';
@@ -44,6 +45,8 @@ export const InvoiceLineSchema = z.object({
   projectId: z.string().uuid().optional(),
   /** The company's item the line sells or buys (for sales and purchases by item). A line billing a sales order line or goods receipt takes that item. */
   itemId: z.string().uuid().optional(),
+  /** The warehouse the line's stock item leaves (customer) or enters (supplier) when the invoice is posted; none: no stock moves (invoice-stock.ts). */
+  warehouseId: z.string().uuid().optional(),
 });
 
 export const ArInvoiceSchema = z.object({
@@ -164,6 +167,8 @@ export async function checkInvoiceDraft(fastify: FastifyInstance, kind: InvoiceK
   if (linked) throw new Refusal(400, linked as unknown as Record<string, unknown>);
   const itemProblem = await lineItemProblem(fastify.pg, kind, lines);
   if (itemProblem) throw new Refusal(400, itemProblem as unknown as Record<string, unknown>);
+  const stockProblem = await stockLineProblem(fastify.pg, kind, entityId, lines);
+  if (stockProblem) throw new Refusal(400, stockProblem as unknown as Record<string, unknown>);
 }
 
 /** A discount only on a customer invoice line, and never more than the line's quantity x unit price. */
@@ -213,17 +218,17 @@ export async function insertInvoiceLines(
     await client.query(
       `INSERT INTO ${table}_line (
         invoice_id, line_number, description, quantity, unit_price,
-        tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}, project_id, item_id
+        tax_code_id, tax_amount, line_total, ${kind === 'ar' ? 'revenue_account_id, sales_order_line_id' : 'expense_account_id, goods_receipt_id'}, project_id, item_id, warehouse_id
         ${kind === 'ar' ? ', discount_amount' : ''}
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
-        COALESCE($12::uuid, (SELECT item_id FROM ${kind === 'ar' ? 'sales_order_line' : 'inventory_movement'} WHERE id = $10))
-        ${kind === 'ar' ? ', $13' : ''})`,
+        COALESCE($12::uuid, (SELECT item_id FROM ${kind === 'ar' ? 'sales_order_line' : 'inventory_movement'} WHERE id = $10)), $13
+        ${kind === 'ar' ? ', $14' : ''})`,
       [
         invoiceId, index + 1, line.description || null, line.quantity,
         line.unitPrice, line.taxCodeId || null, Money.toString(lineAmounts[index]!.tax),
         Money.toString(lineAmounts[index]!.total), line.accountId,
         kind === 'ar' ? line.salesOrderLineId ?? null : line.goodsReceiptId ?? null,
-        line.projectId ?? null, line.itemId ?? null,
+        line.projectId ?? null, line.itemId ?? null, line.warehouseId ?? null,
         ...(kind === 'ar' ? [Money.toString(lineAmounts[index]!.discount)] : []),
       ]
     );

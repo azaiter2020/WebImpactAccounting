@@ -6,7 +6,7 @@ import type { JWTPayload } from 'jose';
 import { getEnv } from '../config/index.js';
 import { UUID } from '@impact-erp/domain';
 import { setDbActor } from '../plugins/database.js';
-import { switchedOffModule } from '../services/modules.js';
+import { type ModuleKey, switchedOffModule } from '../services/modules.js';
 
 interface UserContext {
   userId: UUID;
@@ -72,7 +72,7 @@ export function setCurrentGrants(request: FastifyRequest, grants: CurrentGrants)
 function refuseMissing(reply: FastifyReply, user: UserContext, permissions: string[]): never {
   const off = permissions.map((p) => switchedOffModule(p, user.modulesOff ?? [])).find((m) => m !== null);
   if (off) {
-    reply.code(403).send(refusal('module_switched_off', `The ${off} module is switched off for this company`, { module: off }));
+    reply.code(403).send(moduleOffRefusal(off));
   } else {
     reply.code(403).send(refusal('permission_denied', 'Insufficient permissions'));
   }
@@ -193,6 +193,20 @@ export async function requireHeldPermission(request: FastifyRequest, reply: Fast
   const user = await authenticateToken(request, reply);
   if (!permissions.some((p) => user.permissions.includes(p))) refuseMissing(reply, user, [...permissions]);
 }
+
+/**
+ * Refuses a part of the product the company does not have, where the permission alone cannot tell: the list of
+ * items is there without the stock. Runs after the route's permission check.
+ */
+export function requireModuleOn(module: ModuleKey) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!request.user?.modulesOff?.includes(module)) return;
+    reply.code(403).send(moduleOffRefusal(module));
+    throw new RequestAnswered('Forbidden');
+  };
+}
+
+export const moduleOffRefusal = (module: ModuleKey) => refusal('module_switched_off', `The ${module} module is switched off for this company`, { module });
 
 /** Passes when the user holds at least one of the permissions. */
 export function requireAnyPermission(...permissions: string[]) {

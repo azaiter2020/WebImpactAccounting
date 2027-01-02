@@ -51,12 +51,13 @@ const MovementSchema = z.object({
   /**
    * A receipt may name the purchase order line it receives, an issue the sales
    * order line it delivers: that line's received or delivered quantity goes up by it.
-   * A return must name the sales order line the goods were delivered on, a supplier return the goods receipt
+   * A return must name the sales order line the goods were delivered on, or the line of the customer invoice that
+   * took them out of stock (ar_invoice_line), a supplier return the goods receipt
    * (a RECEIPT movement) they came in on.
    * An issue always says who the goods go to, so a sales hold cannot be passed by leaving the order out: the sales
    * order line, the customer (goods given with no order), or internal_use (no customer, and no id to give).
    */
-  referenceType: z.enum(['purchase_order_line', 'sales_order_line', 'goods_receipt', 'customer', 'internal_use']).optional(),
+  referenceType: z.enum(['purchase_order_line', 'sales_order_line', 'ar_invoice_line', 'goods_receipt', 'customer', 'internal_use']).optional(),
   referenceId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(1).max(255),
 }).superRefine((m, ctx) => {
@@ -78,8 +79,11 @@ const MovementSchema = z.object({
   if ((m.referenceType === 'goods_receipt') !== (m.movementType === 'SUPPLIER_RETURN')) {
     ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'A supplier return names the goods receipt the goods came in on' });
   }
-  if (m.movementType === 'RETURN' && m.referenceType !== 'sales_order_line') {
-    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'A return names the sales order line the goods were delivered on' });
+  if (m.referenceType === 'ar_invoice_line' && m.movementType !== 'RETURN') {
+    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'Only a return can name a customer invoice line' });
+  }
+  if (m.movementType === 'RETURN' && m.referenceType !== 'sales_order_line' && m.referenceType !== 'ar_invoice_line') {
+    ctx.addIssue({ code: 'custom', path: ['referenceType'], message: 'A return names the sales order or invoice line the goods went out on' });
   }
   if (m.movementType !== 'COUNT' && !Money.isPositive(m.quantity)) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'The quantity must be more than zero' });
   if ((m.movementType === 'WRITE_DOWN' || m.movementType === 'WRITE_DOWN_REVERSAL') && m.unitCost === undefined) ctx.addIssue({ code: 'custom', path: ['unitCost'], message: 'A write-down needs the net realisable value of each unit' });
@@ -98,6 +102,8 @@ const AccountsSchema = z.object({
 });
 
 export type Movement = z.infer<typeof MovementSchema>;
+/** What the application records itself: also the stock an invoice being posted moves (ar-ap-cash/invoice-stock.ts), a receipt then at an exact `value`. */
+export type RecordedMovement = Omit<Movement, 'referenceType'> & { referenceType?: Movement['referenceType'] | 'ap_invoice_line'; value?: string };
 export type EntityRequest = FastifyRequest<{ Params: { entityId: string } }>;
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
 
@@ -114,11 +120,11 @@ async function readInventoryAccounts(pg: Queryable, entityId: string) {
   };
 }
 
-function valuationInput(body: Movement, returnValue: string | null): MovementInput {
+function valuationInput(body: RecordedMovement, returnValue: string | null): MovementInput {
   switch (body.movementType) {
     case 'SUPPLIER_RETURN': return { kind: 'SUPPLIER_RETURN', quantity: body.quantity, value: returnValue! };
     case 'RETURN': return { kind: 'RETURN', quantity: body.quantity, value: returnValue! };
-    case 'RECEIPT': return { kind: 'RECEIPT', quantity: body.quantity, unitCost: body.unitCost! };
+    case 'RECEIPT': return body.value !== undefined ? { kind: 'RECEIPT_VALUE', quantity: body.quantity, value: body.value } : { kind: 'RECEIPT', quantity: body.quantity, unitCost: body.unitCost! };
     case 'ISSUE': return { kind: 'ISSUE', quantity: body.quantity };
     case 'TRANSFER': return { kind: 'TRANSFER', quantity: body.quantity };
     case 'ADJUSTMENT': return { kind: 'ADJUSTMENT', direction: body.direction!, quantity: body.quantity, unitCost: body.unitCost };
@@ -229,10 +235,38 @@ function refuseWhenHeld(customer: { name: string; sales_hold: boolean; sales_hol
 }
 
 /**
+ * The value of goods coming back from an invoice line that took them out of stock: no more than went out on it
+ * and is not yet back, pro rata to what they went out at (the last unit back takes what is left).
+ */
+async function invoiceReturnValue(pg: FastifyInstance['pg'], entityId: string, body: RecordedMovement): Promise<string> {
+  await pg.query('SELECT l.id FROM ar_invoice_line l JOIN ar_invoice i ON i.id = l.invoice_id WHERE l.id = $1 AND i.legal_entity_id = $2 FOR UPDATE OF l', [body.referenceId, entityId]);
+  const line = (await pg.query(
+    `SELECT l.line_number, l.item_id, i.invoice_number, COALESCE(SUM(-m.quantity_change), 0) AS out_quantity, COALESCE(SUM(-m.value_change), 0) AS out_value
+       FROM ar_invoice_line l JOIN ar_invoice i ON i.id = l.invoice_id
+       LEFT JOIN inventory_movement m ON m.reference_type = 'ar_invoice_line' AND m.reference_id = l.id AND m.status = 'POSTED'
+      WHERE l.id = $1 AND i.legal_entity_id = $2
+      GROUP BY l.id, i.id`,
+    [body.referenceId, entityId]
+  )).rows[0];
+  if (!line) throw new Refusal(404, refusal('invoice_line_not_found', 'Invoice line not found'));
+  const where = { invoice: line.invoice_number, line: line.line_number };
+  if (line.item_id !== body.itemId) {
+    throw new Refusal(400, refusal('return_invoice_other_item', `Invoice ${line.invoice_number} line ${line.line_number} is for another item`, where));
+  }
+  if (Money.gt(body.quantity, line.out_quantity)) {
+    const left = Money.toString(line.out_quantity, QUANTITY_SCALE).replace(/\.?0+$/, '');
+    throw new Refusal(409, refusal('return_exceeds_invoiced', `Invoice ${line.invoice_number} line ${line.line_number} has ${left} sold from stock and not returned`, { ...where, remaining: left }));
+  }
+  return Money.eq(body.quantity, line.out_quantity)
+    ? Money.toString(line.out_value)
+    : Money.toString(Money.round(Money.div(Money.mul(line.out_value, body.quantity), line.out_quantity)));
+}
+
+/**
  * Records one movement: checks, stock, the movement row and its journal. Call it inside a
  * transaction (fastify.pg.transaction): it writes several rows that stand or fall together.
  */
-export async function recordMovementIn(fastify: FastifyInstance, request: EntityRequest, body: Movement) {
+export async function recordMovementIn(fastify: FastifyInstance, request: EntityRequest, body: RecordedMovement) {
   const lockStockHere = (warehouseId: string, itemId: string) => lockStock(fastify.pg, warehouseId, itemId);
   const changeStock = (request: EntityRequest, stock: { id: string | null; quantity: string; value: string; writtenDown?: string }, warehouseId: string, itemId: string,
     quantityChange: string, valueChange: string, writtenDownChange?: string) =>
@@ -300,7 +334,9 @@ export async function recordMovementIn(fastify: FastifyInstance, request: Entity
   // A return: the company's line, for this item, no more than delivered on it and not yet back, valued as
   // it went out: the line's deliveries less its returns, pro rata (the last unit back takes what is left).
   let returnValue: string | null = null;
-  if (body.movementType === 'RETURN') {
+  if (body.movementType === 'RETURN' && body.referenceType === 'ar_invoice_line') {
+    returnValue = await invoiceReturnValue(fastify.pg, entityId, body);
+  } else if (body.movementType === 'RETURN') {
     await fastify.pg.query(
       'SELECT l.id FROM sales_order_line l JOIN sales_order o ON o.id = l.order_id WHERE l.id = $1 AND o.legal_entity_id = $2 FOR UPDATE OF l',
       [body.referenceId, entityId]
@@ -705,14 +741,18 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
                 m.quantity::text AS quantity, m.unit_cost::text AS unit_cost,
                 m.quantity_change::text AS quantity_change, m.value_change::text AS value_change,
                 m.journal_id, j.journal_number, m.created_at, COALESCE(po.order_number, so.order_number) AS order_number,
-                m.reference_type, c.name AS customer_name
+                m.reference_type, c.name AS customer_name, COALESCE(inv.invoice_number, bill.invoice_number) AS invoice_number
          FROM inventory_movement m
          JOIN item i ON i.id = m.item_id
          LEFT JOIN purchase_order_line pl ON m.reference_type = 'purchase_order_line' AND pl.id = m.reference_id
          LEFT JOIN purchase_order po ON po.id = pl.order_id
          LEFT JOIN sales_order_line sl ON m.reference_type = 'sales_order_line' AND sl.id = m.reference_id
          LEFT JOIN sales_order so ON so.id = sl.order_id
-         LEFT JOIN customer c ON m.reference_type = 'customer' AND c.id = m.reference_id
+         LEFT JOIN ar_invoice_line il ON m.reference_type = 'ar_invoice_line' AND il.id = m.reference_id
+         LEFT JOIN ar_invoice inv ON inv.id = il.invoice_id
+         LEFT JOIN ap_invoice_line bl ON m.reference_type = 'ap_invoice_line' AND bl.id = m.reference_id
+         LEFT JOIN ap_invoice bill ON bill.id = bl.invoice_id
+         LEFT JOIN customer c ON c.id = CASE WHEN m.reference_type = 'customer' THEN m.reference_id ELSE inv.customer_id END
          LEFT JOIN warehouse fw ON fw.id = m.from_warehouse_id
          LEFT JOIN warehouse tw ON tw.id = m.to_warehouse_id
          LEFT JOIN journal_header j ON j.id = m.journal_id
@@ -749,7 +789,8 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
                 i.id AS item_id, i.code AS item_code, i.name AS item_name, i.name_ar AS item_name_ar, u.code AS uom,
                 fw.code AS from_code, fw.name AS from_name, fw.name_ar AS from_name_ar, tw.code AS to_code, tw.name AS to_name, tw.name_ar AS to_name_ar,
                 m.quantity::text AS quantity, m.unit_cost::text AS unit_cost, m.quantity_change::text AS quantity_change, m.value_change::text AS value_change,
-                j.journal_number, COALESCE(po.order_number, so.order_number) AS order_number, c.name AS customer_name, m.created_at, ${personNameSql('m.created_by')} AS created_by_name
+                j.journal_number, COALESCE(po.order_number, so.order_number) AS order_number, c.name AS customer_name,
+                COALESCE(inv.invoice_number, bill.invoice_number) AS invoice_number, m.created_at, ${personNameSql('m.created_by')} AS created_by_name
          FROM inventory_movement m
          JOIN item i ON i.id = m.item_id
          LEFT JOIN uom u ON u.id = i.base_uom_id
@@ -757,7 +798,11 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
          LEFT JOIN purchase_order po ON po.id = pl.order_id
          LEFT JOIN sales_order_line sl ON m.reference_type = 'sales_order_line' AND sl.id = m.reference_id
          LEFT JOIN sales_order so ON so.id = sl.order_id
-         LEFT JOIN customer c ON m.reference_type = 'customer' AND c.id = m.reference_id
+         LEFT JOIN ar_invoice_line il ON m.reference_type = 'ar_invoice_line' AND il.id = m.reference_id
+         LEFT JOIN ar_invoice inv ON inv.id = il.invoice_id
+         LEFT JOIN ap_invoice_line bl ON m.reference_type = 'ap_invoice_line' AND bl.id = m.reference_id
+         LEFT JOIN ap_invoice bill ON bill.id = bl.invoice_id
+         LEFT JOIN customer c ON c.id = CASE WHEN m.reference_type = 'customer' THEN m.reference_id ELSE inv.customer_id END
          LEFT JOIN warehouse fw ON fw.id = m.from_warehouse_id
          LEFT JOIN warehouse tw ON tw.id = m.to_warehouse_id
          LEFT JOIN journal_header j ON j.id = m.journal_id
@@ -771,7 +816,7 @@ export async function inventoryRoutes(fastify: FastifyInstance) {
         item: { id: m.item_id, code: m.item_code, name: m.item_name, nameAr: m.item_name_ar ?? null, uom: m.uom ?? null },
         from: place(m.from_code, m.from_name, m.from_name_ar), to: place(m.to_code, m.to_name, m.to_name_ar),
         quantity: m.quantity, unitCost: m.unit_cost, quantityChange: m.quantity_change, valueChange: m.value_change,
-        journalNumber: m.journal_number ?? null, orderNumber: m.order_number ?? null, customerName: m.customer_name ?? null,
+        journalNumber: m.journal_number ?? null, orderNumber: m.order_number ?? null, invoiceNumber: m.invoice_number ?? null, customerName: m.customer_name ?? null,
         createdByName: m.created_by_name ?? null, createdAt: new Date(m.created_at).toISOString(),
       };
     }

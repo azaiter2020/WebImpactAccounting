@@ -20,8 +20,8 @@ export const PREPARE_PERMISSION: Record<InvoiceKind, string> = { ar: 'ar.invoice
 /** Catching up after a pause in the worker: at most this many invoices per template per run. */
 export const CATCH_UP_LIMIT = 12;
 
-/** A template's line: an invoice line that names no sales order line or goods receipt. */
-export const TemplateLineSchema = InvoiceLineSchema.omit({ goodsReceiptId: true, salesOrderLineId: true });
+/** A template's line: an invoice line that names no sales order line, goods receipt or warehouse (stock moves only as someone says so). */
+export const TemplateLineSchema = InvoiceLineSchema.omit({ goodsReceiptId: true, salesOrderLineId: true, warehouseId: true });
 
 const TemplateBase = z.object({
   currency: z.string().length(3).toUpperCase(),

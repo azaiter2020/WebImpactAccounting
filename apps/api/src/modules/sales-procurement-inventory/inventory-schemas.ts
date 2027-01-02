@@ -40,7 +40,7 @@ export const MovementListOut = z.object({
     id, movement_number: z.string(), movement_date: z.string(), movement_type: z.string(), item_code: z.string(), item_name: z.string(),
     from_warehouse: text, to_warehouse: text, quantity: amount, unit_cost: amount.nullable(), quantity_change: amount, value_change: amount.nullable(),
     journal_id: id.nullable(), journal_number: text, created_at: z.string(), order_number: text,
-    reference_type: text, customer_name: text,
+    reference_type: text, customer_name: text, invoice_number: text,
   }).loose()),
 });
 const place = z.object({ code: z.string(), name: text, nameAr: text }).loose().nullable();
@@ -48,7 +48,7 @@ export const MovementOut = z.object({
   id, number: z.string(), date: z.string(), type: z.string(), status: z.string(),
   item: z.object({ id, code: z.string(), name: z.string(), nameAr: text, uom: text }).loose(),
   from: place, to: place, quantity: amount, unitCost: amount.nullable(), quantityChange: amount, valueChange: amount.nullable(),
-  journalNumber: text, orderNumber: text, customerName: text, createdByName: text, createdAt: z.string(),
+  journalNumber: text, orderNumber: text, invoiceNumber: text, customerName: text, createdByName: text, createdAt: z.string(),
 }).loose();
 /** The active customers goods can be issued to; the reason is there while one is on sales hold. */
 export const IssueCustomersOut = z.object({

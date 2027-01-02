@@ -385,7 +385,7 @@ export async function orderRoutes(fastify: FastifyInstance) {
     return { lines: result.rows };
   });
 
-  // Sales order lines with goods delivered and not yet back, whatever the order's state: what a customer return is recorded against.
+  // Sales order lines with goods delivered and not yet back, whatever the order's state, and invoice lines that sold from stock: what a customer return is recorded against.
   fastify.get('/entities/:entityId/sales-order-lines/to-return', {
     schema: { response: { 200: ToReturnOut } },
     preHandler: [requireEntityContext, requirePermission('sales.order.read')],
@@ -399,13 +399,24 @@ export async function orderRoutes(fastify: FastifyInstance) {
                 WHERE m.reference_type = 'sales_order_line' AND m.reference_id = l.id AND m.movement_type = 'ISSUE'
                 ORDER BY m.movement_date DESC, m.created_at DESC LIMIT 1)) AS warehouse_id,
               l.delivered_quantity::text AS delivered_quantity, l.returned_quantity::text AS returned_quantity,
-              (l.delivered_quantity - l.returned_quantity)::text AS returnable
+              (l.delivered_quantity - l.returned_quantity)::text AS returnable, 'sales_order_line' AS reference_type
          FROM sales_order_line l
          JOIN sales_order o ON o.id = l.order_id
          JOIN customer c ON c.id = o.customer_id
          JOIN item i ON i.id = l.item_id
         WHERE o.legal_entity_id = $1 AND l.delivered_quantity > l.returned_quantity AND i.item_type = 'STOCK'
-        ORDER BY o.order_date DESC, o.order_number, l.line_number
+       UNION ALL
+       -- Goods sold straight from stock on a customer invoice: its number and date stand for the order's.
+       SELECT l.id, v.id, v.invoice_number, v.invoice_date::text, c.name, l.line_number, l.item_id, i.code, i.name, l.warehouse_id,
+              l.quantity::text, x.returned::text, (l.quantity - x.returned)::text, 'ar_invoice_line'
+         FROM ar_invoice_line l
+         JOIN ar_invoice v ON v.id = l.invoice_id
+         JOIN customer c ON c.id = v.customer_id
+         JOIN item i ON i.id = l.item_id
+         CROSS JOIN LATERAL (SELECT COALESCE(SUM(m.quantity), 0)::numeric(19,6) AS returned FROM inventory_movement m
+           WHERE m.reference_type = 'ar_invoice_line' AND m.reference_id = l.id AND m.movement_type = 'RETURN') x
+        WHERE v.legal_entity_id = $1 AND v.status NOT IN ('DRAFT', 'CANCELLED') AND l.warehouse_id IS NOT NULL AND l.quantity > x.returned
+        ORDER BY order_date DESC, order_number, line_number
         LIMIT 500`,
       [entityId]
     );

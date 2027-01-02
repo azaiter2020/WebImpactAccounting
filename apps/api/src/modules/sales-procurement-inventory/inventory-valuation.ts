@@ -21,6 +21,8 @@ export type StockPosition = { quantity: MoneyInput; value: MoneyInput; writtenDo
 
 export type MovementInput =
   | { kind: 'RECEIPT'; quantity: MoneyInput; unitCost: MoneyInput }
+  /** A receipt whose whole value is known to the last digit (bought on a supplier invoice). */
+  | { kind: 'RECEIPT_VALUE'; quantity: MoneyInput; value: MoneyInput }
   | { kind: 'ISSUE' | 'TRANSFER'; quantity: MoneyInput }
   | { kind: 'ADJUSTMENT'; direction: 'INCREASE' | 'DECREASE'; quantity: MoneyInput; unitCost?: MoneyInput | undefined }
   | { kind: 'COUNT'; counted: MoneyInput; unitCost?: MoneyInput | undefined }
@@ -112,6 +114,7 @@ export function valueMovement(stock: StockPosition, movement: MovementInput): Va
     case 'TRANSFER':
       return out(stock, movement.quantity);
     case 'RETURN':
+    case 'RECEIPT_VALUE':
       return { quantityChange: qty(movement.quantity), valueChange: money(Money.round(movement.value)) };
     case 'SUPPLIER_RETURN': {
       const atAverage = out(stock, movement.quantity);

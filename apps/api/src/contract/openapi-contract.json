@@ -1559,6 +1559,7 @@
    "lines[].taxAmount?",
    "lines[].taxCodeId?",
    "lines[].unitPrice",
+   "lines[].warehouseId?",
    "supplierId",
    "supplierReference?",
    "taxAccountId?"
@@ -1684,6 +1685,7 @@
    "lines[].taxAmount?",
    "lines[].taxCodeId?",
    "lines[].unitPrice",
+   "lines[].warehouseId?",
    "supplierId",
    "supplierReference?",
    "taxAccountId?"
@@ -3201,6 +3203,7 @@
    "lines[].taxAmount?",
    "lines[].taxCodeId?",
    "lines[].unitPrice",
+   "lines[].warehouseId?",
    "taxAccountId?"
   ],
   "responses": {
@@ -3325,6 +3328,7 @@
    "lines[].taxAmount?",
    "lines[].taxCodeId?",
    "lines[].unitPrice",
+   "lines[].warehouseId?",
    "taxAccountId?"
   ],
   "responses": {
@@ -10970,6 +10974,7 @@
     "movements[].customer_name",
     "movements[].from_warehouse",
     "movements[].id",
+    "movements[].invoice_number",
     "movements[].item_code",
     "movements[].item_name",
     "movements[].journal_id",
@@ -11040,6 +11045,7 @@
     "from.name",
     "from.nameAr",
     "id",
+    "invoiceNumber",
     "item",
     "item.code",
     "item.id",
@@ -11521,6 +11527,7 @@
     "lines[].balanceValue",
     "lines[].date",
     "lines[].fromWarehouse",
+    "lines[].invoiceNumber",
     "lines[].journalNumber",
     "lines[].movementId",
     "lines[].number",
@@ -19002,6 +19009,7 @@
     "lines[].order_date",
     "lines[].order_id",
     "lines[].order_number",
+    "lines[].reference_type",
     "lines[].returnable",
     "lines[].returned_quantity",
     "lines[].warehouse_id"
