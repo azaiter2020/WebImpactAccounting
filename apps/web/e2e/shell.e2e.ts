@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { accessibilityProblems } from './a11y';
 import { PAYROLL, openApp } from './support';
 
 /** What every screen has around it: a way past the menu, a name for the tab, a page for a wrong address. */
@@ -114,6 +115,32 @@ test('settings are icons on one screen, reached from one menu entry', async ({ p
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
+
+for (const locale of ['en', 'ar'] as const) {
+  test(`the settings show in the chosen view, and keep it (${locale})`, async ({ page }) => {
+    await openApp(page, '/settings', { locale });
+    const main = page.locator('main');
+    const view = main.getByRole('combobox');
+    await expect(view).toHaveValue('category');
+    await expect(main.locator('.settings-tile').first()).toBeVisible();
+    const links = await main.locator('.panel a').count();
+    const widths: number[] = [];
+    for (const size of ['small', 'large', 'extra-large']) {
+      await view.selectOption(size);
+      await expect(main.locator(`.settings-tiles.${size} a`)).toHaveCount(links);
+      widths.push((await main.locator('.settings-icon').first().boundingBox())!.width);
+      expect(await accessibilityProblems(page)).toEqual([]);
+    }
+    expect(widths).toEqual([...widths].sort((a, b) => a - b));
+    expect(new Set(widths).size).toBe(3);
+    await view.selectOption('details');
+    await expect(main.locator('tbody tr')).toHaveCount(links);
+    expect(await accessibilityProblems(page)).toEqual([]);
+    await page.reload();
+    await expect(view).toHaveValue('details');
+    await expect(main.locator('tbody tr')).toHaveCount(links);
+  });
+}
 
 test('a menu link opens its screen without loading the app again', async ({ page }) => {
   await openApp(page, '/journals');

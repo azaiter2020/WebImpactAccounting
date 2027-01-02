@@ -441,6 +441,21 @@ kbd {
 .settings-text strong { font-size: 14.5px; font-weight: 600; }
 .settings-tile:hover strong { color: var(--brand-700); }
 .settings-text span { font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); }
+/* The other views: names under big icons, or beside small ones, or a table. */
+.settings-tiles.extra-large { grid-template-columns: repeat(auto-fill, minmax(min(100%, 184px), 1fr)); }
+.settings-tiles.large { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); }
+.settings-tiles.small { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 2px; }
+:is(.settings-tiles.extra-large, .settings-tiles.large) .settings-tile { flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.settings-tiles.extra-large .settings-icon { width: 112px; height: 112px; border-radius: 26px; }
+.settings-tiles.extra-large strong { font-size: 15px; }
+.settings-tiles.large .settings-icon { width: 64px; height: 64px; border-radius: 16px; }
+.settings-tiles.large strong { font-size: 13.5px; }
+.settings-tiles.small .settings-tile { align-items: center; gap: 10px; padding: 6px 8px; }
+:is(.settings-tiles.small, .settings-details) .settings-icon { width: 30px; height: 30px; border-radius: 8px; }
+.settings-tiles.small strong { font-size: 13.5px; font-weight: 500; }
+.settings-details a { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
+.settings-details a:hover { color: var(--brand-700); text-decoration: underline; }
+.settings-details td:last-child { min-width: 240px; color: var(--text-secondary); }
 
 /* ── Cards and panels ──────────────────────────────────────── */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 4px; }
