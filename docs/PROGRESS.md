@@ -13,6 +13,7 @@ decisions.
 
 | Work | Pull request |
 |---|---|
+| Customer and supplier invoices sell and buy stock items (finished goods, raw materials) next to services: the line names a warehouse and posting the invoice moves the goods | #43 |
 | Opening a record, on every screen, shows it in a window over the page; the number of a journal opens the journal over the screen it is on | #42 |
 | Salaries, payroll payments to the authorities and fixed assets bought or sold can be matched to the bank statement, and show in the cash account's activity | #41 |
 | A practice server that runs next to the development app | #40 |
