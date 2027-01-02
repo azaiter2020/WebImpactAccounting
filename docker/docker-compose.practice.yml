@@ -1,0 +1,89 @@
+# A practice server on your own computer: the same containers as a real server, next to the
+# development app and apart from it (own database, own ports, own address). Used on top of the real file:
+#
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.practice.yml --env-file <settings> up -d
+#
+# docs/SERVER_SETUP.md, "A practice server on your own computer", has the steps.
+#
+# - People open http://practice.localhost:8088. Its own name keeps its sign-in cookie apart from the
+#   development app's on localhost: cookies ignore the port. Browsers treat *.localhost as secure, so
+#   it runs as in production (NODE_ENV) without a certificate.
+# - No email leaves the computer: "mail" catches them all, to read at http://localhost:8089.
+# - Every port answers only from this computer.
+name: impact-practice
+
+x-practice-mail: &practice-mail
+  MAIL_TRANSPORT: smtp
+  SMTP_URL: smtp://mail:1025
+  MAIL_FROM: Impact Accounting System <no-reply@practice.test>
+
+services:
+  postgres:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:5542:5432"
+
+  redis:
+    container_name: !reset null
+    ports: !reset []
+
+  api:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      CORS_ORIGIN: http://practice.localhost:8088
+      NODE_ENV: production
+      <<: *practice-mail
+
+  app:
+    container_name: !reset null
+    ports: !reset []
+
+  worker:
+    container_name: !reset null
+    environment:
+      CORS_ORIGIN: http://practice.localhost:8088
+      NODE_ENV: production
+      <<: *practice-mail
+
+  proxy:
+    container_name: !reset null
+    environment:
+      # Without the port: inside its container the proxy listens on 80.
+      SITE_ADDRESS: http://practice.localhost
+    ports: !override
+      - "127.0.0.1:8088:80"
+
+  backup:
+    container_name: !reset null
+
+  monitor:
+    container_name: !reset null
+    environment:
+      SITE_ADDRESS: http://practice.localhost:8088
+      ALERT_EMAIL: alerts@practice.test
+      <<: *practice-mail
+
+  mail:
+    image: axllent/mailpit:v1.27.11
+    restart: unless-stopped
+    environment:
+      MP_DATABASE: /data/mail.db
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "127.0.0.1:8089:8025"
+    volumes:
+      - maildata:/data
+
+  # Not needed for practice.
+  pgbouncer:
+    profiles: [extra]
+  pgadmin:
+    profiles: [extra]
+
+secrets:
+  db_password: !override
+    environment: DB_PASSWORD
+
+volumes:
+  maildata:
