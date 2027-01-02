@@ -72,6 +72,35 @@ test('a removal asks first, and the safe answer has the focus', async ({ page })
   await expect.poll(() => removed.length).toBe(1);
 });
 
+test('only one menu group is open at a time', async ({ page }) => {
+  // A low window, so the menu has to scroll.
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await openApp(page, '/journals');
+  const open = page.locator('aside.sidebar button.nav-group-toggle[aria-expanded="true"]');
+  const group = (title: string) => page.locator(`aside.sidebar button.nav-group-toggle[data-group="${title}"]`);
+  // Let the page finish loading first: a click any earlier does nothing.
+  await expect(page.getByText('JE-000013')).toBeVisible();
+  await expect(open).toHaveText(['Accounting']);
+  for (const title of ['Settings', 'Sales', 'Reports']) {
+    await group(title).click();
+    await expect(open).toHaveText([title]);
+    // Still in view once the group before it has folded.
+    await page.waitForTimeout(400);
+    await expect(group(title)).toBeInViewport({ ratio: 1 });
+  }
+  await expect(page.locator('aside.sidebar a[href="/accounts"]')).not.toBeInViewport();
+  await group('Reports').click();
+  await expect(open).toHaveCount(0);
+  // Another screen opens its own group.
+  await group('Sales').click();
+  await page.locator('aside.sidebar a[href="/ar/invoices"]').click();
+  await expect(page).toHaveURL(/\/ar\/invoices$/);
+  await expect(open).toHaveText(['Sales']);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/journals$/);
+  await expect(open).toHaveText(['Accounting']);
+});
+
 test('a menu link opens its screen without loading the app again', async ({ page }) => {
   await openApp(page, '/journals');
   await page.evaluate(() => { (globalThis as unknown as { kept: boolean }).kept = true; });
