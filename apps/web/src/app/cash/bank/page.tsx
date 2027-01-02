@@ -11,7 +11,7 @@ import { LoadProblem } from '../../../components/LoadProblem';
 import { ListLimit } from '../../../components/ListLimit';
 import { FormProblem } from '../../../components/FormProblem';
 import { useLocale } from '../../../components/LocaleProvider';
-import { useShownRecord } from '../../../components/useShownRecord';
+import { RecordDialog } from '../../../components/RecordDialog';
 import { PageHeader } from '../../../components/PageHeader';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { useSession } from '../../../components/SessionProvider';
@@ -81,7 +81,6 @@ export default function BankReconciliationPage() {
   const [accountId, setAccountId] = useState('');
   const [statements, setStatements] = useState<StatementSummary[] | null>(null);
   const [selected, setSelected] = useState<StatementDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [form, setForm] = useState<StatementForm | null>(null);
   const [pasting, setPasting] = useState<string | null>(null);
   /** How the lines got into the form: typed, pasted or loaded as CSV, or read from an MT940 export. */
@@ -486,158 +485,159 @@ export default function BankReconciliationPage() {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel" aria-labelledby="statement-title">
-            <div className="panel-head">
-              <h2 id="statement-title">{t('bank.statementOf', { date: selected.statementDate, code: selected.cashAccount.code })}</h2>
-              <div className="actions">
-                {mayReconcile && selected.lines.some((l) => l.status !== 'MATCHED' && l.suggestion) && (
-                  <button className="button" type="button" disabled={busy}
-                    onClick={() => void act(async () => {
-                      const done = await matchSuggested(token, entityId, selected.id);
-                      setMessage({ text: t('bank.all.done', { count: done.matched }), ok: true });
-                    }, null)}>
-                    <ListChecks size={16} aria-hidden="true" /> {t('bank.all.match', { count: selected.lines.filter((l) => l.status !== 'MATCHED' && l.suggestion).length })}
-                  </button>
-                )}
-                <Link className="button secondary" href={`/cash/bank/print?id=${selected.id}`}><Printer size={16} aria-hidden="true" /> {t('bankprint.open')}</Link>
-                {mayReconcile && selected.lines.every((l) => l.status !== 'MATCHED') && (
-                  <ConfirmButton key={selected.id} disabled={busy} question={t('bank.removeAsk', { count: selected.lines.length })}
-                    onConfirm={() => void act(async () => { await deleteStatement(token, entityId, selected.id); }, t('bank.removed'), true)}>
-                    <Trash2 size={16} aria-hidden="true" /> {t('bank.remove')}
-                  </ConfirmButton>
-                )}
-                <button className="icon-button" type="button" title={t('cashact.close')} aria-label={t('cashact.close')} onClick={() => setSelected(null)}><X size={16} aria-hidden="true" /></button>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel" aria-labelledby="statement-title">
+              <div className="panel-head">
+                <h2 id="statement-title">{t('bank.statementOf', { date: selected.statementDate, code: selected.cashAccount.code })}</h2>
+                <div className="actions">
+                  {mayReconcile && selected.lines.some((l) => l.status !== 'MATCHED' && l.suggestion) && (
+                    <button className="button" type="button" disabled={busy}
+                      onClick={() => void act(async () => {
+                        const done = await matchSuggested(token, entityId, selected.id);
+                        setMessage({ text: t('bank.all.done', { count: done.matched }), ok: true });
+                      }, null)}>
+                      <ListChecks size={16} aria-hidden="true" /> {t('bank.all.match', { count: selected.lines.filter((l) => l.status !== 'MATCHED' && l.suggestion).length })}
+                    </button>
+                  )}
+                  <Link className="button secondary" href={`/cash/bank/print?id=${selected.id}`}><Printer size={16} aria-hidden="true" /> {t('bankprint.open')}</Link>
+                  {mayReconcile && selected.lines.every((l) => l.status !== 'MATCHED') && (
+                    <ConfirmButton key={selected.id} disabled={busy} question={t('bank.removeAsk', { count: selected.lines.length })}
+                      onConfirm={() => void act(async () => { await deleteStatement(token, entityId, selected.id); }, t('bank.removed'), true)}>
+                      <Trash2 size={16} aria-hidden="true" /> {t('bank.remove')}
+                    </ConfirmButton>
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="kpi-row kpi-3">
-              <StatTile label={t('bank.sum.closing')} icon={<Landmark size={16} />} value={money(selected.closingBalance)} />
-              <StatTile label={t('bank.sum.lines')} icon={<FileWarning size={16} />} value={money(selected.totals.unmatchedLines)}
-                foot={<span className="muted">{t('bank.sum.linesCount', { count: selected.lines.filter((l) => l.status !== 'MATCHED').length })}</span>} />
-              <StatTile label={t('bank.sum.book')} icon={<BookOpen size={16} />} value={money(selected.totals.unmatchedBook)}
-                foot={<span className="muted">{t('bank.sum.bookCount', { count: selected.unmatchedBook.length })}</span>} />
-            </div>
-            {selected.openingDiffers && selected.previous && (
-              <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.gap', {
-                opening: money(selected.openingBalance), closing: money(selected.previous.closingBalance),
-                previous: selected.previous.reference ? `${selected.previous.statementDate} ${selected.previous.reference}` : selected.previous.statementDate,
-              })}</p>
-            )}
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>#</th><th>{t('bank.col.date')}</th><th>{t('bank.col.description')}</th><th className="number">{t('bank.col.amount')}</th><th>{t('bank.col.match')}</th></tr>
-                </thead>
-                <tbody>
-                  {selected.lines.map((line) => (
-                    <Fragment key={line.id}>
-                      <LineRow line={line} book={selected.unmatchedBook} busy={busy} mayMatch={mayReconcile} choice={choice[line.id] ?? ''}
-                        onChoose={(id) => setChoice((c) => ({ ...c, [line.id]: id }))} label={entryLabel}
-                        onMatch={(entry) => void act(() => matchLine(token, entityId, line.id, entry), t('bank.matched', { line: line.lineNumber, number: entry.number }))}
-                        onUndo={() => void act(() => unmatchLine(token, entityId, line.id), t('bank.unmatched', { line: line.lineNumber }))}
-                        filesOpen={filesOf === line.id}
-                        onFiles={can(access, 'readAttachments') && line.match && bookedFromLine(line.match)
-                          ? () => setFilesOf(filesOf === line.id ? null : line.id) : null}
-                        recordHref={can(access, line.amount.trim().startsWith('-') ? 'createPayment' : 'createReceipt') ? settlementHref(selected.cashAccount.id, line, selected.id) : null}
-                        onBook={mayBook && booking?.lineId !== line.id
-                          ? () => startBooking(line)
-                          : null} />
-                      {filesOf === line.id && line.match && entityId && (
-                        <tr className="booking-row">
-                          <td colSpan={5}>
-                            <p className="muted">{t('bank.entryFiles', { number: line.match.number })}</p>
-                            <AttachmentsPanel token={token} entityId={entityId} ownerType="cash_transaction" ownerId={line.match.id} status="POSTED"
-                              canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-                          </td>
-                        </tr>
-                      )}
-                      {booking?.lineId === line.id && (
-                        <tr className="booking-row">
-                          <td colSpan={5}>
-                            <div className="form">
-                              <div className="field">
-                                <label htmlFor="book-account">{t(Number(line.amount) < 0 ? 'bank.book.expense' : 'bank.book.income')}</label>
-                                <select id="book-account" value={booking.accountId} onChange={(e) => setBooking({ ...booking, accountId: e.target.value, suggestedOn: undefined })}>
-                                  <option value="">{t('bank.book.choose')}</option>
-                                  {incomeAndExpense.filter((a) => a.accountType === (Number(line.amount) < 0 ? 'EXPENSE' : 'REVENUE'))
-                                    .map((a) => <option key={a.id} value={a.id}>{accountLabel(ledger, a.id, locale)}</option>)}
-                                </select>
-                                {booking.suggestedOn && <p className="note">{t('bank.book.suggested', { date: booking.suggestedOn })}</p>}
-                              </div>
-                              <div className="field">
-                                <label htmlFor="book-description">{t('bank.book.description')}</label>
-                                <input id="book-description" maxLength={1000} value={booking.description} onChange={(e) => setBooking({ ...booking, description: e.target.value })} />
-                              </div>
-                              <RateField id="book-rate" token={token} currency={selected.cashAccount.currency} baseCurrency={baseCurrency} date={line.date}
-                                value={booking.rate} onChange={(rate) => setBooking({ ...booking, rate })} required />
-                              <div className="actions">
-                                <button className="button" type="button" disabled={busy} onClick={() => void book()}>{t('bank.book.save', { amount: formatAmount(line.amount) })}</button>
-                                <button className="button secondary" type="button" onClick={() => setBooking(null)}>{t('stk.cancel')}</button>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <h3>{t('bank.bookTitle')}</h3>
-            <p className="muted">{t('bank.bookIntro', { date: selected.statementDate })}</p>
-            {selected.unmatchedBook.length === 0 ? <p className="muted">{t('bank.bookNone')}</p> : (
+              <div className="kpi-row kpi-3">
+                <StatTile label={t('bank.sum.closing')} icon={<Landmark size={16} />} value={money(selected.closingBalance)} />
+                <StatTile label={t('bank.sum.lines')} icon={<FileWarning size={16} />} value={money(selected.totals.unmatchedLines)}
+                  foot={<span className="muted">{t('bank.sum.linesCount', { count: selected.lines.filter((l) => l.status !== 'MATCHED').length })}</span>} />
+                <StatTile label={t('bank.sum.book')} icon={<BookOpen size={16} />} value={money(selected.totals.unmatchedBook)}
+                  foot={<span className="muted">{t('bank.sum.bookCount', { count: selected.unmatchedBook.length })}</span>} />
+              </div>
+              {selected.openingDiffers && selected.previous && (
+                <p className="warning-text" role="note"><TriangleAlert size={16} aria-hidden="true" /> {t('bank.gap', {
+                  opening: money(selected.openingBalance), closing: money(selected.previous.closingBalance),
+                  previous: selected.previous.reference ? `${selected.previous.statementDate} ${selected.previous.reference}` : selected.previous.statementDate,
+                })}</p>
+              )}
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>{t('bank.col.date')}</th><th>{t('cashact.col.number')}</th><th>{t('cashact.col.party')}</th><th>{t('bank.col.reference')}</th><th className="number">{t('bank.col.amount')}</th></tr></thead>
+                  <thead>
+                    <tr><th>#</th><th>{t('bank.col.date')}</th><th>{t('bank.col.description')}</th><th className="number">{t('bank.col.amount')}</th><th>{t('bank.col.match')}</th></tr>
+                  </thead>
                   <tbody>
-                    {selected.unmatchedBook.map((e) => (
-                      <tr key={`${e.kind}-${e.id}`}>
-                        <td className="nowrap">{e.date}</td>
-                        <td className="nowrap"><Link href={entryHref(e)}>{e.number}</Link></td>
-                        <td>{movementParty(e, t)}</td>
-                        <td>{e.reference ?? ''}</td>
-                        <td className="number">{formatAmount(e.amount)}</td>
-                      </tr>
+                    {selected.lines.map((line) => (
+                      <Fragment key={line.id}>
+                        <LineRow line={line} book={selected.unmatchedBook} busy={busy} mayMatch={mayReconcile} choice={choice[line.id] ?? ''}
+                          onChoose={(id) => setChoice((c) => ({ ...c, [line.id]: id }))} label={entryLabel}
+                          onMatch={(entry) => void act(() => matchLine(token, entityId, line.id, entry), t('bank.matched', { line: line.lineNumber, number: entry.number }))}
+                          onUndo={() => void act(() => unmatchLine(token, entityId, line.id), t('bank.unmatched', { line: line.lineNumber }))}
+                          filesOpen={filesOf === line.id}
+                          onFiles={can(access, 'readAttachments') && line.match && bookedFromLine(line.match)
+                            ? () => setFilesOf(filesOf === line.id ? null : line.id) : null}
+                          recordHref={can(access, line.amount.trim().startsWith('-') ? 'createPayment' : 'createReceipt') ? settlementHref(selected.cashAccount.id, line, selected.id) : null}
+                          onBook={mayBook && booking?.lineId !== line.id
+                            ? () => startBooking(line)
+                            : null} />
+                        {filesOf === line.id && line.match && entityId && (
+                          <tr className="booking-row">
+                            <td colSpan={5}>
+                              <p className="muted">{t('bank.entryFiles', { number: line.match.number })}</p>
+                              <AttachmentsPanel token={token} entityId={entityId} ownerType="cash_transaction" ownerId={line.match.id} status="POSTED"
+                                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+                            </td>
+                          </tr>
+                        )}
+                        {booking?.lineId === line.id && (
+                          <tr className="booking-row">
+                            <td colSpan={5}>
+                              <div className="form">
+                                <div className="field">
+                                  <label htmlFor="book-account">{t(Number(line.amount) < 0 ? 'bank.book.expense' : 'bank.book.income')}</label>
+                                  <select id="book-account" value={booking.accountId} onChange={(e) => setBooking({ ...booking, accountId: e.target.value, suggestedOn: undefined })}>
+                                    <option value="">{t('bank.book.choose')}</option>
+                                    {incomeAndExpense.filter((a) => a.accountType === (Number(line.amount) < 0 ? 'EXPENSE' : 'REVENUE'))
+                                      .map((a) => <option key={a.id} value={a.id}>{accountLabel(ledger, a.id, locale)}</option>)}
+                                  </select>
+                                  {booking.suggestedOn && <p className="note">{t('bank.book.suggested', { date: booking.suggestedOn })}</p>}
+                                </div>
+                                <div className="field">
+                                  <label htmlFor="book-description">{t('bank.book.description')}</label>
+                                  <input id="book-description" maxLength={1000} value={booking.description} onChange={(e) => setBooking({ ...booking, description: e.target.value })} />
+                                </div>
+                                <RateField id="book-rate" token={token} currency={selected.cashAccount.currency} baseCurrency={baseCurrency} date={line.date}
+                                  value={booking.rate} onChange={(rate) => setBooking({ ...booking, rate })} required />
+                                <div className="actions">
+                                  <button className="button" type="button" disabled={busy} onClick={() => void book()}>{t('bank.book.save', { amount: formatAmount(line.amount) })}</button>
+                                  <button className="button secondary" type="button" onClick={() => setBooking(null)}>{t('stk.cancel')}</button>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )}
-            {selected.ledger && selected.reconciliation && (() => {
-              const book = selected.ledger;
-              const known = ledger.find((a) => a.code === book.accountCode);
-              const account = known ? accountLabel(ledger, known.id, locale) : `${book.accountCode} ${book.accountName}`;
-              const rec = selected.reconciliation;
-              return (
-                <>
-                  <div className="recon-head">
-                    <h3 id="recon-title">{t('bank.rec.title')}</h3>
-                    <span className={`state ${rec.reconciled ? 'tone-success' : 'tone-danger'}`}>{t(rec.reconciled ? 'bank.rec.agrees' : 'bank.rec.differs')}</span>
-                  </div>
-                  <p className="muted">{t('bank.rec.intro')}</p>
-                  <div className="table-wrap recon-table">
-                    <table aria-labelledby="recon-title">
-                      <tbody>
-                        {reconciliationRows(selected).map((row) => (
-                          <tr key={row.key} className={row.total ? 'recon-total' : undefined}>
-                            <th scope="row">{row.key === 'bank' ? t('bank.rec.bank', { date: selected.statementDate })
-                              : row.key === 'ledger' ? t('bank.rec.ledger', { account }) : t(`bank.rec.${row.key}`)}</th>
-                            <td className={`number${row.key === 'difference' && !rec.reconciled ? ' tone-text-danger' : ''}`}>{money(row.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {!rec.reconciled && <p className="muted">{t('bank.rec.differsHint')}</p>}
-                  {book.sharedWith > 0 && <p className="muted">{t('bank.rec.shared', { code: book.accountCode, count: book.sharedWith })}</p>}
-                </>
-              );
-            })()}
-            {entityId && (
-              <AttachmentsPanel token={token} entityId={entityId} ownerType="bank_statement" ownerId={selected.id}
-                status={selected.lines.some((l) => l.status === 'MATCHED') ? 'MATCHED' : 'OPEN'}
-                canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-            )}
-          </section>
+              <h3>{t('bank.bookTitle')}</h3>
+              <p className="muted">{t('bank.bookIntro', { date: selected.statementDate })}</p>
+              {selected.unmatchedBook.length === 0 ? <p className="muted">{t('bank.bookNone')}</p> : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>{t('bank.col.date')}</th><th>{t('cashact.col.number')}</th><th>{t('cashact.col.party')}</th><th>{t('bank.col.reference')}</th><th className="number">{t('bank.col.amount')}</th></tr></thead>
+                    <tbody>
+                      {selected.unmatchedBook.map((e) => (
+                        <tr key={`${e.kind}-${e.id}`}>
+                          <td className="nowrap">{e.date}</td>
+                          <td className="nowrap"><Link href={entryHref(e)}>{e.number}</Link></td>
+                          <td>{movementParty(e, t)}</td>
+                          <td>{e.reference ?? ''}</td>
+                          <td className="number">{formatAmount(e.amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {selected.ledger && selected.reconciliation && (() => {
+                const book = selected.ledger;
+                const known = ledger.find((a) => a.code === book.accountCode);
+                const account = known ? accountLabel(ledger, known.id, locale) : `${book.accountCode} ${book.accountName}`;
+                const rec = selected.reconciliation;
+                return (
+                  <>
+                    <div className="recon-head">
+                      <h3 id="recon-title">{t('bank.rec.title')}</h3>
+                      <span className={`state ${rec.reconciled ? 'tone-success' : 'tone-danger'}`}>{t(rec.reconciled ? 'bank.rec.agrees' : 'bank.rec.differs')}</span>
+                    </div>
+                    <p className="muted">{t('bank.rec.intro')}</p>
+                    <div className="table-wrap recon-table">
+                      <table aria-labelledby="recon-title">
+                        <tbody>
+                          {reconciliationRows(selected).map((row) => (
+                            <tr key={row.key} className={row.total ? 'recon-total' : undefined}>
+                              <th scope="row">{row.key === 'bank' ? t('bank.rec.bank', { date: selected.statementDate })
+                                : row.key === 'ledger' ? t('bank.rec.ledger', { account }) : t(`bank.rec.${row.key}`)}</th>
+                              <td className={`number${row.key === 'difference' && !rec.reconciled ? ' tone-text-danger' : ''}`}>{money(row.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {!rec.reconciled && <p className="muted">{t('bank.rec.differsHint')}</p>}
+                    {book.sharedWith > 0 && <p className="muted">{t('bank.rec.shared', { code: book.accountCode, count: book.sharedWith })}</p>}
+                  </>
+                );
+              })()}
+              {entityId && (
+                <AttachmentsPanel token={token} entityId={entityId} ownerType="bank_statement" ownerId={selected.id}
+                  status={selected.lines.some((l) => l.status === 'MATCHED') ? 'MATCHED' : 'OPEN'}
+                  canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
+              )}
+            </section>
+          </RecordDialog>
         )}
       </main>
     </div>

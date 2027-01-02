@@ -23,6 +23,7 @@ import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
+import { RecordDialog } from './RecordDialog';
 
 /**
  * The working parts of the manufacturing screen: bills of materials, adding a
@@ -126,14 +127,15 @@ export function BomsPanel({ token, entityId, boms, items, canManage, notify, onC
 function BomView({ bom, onClose }: { bom: BomDetail; onClose: () => void }) {
   const { t, locale } = useLocale();
   return (
-    <section className="panel">
-      <div className="toolbar">
-        <h2>{t('mf.bom.title', { code: bom.code })}</h2>
-        <button className="button secondary" type="button" onClick={onClose}>{t('mf.close')}</button>
-      </div>
-      <p>{t('mf.bom.makesLine', { quantity: quantity(bom.output_quantity), item: itemName(bom, locale) })}</p>
-      <BomLinesTable bom={bom} />
-    </section>
+    <RecordDialog onClose={onClose}>
+      <section className="panel">
+        <div className="toolbar">
+          <h2>{t('mf.bom.title', { code: bom.code })}</h2>
+        </div>
+        <p>{t('mf.bom.makesLine', { quantity: quantity(bom.output_quantity), item: itemName(bom, locale) })}</p>
+        <BomLinesTable bom={bom} />
+      </section>
+    </RecordDialog>
   );
 }
 
@@ -417,108 +419,109 @@ export function OrderView({ token, entityId, order, may, notify, onChanged, onCl
 
   const number = order.order_number;
   return (
-    <section className="panel run-view">
-      <div className="toolbar">
-        <h2>{t('mf.order.title', { number })} <span className={`state ${ORDER_TONE[order.status]}`}>{t(`mf.order.status.${order.status}`)}</span></h2>
-        <div className="actions">
-          <Link className="button secondary" href={productionOrderPrintHref(order.id)}><Printer size={16} aria-hidden="true" /> {t('poprint.print')}</Link>
-          <button className="button secondary" type="button" onClick={onClose}>{t('mf.close')}</button>
+    <RecordDialog recordId={order.id} onClose={onClose}>
+      <section className="panel run-view">
+        <div className="toolbar">
+          <h2>{t('mf.order.title', { number })} <span className={`state ${ORDER_TONE[order.status]}`}>{t(`mf.order.status.${order.status}`)}</span></h2>
+          <div className="actions">
+            <Link className="button secondary" href={productionOrderPrintHref(order.id)}><Printer size={16} aria-hidden="true" /> {t('poprint.print')}</Link>
+          </div>
         </div>
-      </div>
-      <dl className="facts">
-        <dt>{t('mf.order.makes')}</dt><dd>{quantity(order.planned_quantity)} × {itemName(order, locale)} <span className="muted">({t('mf.order.bomCode', { code: order.bom_code })})</span></dd>
-        <dt>{t('mf.order.plannedDate')}</dt><dd>{order.planned_date}</dd>
-        <dt>{t('mf.order.materialsFrom')}</dt><dd>{order.materials_warehouse_code}</dd>
-        <dt>{t('mf.order.outputTo')}</dt><dd>{order.output_warehouse_code}</dd>
-        {order.notes && <><dt>{t('mf.order.notes')}</dt><dd>{order.notes}</dd></>}
-        {order.status !== 'COMPLETED' && <><dt>{t('mf.wip')}</dt><dd>{formatAmount(order.wip_value)}</dd></>}
-        {order.status === 'COMPLETED' && (
+        <dl className="facts">
+          <dt>{t('mf.order.makes')}</dt><dd>{quantity(order.planned_quantity)} × {itemName(order, locale)} <span className="muted">({t('mf.order.bomCode', { code: order.bom_code })})</span></dd>
+          <dt>{t('mf.order.plannedDate')}</dt><dd>{order.planned_date}</dd>
+          <dt>{t('mf.order.materialsFrom')}</dt><dd>{order.materials_warehouse_code}</dd>
+          <dt>{t('mf.order.outputTo')}</dt><dd>{order.output_warehouse_code}</dd>
+          {order.notes && <><dt>{t('mf.order.notes')}</dt><dd>{order.notes}</dd></>}
+          {order.status !== 'COMPLETED' && <><dt>{t('mf.wip')}</dt><dd>{formatAmount(order.wip_value)}</dd></>}
+          {order.status === 'COMPLETED' && (
+            <>
+              <dt>{t('mf.order.produced')}</dt><dd>{quantity(order.produced_quantity)} · {order.completed_date}</dd>
+              <dt>{t('mf.order.materialCost')}</dt><dd>{formatAmount(order.material_cost)}</dd>
+              <dt>{t('mf.order.conversionCost')}</dt><dd>{formatAmount(order.conversion_cost)}</dd>
+              <dt>{t('mf.order.finishedValue')}</dt><dd><strong>{formatAmount(order.finished_value)}</strong>{perUnit && <span className="muted"> · {t('mf.order.perUnit', { cost: formatAmount(perUnit, 4) })}</span>}</dd>
+              {order.completion_journal_number && <><dt>{t('stk.mv.colJournal')}</dt><dd>{order.completion_journal_number}</dd></>}
+            </>
+          )}
+          {order.status === 'CANCELLED' && order.cancelled_reason && <><dt>{t('mf.order.cancelReason')}</dt><dd>{order.cancelled_reason}</dd></>}
+        </dl>
+
+        <h3>{t('mf.order.materials')}</h3>
+        <div className="table-wrap">
+          <table>
+            <thead><tr>
+              <th>{t('mf.material')}</th><th className="number">{t('mf.order.required')}</th><th className="number">{t('mf.order.issued')}</th>
+              <th className="number">{t('mf.order.toIssue')}</th><th className="number">{t('mf.order.onHand')}</th><th className="number">{t('mf.order.issuedValue')}</th>
+            </tr></thead>
+            <tbody>
+              {order.lines.map((line) => (
+                <tr key={line.item_id}>
+                  <td>{itemName(line, locale)} <span className="muted">{line.uom}</span></td>
+                  <td className="number">{quantity(line.required_quantity)}</td>
+                  <td className="number">{quantity(line.issued_quantity)}</td>
+                  <td className="number">{stillToIssue(line) || '0'}</td>
+                  <td className="number">{quantity(line.on_hand)}{order.status === 'RELEASED' && shortOf(line) && <> <span className="state tone-warning">{t('mf.order.short')}</span></>}</td>
+                  <td className="number">{formatAmount(line.issued_value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {(actions.release || actions.cancel || actions.issue || actions.returnMaterials || actions.complete) && (
+          <div className="actions">
+            {actions.release && (
+              <button className="button" type="button" disabled={busy}
+                onClick={() => void run(() => releaseOrder(token, entityId, order.id), t('mf.order.released', { number }), t('mf.order.stepFailed'))}>{t('mf.order.release')}</button>
+            )}
+            {actions.issue && <button className="button" type="button" disabled={busy} onClick={() => { setStep('issue'); setProblem(''); }}>{t('mf.order.issue')}</button>}
+            {actions.complete && <button className="button" type="button" disabled={busy} onClick={() => { setStep('complete'); setProblem(''); }}>{t('mf.order.complete')}</button>}
+            {actions.returnMaterials && <button className="button secondary" type="button" disabled={busy} onClick={() => { setStep('return'); setProblem(''); }}>{t('mf.order.return')}</button>}
+            {actions.cancel && <button className="button secondary" type="button" disabled={busy} onClick={() => { setStep('cancel'); setProblem(''); }}>{t('mf.order.cancel')}</button>}
+          </div>
+        )}
+        {order.status === 'RELEASED' && !actions.cancel && may.create && <p className="muted">{t('mf.order.cancelHint')}</p>}
+
+        {step === 'issue' && (
+          <MaterialsStep key="issue" order={order} kind="issue" busy={busy} problem={problem} setProblem={setProblem} onCancel={() => setStep(null)}
+            onSubmit={(date, lines, key) => run(() => issueMaterials(token, entityId, order.id, { date, lines, idempotencyKey: key }), t('mf.order.issuedDone', { number }), t('mf.order.issueFailed'))} />
+        )}
+        {step === 'return' && (
+          <MaterialsStep key="return" order={order} kind="return" busy={busy} problem={problem} setProblem={setProblem} onCancel={() => setStep(null)}
+            onSubmit={(date, lines, key) => run(() => returnMaterials(token, entityId, order.id, { date, lines, idempotencyKey: key }), t('mf.order.returnedDone', { number }), t('mf.order.returnFailed'))} />
+        )}
+        {step === 'complete' && (
+          <CompleteStep order={order} busy={busy} problem={problem} setProblem={setProblem} onCancel={() => setStep(null)}
+            onSubmit={(body) => run(() => completeOrder(token, entityId, order.id, body), t('mf.order.completedDone', { number }), t('mf.order.completeFailed'))} />
+        )}
+        {step === 'cancel' && (
+          <CancelStep busy={busy} onCancel={() => setStep(null)}
+            onSubmit={(reason) => run(() => cancelOrder(token, entityId, order.id, reason), t('mf.order.cancelledDone', { number }), t('mf.order.stepFailed'))} />
+        )}
+        {problem && <p className="error" role="alert">{typeof problem === 'string' ? problem : problem.text}</p>}
+
+        {order.movements.length > 0 && (
           <>
-            <dt>{t('mf.order.produced')}</dt><dd>{quantity(order.produced_quantity)} · {order.completed_date}</dd>
-            <dt>{t('mf.order.materialCost')}</dt><dd>{formatAmount(order.material_cost)}</dd>
-            <dt>{t('mf.order.conversionCost')}</dt><dd>{formatAmount(order.conversion_cost)}</dd>
-            <dt>{t('mf.order.finishedValue')}</dt><dd><strong>{formatAmount(order.finished_value)}</strong>{perUnit && <span className="muted"> · {t('mf.order.perUnit', { cost: formatAmount(perUnit, 4) })}</span>}</dd>
-            {order.completion_journal_number && <><dt>{t('stk.mv.colJournal')}</dt><dd>{order.completion_journal_number}</dd></>}
+            <h3>{t('mf.order.movements')}</h3>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>{t('stk.mv.date')}</th><th>{t('stk.mv.number')}</th><th>{t('stk.mv.type')}</th><th>{t('stk.mv.item')}</th><th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.colValue')}</th><th>{t('stk.mv.colJournal')}</th></tr></thead>
+                <tbody>
+                  {order.movements.map((m) => (
+                    <tr key={m.id}>
+                      <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}</td>
+                      <td>{(PRODUCTION_MOVEMENT_TYPES as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type as (typeof PRODUCTION_MOVEMENT_TYPES)[number]}`) : m.movement_type}</td>
+                      <td><span className="account-code">{m.item_code}</span></td>
+                      <td className="number">{quantity(m.quantity)}</td><td className="number">{formatAmount(m.value_change)}</td><td className="nowrap">{m.journal_number ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </>
         )}
-        {order.status === 'CANCELLED' && order.cancelled_reason && <><dt>{t('mf.order.cancelReason')}</dt><dd>{order.cancelled_reason}</dd></>}
-      </dl>
-
-      <h3>{t('mf.order.materials')}</h3>
-      <div className="table-wrap">
-        <table>
-          <thead><tr>
-            <th>{t('mf.material')}</th><th className="number">{t('mf.order.required')}</th><th className="number">{t('mf.order.issued')}</th>
-            <th className="number">{t('mf.order.toIssue')}</th><th className="number">{t('mf.order.onHand')}</th><th className="number">{t('mf.order.issuedValue')}</th>
-          </tr></thead>
-          <tbody>
-            {order.lines.map((line) => (
-              <tr key={line.item_id}>
-                <td>{itemName(line, locale)} <span className="muted">{line.uom}</span></td>
-                <td className="number">{quantity(line.required_quantity)}</td>
-                <td className="number">{quantity(line.issued_quantity)}</td>
-                <td className="number">{stillToIssue(line) || '0'}</td>
-                <td className="number">{quantity(line.on_hand)}{order.status === 'RELEASED' && shortOf(line) && <> <span className="state tone-warning">{t('mf.order.short')}</span></>}</td>
-                <td className="number">{formatAmount(line.issued_value)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {(actions.release || actions.cancel || actions.issue || actions.returnMaterials || actions.complete) && (
-        <div className="actions">
-          {actions.release && (
-            <button className="button" type="button" disabled={busy}
-              onClick={() => void run(() => releaseOrder(token, entityId, order.id), t('mf.order.released', { number }), t('mf.order.stepFailed'))}>{t('mf.order.release')}</button>
-          )}
-          {actions.issue && <button className="button" type="button" disabled={busy} onClick={() => { setStep('issue'); setProblem(''); }}>{t('mf.order.issue')}</button>}
-          {actions.complete && <button className="button" type="button" disabled={busy} onClick={() => { setStep('complete'); setProblem(''); }}>{t('mf.order.complete')}</button>}
-          {actions.returnMaterials && <button className="button secondary" type="button" disabled={busy} onClick={() => { setStep('return'); setProblem(''); }}>{t('mf.order.return')}</button>}
-          {actions.cancel && <button className="button secondary" type="button" disabled={busy} onClick={() => { setStep('cancel'); setProblem(''); }}>{t('mf.order.cancel')}</button>}
-        </div>
-      )}
-      {order.status === 'RELEASED' && !actions.cancel && may.create && <p className="muted">{t('mf.order.cancelHint')}</p>}
-
-      {step === 'issue' && (
-        <MaterialsStep key="issue" order={order} kind="issue" busy={busy} problem={problem} setProblem={setProblem} onCancel={() => setStep(null)}
-          onSubmit={(date, lines, key) => run(() => issueMaterials(token, entityId, order.id, { date, lines, idempotencyKey: key }), t('mf.order.issuedDone', { number }), t('mf.order.issueFailed'))} />
-      )}
-      {step === 'return' && (
-        <MaterialsStep key="return" order={order} kind="return" busy={busy} problem={problem} setProblem={setProblem} onCancel={() => setStep(null)}
-          onSubmit={(date, lines, key) => run(() => returnMaterials(token, entityId, order.id, { date, lines, idempotencyKey: key }), t('mf.order.returnedDone', { number }), t('mf.order.returnFailed'))} />
-      )}
-      {step === 'complete' && (
-        <CompleteStep order={order} busy={busy} problem={problem} setProblem={setProblem} onCancel={() => setStep(null)}
-          onSubmit={(body) => run(() => completeOrder(token, entityId, order.id, body), t('mf.order.completedDone', { number }), t('mf.order.completeFailed'))} />
-      )}
-      {step === 'cancel' && (
-        <CancelStep busy={busy} onCancel={() => setStep(null)}
-          onSubmit={(reason) => run(() => cancelOrder(token, entityId, order.id, reason), t('mf.order.cancelledDone', { number }), t('mf.order.stepFailed'))} />
-      )}
-      {problem && <p className="error" role="alert">{typeof problem === 'string' ? problem : problem.text}</p>}
-
-      {order.movements.length > 0 && (
-        <>
-          <h3>{t('mf.order.movements')}</h3>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>{t('stk.mv.date')}</th><th>{t('stk.mv.number')}</th><th>{t('stk.mv.type')}</th><th>{t('stk.mv.item')}</th><th className="number">{t('stk.mv.quantity')}</th><th className="number">{t('stk.mv.colValue')}</th><th>{t('stk.mv.colJournal')}</th></tr></thead>
-              <tbody>
-                {order.movements.map((m) => (
-                  <tr key={m.id}>
-                    <td className="nowrap">{m.movement_date}</td><td className="nowrap">{m.movement_number}</td>
-                    <td>{(PRODUCTION_MOVEMENT_TYPES as readonly string[]).includes(m.movement_type) ? t(`stk.mv.type.${m.movement_type as (typeof PRODUCTION_MOVEMENT_TYPES)[number]}`) : m.movement_type}</td>
-                    <td><span className="account-code">{m.item_code}</span></td>
-                    <td className="number">{quantity(m.quantity)}</td><td className="number">{formatAmount(m.value_change)}</td><td className="nowrap">{m.journal_number ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </section>
+      </section>
+    </RecordDialog>
   );
 }
 

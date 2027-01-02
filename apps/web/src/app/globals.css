@@ -371,9 +371,20 @@ kbd {
 .form-dialog-body .check-label { white-space: normal; }
 .form-dialog-body .check-label code { overflow-wrap: anywhere; }
 .form-dialog-body > :first-child { margin-top: 0; }
-.form-dialog-body > section.panel { border: 0; padding: 0; box-shadow: none; }
+.form-dialog-body > section.panel, .form-dialog-body > .no-print > section.panel { border: 0; padding: 0; box-shadow: none; margin: 0; background: none; }
+/* A record's window: its own heading stays at the top while the rest scrolls, beside the cross. */
+.record-dialog { width: min(1100px, calc(100vw - 32px)); }
+.record-dialog.untitled .record-close { position: absolute; z-index: 3; top: 14px; inset-inline-end: 14px; background: var(--surface); }
+.record-dialog.untitled .form-dialog-messages:not(:empty) { padding-inline-end: 44px; }
+.record-dialog.untitled .form-dialog-messages:not(:empty) ~ .form-dialog-body { padding-top: 14px; }
+.record-dialog.untitled .form-dialog-body > * > :is(.topbar, .panel-head, .toolbar, .count-sheet-head, h2):first-child {
+  position: sticky; z-index: 2; top: -20px; margin-top: -20px; padding-top: 16px; padding-bottom: 12px; padding-inline-end: 44px; background: var(--surface);
+}
+.record-dialog .form-dialog-body h2:focus, .record-dialog .form-dialog-body h3:focus, .record-dialog .form-dialog-head h2:focus { outline: 0; }
 @media (max-width: 600px) {
   .form-dialog, .form-dialog:has(.form-dialog-body table) { width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  /* The heading may take many lines here: it scrolls away. */
+  .record-dialog.untitled .form-dialog-body > * > :is(.topbar, .panel-head, .toolbar, .count-sheet-head, h2):first-child { position: static; }
 }
 
 /* ── Command menu (Ctrl+K) ─────────────────────────────────── */
@@ -1082,6 +1093,11 @@ html[lang="ar"] h1, html[lang="ar"] h2, html[lang="ar"] h3, html[lang="ar"] .sta
   .table-wrap { border: 0; overflow: visible; }
   .report-table tr { break-inside: avoid; }
   .drill-toggle { display: none; }
+  /* Printing with a record open prints the record. */
+  .main:has(> .record-dialog[open]) > :not(.record-dialog) { display: none !important; }
+  .record-dialog, .record-dialog:has(.form-dialog-body table) { position: static; width: auto; max-width: none; max-height: none; height: auto; border: 0; box-shadow: none; overflow: visible; }
+  .record-dialog .form-dialog-body { overflow: visible; padding: 0; }
+  .record-dialog .record-close { display: none; }
 }
 
 /* Printable customer invoice (app/ar/invoices/print): an A4 sheet on screen, the page itself when printed. */
@@ -1377,9 +1393,7 @@ td .link-button { margin-top: 0; font-size: inherit; }
 /* A party's hold (customer sales hold, supplier payment hold), under its form. */
 .party-hold { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .party-hold h3 { margin: 0 0 4px; font-size: 14px; }
-.record-files { margin-top: 12px; }
 .file-count { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: 6px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
-.record-files > p { margin: 0 0 6px; }
 
 /* Document numbering: one row per series. */
 .series-table td:first-child { min-width: 220px; }

@@ -10,7 +10,7 @@ import { EmptyState } from '../../../components/EmptyState';
 import { JournalEditor } from '../../../components/JournalEditor';
 import { AppLink } from '../../../components/AppLink';
 import { useLocale } from '../../../components/LocaleProvider';
-import { useShownRecord } from '../../../components/useShownRecord';
+import { RecordDialog } from '../../../components/RecordDialog';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
@@ -44,7 +44,6 @@ export default function RecurringJournalsPage() {
   const mayManage = can(access, 'manageRecurringJournals');
   const [list, setList] = useState<RecurringJournal[] | null>(null);
   const [selected, setSelected] = useState<RecurringDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -223,69 +222,70 @@ export default function RecurringJournalsPage() {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel run-view">
-            <div className="panel-head">
-              <h2>{selected.code} · {selected.name}</h2>
-              <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
-            </div>
-            {selected.lastError && (
-              <p className="warning-text" role="note">{t('rj.pausedBecause', { reason: errorOf(selected.lastError) })}</p>
-            )}
-            <dl className="facts">
-              <div><dt>{t('rj.col.schedule')}</dt><dd>{describeSchedule(selected, locale)}</dd></div>
-              <div><dt>{t('rj.col.amount')}</dt><dd className="number">{formatAmount(selected.amount)}</dd></div>
-              <div><dt>{t('rj.col.next')}</dt><dd>{selected.nextDate ?? '—'}</dd></div>
-              <div><dt>{t('rj.endDate')}</dt><dd>{selected.endDate ?? t('rj.noEnd')}</dd></div>
-              <div><dt>{t('rj.owner')}</dt><dd>{selected.owner.name}</dd></div>
-              <div><dt>{t('rj.description')}</dt><dd>{selected.template.description}</dd></div>
-            </dl>
-            {selected.upcoming.length > 0 && (
-              <p className="muted">{t('rj.upcoming', { dates: selected.upcoming.join(t('per.sep')) })}</p>
-            )}
-            <p className="muted">{t('rj.ownerNote')}</p>
-            <div className="actions no-print">
-              {recurringActions(selected, mayManage).map((s) => (
-                s === 'resume' ? (
-                  <span key={s} className="inline-form">
-                    <label htmlFor="rj-resume-from">{t('rj.resumeFrom')}</label>
-                    <input id="rj-resume-from" type="date" value={resumeFrom} onChange={(e) => setResumeFrom(e.target.value)} />
-                    <button className="button" type="button" disabled={busy} onClick={() => void step(selected, s)}>{t('rj.step.resume')}</button>
-                  </span>
-                ) : (
-                  <button key={s} className={s === 'run' ? 'button' : 'button secondary'} type="button" disabled={busy}
-                    onClick={() => void step(selected, s)}>{t(`rj.step.${s}` as MessageKey)}</button>
-                )
-              ))}
-              {mayManage && selected.status !== 'ENDED' && (
-                <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('rj.edit')}</button>
-              )}
-              <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('rj.close')}</button>
-            </div>
-            <h3>{t('rj.history')}</h3>
-            {selected.occurrences.length === 0 ? <p className="empty">{t('rj.noHistory')}</p> : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th>{t('rj.col.date')}</th><th>{t('rj.col.journal')}</th><th>{t('rj.col.outcome')}</th><th>{t('rj.col.madeBy')}</th></tr>
-                  </thead>
-                  <tbody>
-                    {selected.occurrences.map((o) => (
-                      <tr key={o.id}>
-                        <td className="nowrap">{o.date}</td>
-                        <td>{o.journal
-                          ? <AppLink href={`/journals?id=${encodeURIComponent(o.journal.id)}`}>{o.journal.number}</AppLink>
-                          : '—'}</td>
-                        <td>{o.journal
-                          ? describeStatus(o.journal.status, locale)
-                          : <span className="tone-text-danger">{o.error ? errorOf(o.error) : t('rj.failed')}</span>}</td>
-                        <td>{o.madeBy.name}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel run-view">
+              <div className="panel-head">
+                <h2>{selected.code} · {selected.name}</h2>
+                <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
               </div>
-            )}
-          </section>
+              {selected.lastError && (
+                <p className="warning-text" role="note">{t('rj.pausedBecause', { reason: errorOf(selected.lastError) })}</p>
+              )}
+              <dl className="facts">
+                <div><dt>{t('rj.col.schedule')}</dt><dd>{describeSchedule(selected, locale)}</dd></div>
+                <div><dt>{t('rj.col.amount')}</dt><dd className="number">{formatAmount(selected.amount)}</dd></div>
+                <div><dt>{t('rj.col.next')}</dt><dd>{selected.nextDate ?? '—'}</dd></div>
+                <div><dt>{t('rj.endDate')}</dt><dd>{selected.endDate ?? t('rj.noEnd')}</dd></div>
+                <div><dt>{t('rj.owner')}</dt><dd>{selected.owner.name}</dd></div>
+                <div><dt>{t('rj.description')}</dt><dd>{selected.template.description}</dd></div>
+              </dl>
+              {selected.upcoming.length > 0 && (
+                <p className="muted">{t('rj.upcoming', { dates: selected.upcoming.join(t('per.sep')) })}</p>
+              )}
+              <p className="muted">{t('rj.ownerNote')}</p>
+              <div className="actions no-print">
+                {recurringActions(selected, mayManage).map((s) => (
+                  s === 'resume' ? (
+                    <span key={s} className="inline-form">
+                      <label htmlFor="rj-resume-from">{t('rj.resumeFrom')}</label>
+                      <input id="rj-resume-from" type="date" value={resumeFrom} onChange={(e) => setResumeFrom(e.target.value)} />
+                      <button className="button" type="button" disabled={busy} onClick={() => void step(selected, s)}>{t('rj.step.resume')}</button>
+                    </span>
+                  ) : (
+                    <button key={s} className={s === 'run' ? 'button' : 'button secondary'} type="button" disabled={busy}
+                      onClick={() => void step(selected, s)}>{t(`rj.step.${s}` as MessageKey)}</button>
+                  )
+                ))}
+                {mayManage && selected.status !== 'ENDED' && (
+                  <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('rj.edit')}</button>
+                )}
+              </div>
+              <h3>{t('rj.history')}</h3>
+              {selected.occurrences.length === 0 ? <p className="empty">{t('rj.noHistory')}</p> : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>{t('rj.col.date')}</th><th>{t('rj.col.journal')}</th><th>{t('rj.col.outcome')}</th><th>{t('rj.col.madeBy')}</th></tr>
+                    </thead>
+                    <tbody>
+                      {selected.occurrences.map((o) => (
+                        <tr key={o.id}>
+                          <td className="nowrap">{o.date}</td>
+                          <td>{o.journal
+                            ? <AppLink href={`/journals?id=${encodeURIComponent(o.journal.id)}`}>{o.journal.number}</AppLink>
+                            : '—'}</td>
+                          <td>{o.journal
+                            ? describeStatus(o.journal.status, locale)
+                            : <span className="tone-text-danger">{o.error ? errorOf(o.error) : t('rj.failed')}</span>}</td>
+                          <td>{o.madeBy.name}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </RecordDialog>
         )}
 
         <section className="panel">

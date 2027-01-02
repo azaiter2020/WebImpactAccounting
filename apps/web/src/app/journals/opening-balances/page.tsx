@@ -11,7 +11,7 @@ import { useSession } from '../../../components/SessionProvider';
 import { SessionNotice } from '../../../components/SessionNotice';
 import { Sidebar } from '../../../components/Sidebar';
 import { useRecordInAddress } from '../../../components/useRecordInAddress';
-import { useShownRecord } from '../../../components/useShownRecord';
+import { RecordDialog } from '../../../components/RecordDialog';
 import { can, canOpen } from '../../../lib/access';
 import { formatAmount, isZeroAmount } from '../../../lib/amounts';
 import { errorText } from '../../../lib/api-error';
@@ -32,7 +32,6 @@ export default function OpeningBalancesPage() {
   const userId = session?.user?.id ?? null;
   const [list, setList] = useState<OpeningList | null>(null);
   const [selected, setSelected] = useState<OpeningBatchDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [options, setOptions] = useState<OpeningOptions | null>(null);
   const [error, setError] = useState('');
@@ -145,41 +144,42 @@ export default function OpeningBalancesPage() {
         )}
 
         {selected && !options && (
-          <section ref={recordPanel} className="panel run-view">
-            <div className="panel-head"><h2>{t(`opn.kind.${selected.kind}`)} · <bdi>{selected.fileName}</bdi></h2>{status(selected)}</div>
-            <dl className="facts">
-              <div><dt>{t('opn.date')}</dt><dd>{selected.openingDate}</dd></div>
-              <div><dt>{t('opn.clearing')}</dt><dd>{selected.clearingAccount.code} {name(selected.clearingAccount)}</dd></div>
-              <div><dt>{t('opn.total')}</dt><dd className="number">{formatAmount(selected.total)} {list?.currency}</dd></div>
-              <div><dt>{t('opn.loadedBy')}</dt><dd>{selected.createdBy.name ?? '—'} ({selected.createdAt.slice(0, 10)})</dd></div>
-              {selected.postedBy && <div><dt>{t('opn.postedBy')}</dt><dd>{selected.postedBy.name ?? '—'} ({selected.postedAt?.slice(0, 10)})</dd></div>}
-              {selected.journals.length > 0 && (
-                <div><dt>{t('opn.journals')}</dt><dd>{selected.journals.map((j) => <span key={j.id}><AppLink href={`/journals?id=${encodeURIComponent(j.id)}`}>{j.number}</AppLink> </span>)}</dd></div>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel run-view">
+              <div className="panel-head"><h2>{t(`opn.kind.${selected.kind}`)} · <bdi>{selected.fileName}</bdi></h2>{status(selected)}</div>
+              <dl className="facts">
+                <div><dt>{t('opn.date')}</dt><dd>{selected.openingDate}</dd></div>
+                <div><dt>{t('opn.clearing')}</dt><dd>{selected.clearingAccount.code} {name(selected.clearingAccount)}</dd></div>
+                <div><dt>{t('opn.total')}</dt><dd className="number">{formatAmount(selected.total)} {list?.currency}</dd></div>
+                <div><dt>{t('opn.loadedBy')}</dt><dd>{selected.createdBy.name ?? '—'} ({selected.createdAt.slice(0, 10)})</dd></div>
+                {selected.postedBy && <div><dt>{t('opn.postedBy')}</dt><dd>{selected.postedBy.name ?? '—'} ({selected.postedAt?.slice(0, 10)})</dd></div>}
+                {selected.journals.length > 0 && (
+                  <div><dt>{t('opn.journals')}</dt><dd>{selected.journals.map((j) => <span key={j.id}><AppLink href={`/journals?id=${encodeURIComponent(j.id)}`}>{j.number}</AppLink> </span>)}</dd></div>
+                )}
+              </dl>
+              {selected.problems.length > 0 && (
+                <div role="note">
+                  <p className="warning-text">{t('opn.changedSince')}</p>
+                  <ul>{selected.problems.slice(0, 20).map((p, i) => <li key={`${p.line}-${i}`}>{t('jimp.line')} {p.line}: {csvProblemText(p, t)}</li>)}</ul>
+                </div>
               )}
-            </dl>
-            {selected.problems.length > 0 && (
-              <div role="note">
-                <p className="warning-text">{t('opn.changedSince')}</p>
-                <ul>{selected.problems.slice(0, 20).map((p, i) => <li key={`${p.line}-${i}`}>{t('jimp.line')} {p.line}: {csvProblemText(p, t)}</li>)}</ul>
+              {selected.status === 'DRAFT' && can(access, 'postOpeningBalances') && !actions.includes('post') && <p className="muted">{t('opn.notYours')}</p>}
+              <div className="actions">
+                {actions.includes('post') && (
+                  <button className="button" type="button" disabled={busy || selected.problems.length > 0} onClick={() => void act(selected, 'post')}>{t('opn.post')}</button>
+                )}
+                {actions.includes('delete') && <button className="button secondary" type="button" disabled={busy} onClick={() => void act(selected, 'delete')}>{t('opn.delete')}</button>}
               </div>
-            )}
-            {selected.status === 'DRAFT' && can(access, 'postOpeningBalances') && !actions.includes('post') && <p className="muted">{t('opn.notYours')}</p>}
-            <div className="actions">
-              {actions.includes('post') && (
-                <button className="button" type="button" disabled={busy || selected.problems.length > 0} onClick={() => void act(selected, 'post')}>{t('opn.post')}</button>
-              )}
-              {actions.includes('delete') && <button className="button secondary" type="button" disabled={busy} onClick={() => void act(selected, 'delete')}>{t('opn.delete')}</button>}
-              <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('opn.close')}</button>
-            </div>
-            <h3>{t('opn.rows')}</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><RowHead kind={selected.kind} /></thead>
-                <tbody>{selected.rows.slice(0, ROWS_SHOWN).map((r) => <tr key={r.line}><RowCells kind={selected.kind} r={r} /></tr>)}</tbody>
-              </table>
-              {selected.rows.length > ROWS_SHOWN && <p className="muted table-note">{t('overview.andMore', { count: selected.rows.length - ROWS_SHOWN })}</p>}
-            </div>
-          </section>
+              <h3>{t('opn.rows')}</h3>
+              <div className="table-wrap">
+                <table>
+                  <thead><RowHead kind={selected.kind} /></thead>
+                  <tbody>{selected.rows.slice(0, ROWS_SHOWN).map((r) => <tr key={r.line}><RowCells kind={selected.kind} r={r} /></tr>)}</tbody>
+                </table>
+                {selected.rows.length > ROWS_SHOWN && <p className="muted table-note">{t('overview.andMore', { count: selected.rows.length - ROWS_SHOWN })}</p>}
+              </div>
+            </section>
+          </RecordDialog>
         )}
 
         {list && list.clearing.length > 0 && (

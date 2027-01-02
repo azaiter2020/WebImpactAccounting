@@ -17,6 +17,7 @@ import { localToday } from '../lib/periods';
 import { statementHref } from '../lib/statements';
 import { useLatest } from '../lib/use-loads';
 import { TabList } from './TabList';
+import { RecordDialog } from './RecordDialog';
 
 /**
  * Sales by customer ('ar') or purchases by supplier ('ap') over a period, in the company's currency:
@@ -305,41 +306,42 @@ export function PartySalesScreen({ kind }: { kind: Kind }) {
               </div>
             )}
             {opened && (
-              <section style={{ marginTop: 20 }} aria-labelledby="psales-item-heading">
-                <h3 id="psales-item-heading">{t(`psales.${kind}.itemParties`, { item: opened.label })}</h3>
-                {partiesError && <p className="error" role="alert">{partiesError}</p>}
-                {!parties && !partiesError && <p className="muted" role="status">{t('print.loading')}</p>}
-                {parties && (parties.rows.length === 0 ? <p className="empty">{t(`psales.${kind}.none`)}</p> : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>{t(`inv.${kind}.party`)}</th>
-                          <th className="number">{t('psales.invoices')}</th><th className="number">{t('psales.quantity')}</th><th className="number">{t('psales.invoiced')}</th>
-                          <th className="number">{t('psales.credited')}</th><th className="number">{t(`psales.${kind}.net`)}</th><th className="number">{t('psales.share')}</th>
-                          <th className="number">{t('psales.previous')}</th><th className="number">{t('psales.change')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {parties.rows.map((p) => (
-                          <tr key={p.partyId}>
-                            <td><span className="account-code">{p.code}</span> <Link href={statementHref(kind, p.partyId, { from: parties.from, to: parties.to })}>{name(p)}</Link></td>
-                            <td className="number">{p.invoices}</td>
-                            <td className="number">{formatAmount(p.quantity, 4)}</td>
-                            <td className="number">{formatAmount(p.invoiced)}</td>
-                            <td className="number">{isZero(p.credited) ? <span className="muted">—</span> : formatAmount(p.credited)}</td>
-                            <td className="number"><strong>{formatAmount(p.net)}</strong></td>
-                            <td className="number">{shareText(p.net, parties.totals.net) ?? '—'}</td>
-                            <td className="number">{formatAmount(p.previousNet)}</td>
-                            <td className="number">{change(p.net, p.previousNet)}</td>
+              <RecordDialog onClose={() => setOpened(null)}>
+                <section aria-labelledby="psales-item-heading">
+                  <h3 id="psales-item-heading">{t(`psales.${kind}.itemParties`, { item: opened.label })}</h3>
+                  {partiesError && <p className="error" role="alert">{partiesError}</p>}
+                  {!parties && !partiesError && <p className="muted" role="status">{t('print.loading')}</p>}
+                  {parties && (parties.rows.length === 0 ? <p className="empty">{t(`psales.${kind}.none`)}</p> : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{t(`inv.${kind}.party`)}</th>
+                            <th className="number">{t('psales.invoices')}</th><th className="number">{t('psales.quantity')}</th><th className="number">{t('psales.invoiced')}</th>
+                            <th className="number">{t('psales.credited')}</th><th className="number">{t(`psales.${kind}.net`)}</th><th className="number">{t('psales.share')}</th>
+                            <th className="number">{t('psales.previous')}</th><th className="number">{t('psales.change')}</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ))}
-                <button type="button" className="button secondary small no-print" onClick={() => setOpened(null)}>{t('inv.close')}</button>
-              </section>
+                        </thead>
+                        <tbody>
+                          {parties.rows.map((p) => (
+                            <tr key={p.partyId}>
+                              <td><span className="account-code">{p.code}</span> <Link href={statementHref(kind, p.partyId, { from: parties.from, to: parties.to })}>{name(p)}</Link></td>
+                              <td className="number">{p.invoices}</td>
+                              <td className="number">{formatAmount(p.quantity, 4)}</td>
+                              <td className="number">{formatAmount(p.invoiced)}</td>
+                              <td className="number">{isZero(p.credited) ? <span className="muted">—</span> : formatAmount(p.credited)}</td>
+                              <td className="number"><strong>{formatAmount(p.net)}</strong></td>
+                              <td className="number">{shareText(p.net, parties.totals.net) ?? '—'}</td>
+                              <td className="number">{formatAmount(p.previousNet)}</td>
+                              <td className="number">{change(p.net, p.previousNet)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
+                </section>
+              </RecordDialog>
             )}
             {byItem.rows.length > 0 && <p className="muted">{t('psales.itemNote')}{costed ? ` ${t('psales.costNote')}` : ''}</p>}
           </section>

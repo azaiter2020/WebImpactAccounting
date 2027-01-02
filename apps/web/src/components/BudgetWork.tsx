@@ -22,7 +22,7 @@ import { LoadProblem } from './LoadProblem';
 import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
-import { useShownRecord } from './useShownRecord';
+import { RecordDialog } from './RecordDialog';
 import { useLoads } from '../lib/use-loads';
 
 type Notify = (text: string, ok: boolean) => void;
@@ -40,7 +40,6 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
   const [budgets, setBudgets] = useState<Budget[] | null>(null);
   const [years, setYears] = useState<FiscalYear[]>([]);
   const [selected, setSelected] = useState<BudgetDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [editing, setEditing] = useState<{ id: string | null; form: BudgetForm } | null>(null);
   const [asOf, setAsOf] = useState(today);
   const [comparison, setComparison] = useState<BudgetVsActual | null>(null);
@@ -145,59 +144,60 @@ export function BudgetsSection({ token, entityId, chart, userId, canManage, canA
       )}
 
       {selected && (
-        <section ref={recordPanel} className="panel">
-          <div className="topbar">
-            <h2>{selected.name} <span className={`state ${STATUS_TONE[selected.status]}`}>{t(`bud.status.${selected.status}`)}</span></h2>
-            <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('bud.close')}</button>
-          </div>
-          <dl className="facts">
-            <dt>{t('bud.year')}</dt><dd>{selected.fiscalYearName ?? selected.fiscalYear}</dd>
-            <dt>{t('bud.version')}</dt><dd>{selected.version}</dd>
-            {selected.approvedAt && (<><dt>{t('bud.approvedOn')}</dt><dd>{selected.approvedAt.slice(0, 10)}</dd></>)}
-          </dl>
-          <div className="actions">
-            {canManage && editForm && (
-              <button className="button secondary" type="button" onClick={() => setEditing({ id: selected.id, form: editForm })}>{t('bud.edit')}</button>
-            )}
-            {canApprove && mayApproveBudget(selected, userId) && (
-              <button className="button" type="button" disabled={busy} onClick={() => void approve(selected)}>{t('bud.approve')}</button>
-            )}
-          </div>
-          {canApprove && selected.status === 'DRAFT' && isOwnBudget(selected, userId) && (
-            <p className="muted">{t('bud.ownWork')}</p>
-          )}
-
-          <div className="toolbar">
-            <h3>{t('bud.vsActual')}</h3>
-            <div className="toolbar-end inline-form">
-              <label htmlFor="budget-view">{t('bud.view')}</label>
-              <select id="budget-view" value={view} onChange={(e) => setView(e.target.value as 'toDate' | 'byPeriod')}>
-                <option value="toDate">{t('bud.view.toDate')}</option>
-                <option value="byPeriod">{t('bud.view.byPeriod')}</option>
-              </select>
-              {view === 'toDate' ? (
-                <>
-                  <label htmlFor="budget-as-of">{t('cash.asOf')}</label>
-                  <input id="budget-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
-                </>
-              ) : (
-                <>
-                  <label htmlFor="budget-measure">{t('bud.measure')}</label>
-                  <select id="budget-measure" value={measure} onChange={(e) => setMeasure(e.target.value as PeriodMeasure)}>
-                    {(['budget', 'actual', 'variance'] as const).map((m) => <option key={m} value={m}>{t(`bud.measure.${m}`)}</option>)}
-                  </select>
-                </>
+        <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+          <section className="panel">
+            <div className="topbar">
+              <h2>{selected.name} <span className={`state ${STATUS_TONE[selected.status]}`}>{t(`bud.status.${selected.status}`)}</span></h2>
+            </div>
+            <dl className="facts">
+              <dt>{t('bud.year')}</dt><dd>{selected.fiscalYearName ?? selected.fiscalYear}</dd>
+              <dt>{t('bud.version')}</dt><dd>{selected.version}</dd>
+              {selected.approvedAt && (<><dt>{t('bud.approvedOn')}</dt><dd>{selected.approvedAt.slice(0, 10)}</dd></>)}
+            </dl>
+            <div className="actions">
+              {canManage && editForm && (
+                <button className="button secondary" type="button" onClick={() => setEditing({ id: selected.id, form: editForm })}>{t('bud.edit')}</button>
               )}
-              <button type="button" className="button secondary" disabled={view === 'byPeriod' ? !periodic : !comparison} onClick={exportComparison}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
-              {view === 'toDate' && comparison && (
-                <Link className="button secondary" href={budgetReportHref(selected.id, comparison.asOfDate)}><Printer size={16} aria-hidden="true" /> {t('report.print')}</Link>
+              {canApprove && mayApproveBudget(selected, userId) && (
+                <button className="button" type="button" disabled={busy} onClick={() => void approve(selected)}>{t('bud.approve')}</button>
               )}
             </div>
-          </div>
-          {comparisonError && <p className="error" role="alert">{comparisonError === FAILED ? t('bud.loadFailed') : comparisonError}</p>}
-          {view === 'toDate' && comparison && <ComparisonTable c={comparison} locale={locale} />}
-          {view === 'byPeriod' && periodic && <PeriodTable c={periodic} measure={measure} locale={locale} />}
-        </section>
+            {canApprove && selected.status === 'DRAFT' && isOwnBudget(selected, userId) && (
+              <p className="muted">{t('bud.ownWork')}</p>
+            )}
+
+            <div className="toolbar">
+              <h3>{t('bud.vsActual')}</h3>
+              <div className="toolbar-end inline-form">
+                <label htmlFor="budget-view">{t('bud.view')}</label>
+                <select id="budget-view" value={view} onChange={(e) => setView(e.target.value as 'toDate' | 'byPeriod')}>
+                  <option value="toDate">{t('bud.view.toDate')}</option>
+                  <option value="byPeriod">{t('bud.view.byPeriod')}</option>
+                </select>
+                {view === 'toDate' ? (
+                  <>
+                    <label htmlFor="budget-as-of">{t('cash.asOf')}</label>
+                    <input id="budget-as-of" type="date" required value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+                  </>
+                ) : (
+                  <>
+                    <label htmlFor="budget-measure">{t('bud.measure')}</label>
+                    <select id="budget-measure" value={measure} onChange={(e) => setMeasure(e.target.value as PeriodMeasure)}>
+                      {(['budget', 'actual', 'variance'] as const).map((m) => <option key={m} value={m}>{t(`bud.measure.${m}`)}</option>)}
+                    </select>
+                  </>
+                )}
+                <button type="button" className="button secondary" disabled={view === 'byPeriod' ? !periodic : !comparison} onClick={exportComparison}><Download size={16} aria-hidden="true" /> {t('report.exportCsv')}</button>
+                {view === 'toDate' && comparison && (
+                  <Link className="button secondary" href={budgetReportHref(selected.id, comparison.asOfDate)}><Printer size={16} aria-hidden="true" /> {t('report.print')}</Link>
+                )}
+              </div>
+            </div>
+            {comparisonError && <p className="error" role="alert">{comparisonError === FAILED ? t('bud.loadFailed') : comparisonError}</p>}
+            {view === 'toDate' && comparison && <ComparisonTable c={comparison} locale={locale} />}
+            {view === 'byPeriod' && periodic && <PeriodTable c={periodic} measure={measure} locale={locale} />}
+          </section>
+        </RecordDialog>
       )}
 
       <section className="panel">

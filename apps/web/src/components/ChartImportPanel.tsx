@@ -1,7 +1,7 @@
 'use client';
 
 import { errorText } from '../lib/api-error';
-import { Check, FileSpreadsheet, LayoutTemplate, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-react';
+import { Check, FileSpreadsheet, LayoutTemplate, LoaderCircle, TriangleAlert, Upload } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent, type ComponentRef } from 'react';
 import { typeLabel, type AccountType } from '../lib/accounts';
 import { useLocale } from './LocaleProvider';
@@ -9,6 +9,7 @@ import {
   ImportError, MAX_FILE_BYTES, importChart, importSummary, listTemplates,
   templateText, type ChartTemplate, type ImportProblem, type ImportResult, type ImportSource,
 } from '../lib/coa-transfer';
+import { RecordDialog } from './RecordDialog';
 
 const PREVIEW_ROWS = 15;
 
@@ -76,11 +77,10 @@ export function ChartImportPanel({ token, entityId, chartIsEmpty, onDone, onCanc
   const ready = preview && problems.length === 0 && preview.accounts.length > 0;
   const first = (a: { nameEn: string; nameAr: string }) => (locale === 'ar' ? a.nameAr || a.nameEn : a.nameEn);
   const second = (a: { nameEn: string; nameAr: string }) => (locale === 'ar' ? a.nameEn : a.nameAr);
-  return (
+  const panel = (
     <section className="panel import-panel" aria-labelledby="import-title">
       <div className="panel-head">
         <h2 id="import-title">{chartIsEmpty ? t('cimp.titleStart') : t('cimp.titleImport')}</h2>
-        {onCancel && <button type="button" className="icon-button" onClick={onCancel} aria-label={t('cimp.close')}><X size={18} aria-hidden="true" /></button>}
       </div>
       <p className="panel-sub">
         {chartIsEmpty ? t('cimp.subStart') : t('cimp.subImport')}
@@ -164,4 +164,6 @@ export function ChartImportPanel({ token, entityId, chartIsEmpty, onDone, onCanc
       )}
     </section>
   );
+  // The first chart is loaded on the page, which has nothing else to show yet.
+  return onCancel ? <RecordDialog onClose={onCancel}>{panel}</RecordDialog> : panel;
 }

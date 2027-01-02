@@ -32,7 +32,7 @@ import { useSession } from './SessionProvider';
 import { Sidebar } from './Sidebar';
 import { useRecordInAddress } from './useRecordInAddress';
 import { useSeries } from './useSeries';
-import { useShownRecord } from './useShownRecord';
+import { RecordDialog } from './RecordDialog';
 
 export const LEAD_TONE: Record<LeadStatus, string> = { NEW: 'tone-info', CONTACTED: 'tone-info', QUALIFIED: 'tone-warning', CONVERTED: 'tone-success', LOST: 'tone-neutral' };
 
@@ -59,7 +59,6 @@ export function LeadsScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const selected = leads?.find((l) => l.id === openId) ?? null;
-  const recordPanel = useShownRecord(selected?.id);
   const series = useSeries(token, entityId, 'LEAD', canManage, leads?.length);
   const customerSeries = useSeries(token, entityId, 'CUSTOMER', converting !== null);
 
@@ -261,43 +260,44 @@ export function LeadsScreen() {
         )}
 
         {selected && entityId && (
-          <section ref={recordPanel} className="panel">
-            <div className="topbar">
-              <h2>{selected.number} {selected.name}</h2>
-              <div className="actions">
-                {leadOpen(selected.status) && canConvert && (
-                  <button className="button" type="button" onClick={() => { setConverting({ customerId: '', code: '', currency: '', paymentTermDays: '30', accountId: '' }); clear(); }}>{t('crm.lead.convert')}</button>
-                )}
-                {selected.status !== 'CONVERTED' && canManage && <button className="button secondary" type="button" onClick={() => start(selected)}>{t('crm.change')}</button>}
-                {selected.status !== 'LOST' && canManage && <Link className="button secondary" href={`/crm/opportunities?newFor=${selected.id}`}>{t('crm.opp.new')}</Link>}
-                <button className="button secondary" type="button" onClick={() => setOpenId(null)}>{t('inv.close')}</button>
+          <RecordDialog recordId={selected.id} onClose={() => setOpenId(null)}>
+            <section className="panel">
+              <div className="topbar">
+                <h2>{selected.number} {selected.name}</h2>
+                <div className="actions">
+                  {leadOpen(selected.status) && canConvert && (
+                    <button className="button" type="button" onClick={() => { setConverting({ customerId: '', code: '', currency: '', paymentTermDays: '30', accountId: '' }); clear(); }}>{t('crm.lead.convert')}</button>
+                  )}
+                  {selected.status !== 'CONVERTED' && canManage && <button className="button secondary" type="button" onClick={() => start(selected)}>{t('crm.change')}</button>}
+                  {selected.status !== 'LOST' && canManage && <Link className="button secondary" href={`/crm/opportunities?newFor=${selected.id}`}>{t('crm.opp.new')}</Link>}
+                </div>
               </div>
-            </div>
-            <dl className="facts">
-              <dt>{t('inv.status')}</dt><dd>{status(selected)}</dd>
-              {selected.lostReason && <><dt>{t('crm.lostReason')}</dt><dd>{selected.lostReason}</dd></>}
-              {selected.customerCode && <><dt>{t('inv.ar.party')}</dt><dd><Link href={`/ar?activities=${selected.customerId}`}>{selected.customerCode}</Link></dd></>}
-              {selected.contactName && <><dt>{t('crm.lead.contactName')}</dt><dd>{selected.contactName}</dd></>}
-              {selected.email && <><dt>{t('crm.lead.email')}</dt><dd><a href={`mailto:${selected.email}`} dir="ltr">{selected.email}</a></dd></>}
-              {selected.phone && <><dt>{t('crm.lead.phone')}</dt><dd><a href={`tel:${selected.phone.replace(/[^\d+]/g, '')}`} dir="ltr">{selected.phone}</a></dd></>}
-              {selected.source && <><dt>{t('crm.lead.source')}</dt><dd>{t(`crm.source.${selected.source}`)}</dd></>}
-              <dt>{t('crm.owner')}</dt><dd>{selected.ownerName}</dd>
-              {selected.note && <><dt>{t('crm.note')}</dt><dd className="pre-line" dir="auto">{selected.note}</dd></>}
-            </dl>
-            {itsOpportunities.length > 0 && (
-              <>
-                <h3>{t('crm.opp.title')}</h3>
-                <ul className="choice-list">
-                  {itsOpportunities.map((o) => (
-                    <li key={o.id}><Link href={`/crm/opportunities?id=${o.id}`}>{o.number} {o.title}</Link> <span className="muted">{formatAmount(o.expectedValue)} {o.currency} · {t(`crm.stage.${o.stage}`)}</span></li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <h3>{t('crm.act.title')}</h3>
-            <CrmActivities key={selected.id} token={token} entityId={entityId} subject={{ type: 'lead', id: selected.id }} canManage={canManage} onChanged={() => { setNotice(''); void load(); }} />
-            <RecordHistory token={token} subjectType="crm_lead" subjectId={selected.id} canRead={can(access, 'readAudit')} />
-          </section>
+              <dl className="facts">
+                <dt>{t('inv.status')}</dt><dd>{status(selected)}</dd>
+                {selected.lostReason && <><dt>{t('crm.lostReason')}</dt><dd>{selected.lostReason}</dd></>}
+                {selected.customerCode && <><dt>{t('inv.ar.party')}</dt><dd><Link href={`/ar?activities=${selected.customerId}`}>{selected.customerCode}</Link></dd></>}
+                {selected.contactName && <><dt>{t('crm.lead.contactName')}</dt><dd>{selected.contactName}</dd></>}
+                {selected.email && <><dt>{t('crm.lead.email')}</dt><dd><a href={`mailto:${selected.email}`} dir="ltr">{selected.email}</a></dd></>}
+                {selected.phone && <><dt>{t('crm.lead.phone')}</dt><dd><a href={`tel:${selected.phone.replace(/[^\d+]/g, '')}`} dir="ltr">{selected.phone}</a></dd></>}
+                {selected.source && <><dt>{t('crm.lead.source')}</dt><dd>{t(`crm.source.${selected.source}`)}</dd></>}
+                <dt>{t('crm.owner')}</dt><dd>{selected.ownerName}</dd>
+                {selected.note && <><dt>{t('crm.note')}</dt><dd className="pre-line" dir="auto">{selected.note}</dd></>}
+              </dl>
+              {itsOpportunities.length > 0 && (
+                <>
+                  <h3>{t('crm.opp.title')}</h3>
+                  <ul className="choice-list">
+                    {itsOpportunities.map((o) => (
+                      <li key={o.id}><Link href={`/crm/opportunities?id=${o.id}`}>{o.number} {o.title}</Link> <span className="muted">{formatAmount(o.expectedValue)} {o.currency} · {t(`crm.stage.${o.stage}`)}</span></li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <h3>{t('crm.act.title')}</h3>
+              <CrmActivities key={selected.id} token={token} entityId={entityId} subject={{ type: 'lead', id: selected.id }} canManage={canManage} onChanged={() => { setNotice(''); void load(); }} />
+              <RecordHistory token={token} subjectType="crm_lead" subjectId={selected.id} canRead={can(access, 'readAudit')} />
+            </section>
+          </RecordDialog>
         )}
 
         <section className="panel">

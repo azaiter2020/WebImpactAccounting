@@ -2,7 +2,7 @@
 
 import { Archive, ArchiveRestore, Boxes, Download, Hash, Package, Pencil, Plus, Printer, RefreshCw, Search, Upload, Warehouse } from 'lucide-react';
 import { errorText, readApiError } from '../../lib/api-error';
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { FormDialog } from '../../components/FormDialog';
 import { RenameDialog } from '../../components/RenameDialog';
 import { ScreenMessage } from '../../components/ScreenMessage';
@@ -44,6 +44,7 @@ import { describeSource } from '../../lib/journals';
 import { today } from '../../lib/reconciliation';
 import { listEntities } from '../../lib/session';
 import { useLatest, useLoads } from '../../lib/use-loads';
+import { RecordDialog } from '../../components/RecordDialog';
 
 const STATE_TONE = { agrees: 'tone-success', explained: 'tone-info', unexplained: 'tone-danger' } as const;
 
@@ -73,11 +74,7 @@ export default function InventoryPage() {
   const [movements, setMovements] = useState<Movement[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
   const [cardRequest, setCardRequest] = useState<StockCardRequest | null>(null);
-  const cardPanel = useRef<globalThis.HTMLElement>(null);
-  const openCard = (itemId: string, warehouseId: string) => {
-    setCardRequest({ itemId, warehouseId, at: Date.now() });
-    cardPanel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  const openCard = (itemId: string, warehouseId: string) => setCardRequest({ itemId, warehouseId, at: Date.now() });
   const [orderLines, setOrderLines] = useState<OrderLineToReceive[]>([]);
   const [deliveryLines, setDeliveryLines] = useState<OrderLineToDeliver[]>([]);
   const [returnLines, setReturnLines] = useState<OrderLineToReturn[]>([]);
@@ -431,7 +428,10 @@ export default function InventoryPage() {
         {entityId && seesCosts && <WhenNear title={t('lc.title')}><LandedCostsPanel token={token} entityId={entityId} canPost={mayLand} onPosted={afterMovement} /></WhenNear>}
         {entityId && hasStock && <WhenNear title={t('stc.title')}><StockCountsPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} canManage={mayCount} canPost={mayPostCounts} onPosted={afterMovement} /></WhenNear>}
         {hasStock && <StockPanel stock={stock} onCard={entityId ? openCard : undefined} items={items ?? []} categories={categories ?? []} />}
-        {entityId && hasStock && <StockCardPanel ref={cardPanel} token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} />}
+        {/* Opened from an item, its card comes in a window; the panel on the page is for choosing one. */}
+        {entityId && hasStock && (cardRequest
+          ? <RecordDialog onClose={() => setCardRequest(null)}><StockCardPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={cardRequest} /></RecordDialog>
+          : <StockCardPanel token={token} entityId={entityId} items={items ?? []} warehouses={warehouses ?? []} request={null} />)}
         {entityId && sides.length > 0 && <WhenNear hold={listsLoading} title={t('iprice.title')}><ItemPricesPanel token={token} entityId={entityId} items={items ?? []} sides={sides} /></WhenNear>}
         {entityId && seesCosts && <WhenNear hold={listsLoading} title={t('stk.val.title')}><StockValuationPanel token={token} entityId={entityId} /></WhenNear>}
         {entityId && seesCosts && <WhenNear hold={listsLoading} title={t('stk.slow.title')}><SlowStockPanel token={token} entityId={entityId} /></WhenNear>}

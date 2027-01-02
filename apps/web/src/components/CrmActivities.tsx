@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarPlus, Check, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react';
+import { CalendarPlus, Check, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { errorText } from '../lib/api-error';
@@ -16,6 +16,7 @@ import { FormDialog } from './FormDialog';
 import { FormProblem } from './FormProblem';
 import { useLocale } from './LocaleProvider';
 import { ScreenMessage } from './ScreenMessage';
+import { RecordDialog } from './RecordDialog';
 
 type Subject = { type: SubjectType; id: string };
 const TONE = { done: 'tone-success', overdue: 'tone-danger', today: 'tone-warning', later: 'tone-info' } as const;
@@ -218,12 +219,13 @@ export function CustomerActivitiesPanel({ token, entityId, customer, canManage, 
 }) {
   const { t } = useLocale();
   return (
-    <section className="panel" aria-labelledby="crm-customer-title">
-      <div className="panel-head">
-        <h2 id="crm-customer-title">{t('crm.act.ofCustomer', { code: customer.code, name: customer.name })}</h2>
-        <button className="button secondary" type="button" onClick={onClose}><X size={16} aria-hidden="true" /> {t('inv.close')}</button>
-      </div>
-      <CrmActivities token={token} entityId={entityId} subject={{ type: 'customer', id: customer.id }} canManage={canManage} />
-    </section>
+    <RecordDialog onClose={onClose}>
+      <section className="panel" aria-labelledby="crm-customer-title">
+        <div className="panel-head">
+          <h2 id="crm-customer-title">{t('crm.act.ofCustomer', { code: customer.code, name: customer.name })}</h2>
+        </div>
+        <CrmActivities token={token} entityId={entityId} subject={{ type: 'customer', id: customer.id }} canManage={canManage} />
+      </section>
+    </RecordDialog>
   );
 }

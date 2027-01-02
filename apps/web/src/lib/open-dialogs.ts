@@ -4,8 +4,8 @@ import { createPortal } from 'react-dom';
 /** How many form windows a component is inside: 0 on the page itself. */
 export const DialogDepth = createContext(0);
 
-/** A form window that is open, and the place at its top where the page's messages go. */
-export interface OpenDialog { depth: number; messages: globalThis.Element }
+/** A window that is open, and the place at its top where the page's messages go. `record`: it shows a record, not a form. */
+export interface OpenDialog { depth: number; messages: globalThis.Element; record?: boolean }
 
 let open: OpenDialog[] = [];
 const listeners = new Set<() => void>();
@@ -26,7 +26,8 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 /**
  * Where a message belongs. A page keeps the reason a save failed in its own message line, which
  * the open form window would cover: a message that appears while the window is open is shown at
- * the top of it instead. One that was already on the page when the window opened stays there.
+ * the top of it instead. One that was already on the page when a form opened stays there; a record's
+ * window takes that too, as it often opens together with what was done ("Saved").
  */
 export function useMessagePlace(text: string): (message: ReactNode) => ReactNode {
   const depth = useContext(DialogDepth);
@@ -35,6 +36,6 @@ export function useMessagePlace(text: string): (message: ReactNode) => ReactNode
   const [seen, setSeen] = useState<{ over: OpenDialog | null; before: string }>({ over: null, before: '' });
   if (over !== seen.over) setSeen({ over, before: text });
   else if (seen.before && text !== seen.before) setSeen({ over, before: '' });
-  const moved = over !== null && over === seen.over && text !== '' && text !== seen.before;
+  const moved = over !== null && over === seen.over && text !== '' && (over.record === true || text !== seen.before);
   return (message) => (moved ? createPortal(message, over.messages) : message);
 }

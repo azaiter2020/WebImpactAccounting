@@ -1,6 +1,6 @@
 'use client';
 
-import { Calculator, Check, Download, FileText, Printer, Send, Trash2, Undo2, WalletMinimal, X } from 'lucide-react';
+import { Calculator, Check, Download, FileText, Printer, Send, Trash2, Undo2, WalletMinimal } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { amountString, formatAmount, parseAmount } from '../lib/amounts';
@@ -347,7 +347,6 @@ export function RunView({ token, entityId, notify, onChanged, runId, employees, 
     <section className="panel run-view" aria-label={t('pr.runTitle', { number: run.run_number })}>
       <div className="panel-head">
         <h2>{t('pr.runTitle', { number: run.run_number })} <span className={`state ${RUN_TONE[run.status] ?? 'tone-neutral'}`}>{t(`pr.status.${run.status as RunStatus}`)}</span></h2>
-        <button className="button secondary" type="button" onClick={onClose}><X size={16} aria-hidden="true" /> {t('pr.close')}</button>
       </div>
       <dl className="facts">
         <dt>{t('pay.run.date')}</dt><dd>{run.payroll_date}</dd>

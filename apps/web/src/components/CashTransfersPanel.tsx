@@ -25,6 +25,7 @@ import { transferPrintHref } from '../lib/transfer-print';
 import { listEntities } from '../lib/session';
 import { useSeries } from './useSeries';
 import { useLoads } from '../lib/use-loads';
+import { RecordDialog } from './RecordDialog';
 
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `xfer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -170,7 +171,7 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
                   <td className="nowrap">
                     <Link href={transferPrintHref(x.id)} aria-label={t('xfer.printOne', { number: x.number })}>{t('xfer.print')}</Link>
                     {can(access, 'readAttachments') && (
-                      <>{' '}<button className="button secondary small" type="button" aria-pressed={filesOf === x.id} onClick={() => setFilesOf(filesOf === x.id ? null : x.id)}
+                      <>{' '}<button className="button secondary small" type="button" onClick={() => setFilesOf(filesOf === x.id ? null : x.id)}
                         aria-label={t('xfer.files', { number: x.number })} title={t('xfer.files', { number: x.number })}><Paperclip size={14} aria-hidden="true" /></button></>
                     )}
                   </td>
@@ -182,11 +183,10 @@ export function CashTransfersPanel({ changed }: { changed: () => void }) {
       )}
       {transfers && <ListLimit count={transfers.length} max={20} />}
       {filesTransfer && entityId && (
-        <div className="record-files">
-          <p className="muted">{t('xfer.files', { number: filesTransfer.number })}</p>
+        <RecordDialog title={t('xfer.files', { number: filesTransfer.number })} recordId={filesTransfer.id} onClose={() => setFilesOf(null)}>
           <AttachmentsPanel token={token} entityId={entityId} ownerType="cash_transaction" ownerId={filesTransfer.id} status="POSTED"
             canRead={can(access, 'readAttachments')} canAttach={can(access, 'attachFiles')} canRemove={can(access, 'removeAttachments')} />
-        </div>
+        </RecordDialog>
       )}
     </section>
   );

@@ -11,7 +11,7 @@ import { EmptyState } from '../../../components/EmptyState';
 import { accountName } from '../../../components/JournalEditor';
 import { AppLink } from '../../../components/AppLink';
 import { useLocale } from '../../../components/LocaleProvider';
-import { useShownRecord } from '../../../components/useShownRecord';
+import { RecordDialog } from '../../../components/RecordDialog';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
@@ -42,7 +42,6 @@ export default function PrepaymentsPage() {
   const may = { manage: can(access, 'manageAmortization'), approve: can(access, 'approveAmortization') };
   const [list, setList] = useState<Schedule[] | null>(null);
   const [selected, setSelected] = useState<ScheduleDetail | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -190,61 +189,62 @@ export default function PrepaymentsPage() {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel run-view">
-            <div className="panel-head">
-              <h2>{selected.code} · {selected.description}</h2>
-              <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
-            </div>
-            {selected.lastProblem && <p className="warning-text" role="note">{t('amz.waiting', { why: problemText(selected.lastProblem) })}</p>}
-            <dl className="facts">
-              <div><dt>{t('amz.col.kind')}</dt><dd>{kindLabel(selected.kind)}</dd></div>
-              <div><dt>{t('amz.balanceAccount.' + selected.kind as MessageKey)}</dt><dd>{selected.balanceAccount.code} {selected.balanceAccount.name}</dd></div>
-              <div><dt>{t('amz.plAccount.' + selected.kind as MessageKey)}</dt><dd>{selected.plAccount.code} {selected.plAccount.name}</dd></div>
-              <div><dt>{t('amz.col.amount')}</dt><dd className="number">{formatAmount(selected.amount)}</dd></div>
-              <div><dt>{t('amz.col.months')}</dt><dd>{t('amz.monthsValue', { n: selected.months, from: selected.startMonth.slice(0, 7), to: selected.endMonth.slice(0, 7) })}</dd></div>
-              <div><dt>{t('amz.col.released')}</dt><dd className="number">{formatAmount(selected.released)}</dd></div>
-              <div><dt>{t('amz.col.remaining')}</dt><dd className="number">{formatAmount(selected.remaining)}</dd></div>
-              <div><dt>{t('amz.col.next')}</dt><dd>{selected.nextDate ?? '—'}</dd></div>
-              <div><dt>{t('amz.preparedBy')}</dt><dd>{selected.createdBy?.name ?? '—'}{selected.lastEditedBy ? ` · ${t('amz.changedBy', { name: selected.lastEditedBy.name })}` : ''}</dd></div>
-              {selected.approvedBy && <div><dt>{t('amz.approvedBy')}</dt><dd>{selected.approvedBy.name} ({selected.approvedAt?.slice(0, 10)})</dd></div>}
-              {selected.cancelledBy && <div><dt>{t('amz.cancelledBy')}</dt><dd>{selected.cancelledBy.name} ({selected.cancelledAt?.slice(0, 10)}): {selected.cancelReason}</dd></div>}
-            </dl>
-            <p className="muted">{t('amz.howItPosts')}</p>
-            <div className="actions">
-              {actions.includes('approve') && (
-                <button className="button" type="button" disabled={busy} onClick={() => void step(selected, 'approve')}>{t('amz.approve')}</button>
-              )}
-              {actions.includes('edit') && (
-                <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('amz.edit')}</button>
-              )}
-              {actions.includes('cancel') && (
-                <span className="inline-form">
-                  <label htmlFor="amz-cancel-reason">{t('amz.cancelReason')}</label>
-                  <input id="amz-cancel-reason" maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
-                  <button className="button secondary" type="button" disabled={busy} onClick={() => void step(selected, 'cancel')}>{t('amz.cancel')}</button>
-                </span>
-              )}
-              <Link className="button secondary" href={amortizationPrintHref(selected.id)}><Printer size={16} aria-hidden="true" /> {t('amzprint.link')}</Link>
-              <button className="button secondary" type="button" onClick={() => setSelected(null)}>{t('amz.close')}</button>
-            </div>
-            {selected.status === 'DRAFT' && !actions.includes('approve') && may.approve && <p className="muted">{t('amz.notYours')}</p>}
-            <h3>{t('amz.plan')}</h3>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>#</th><th>{t('amz.col.date')}</th><th className="number">{t('amz.col.amount')}</th><th>{t('amz.col.journal')}</th></tr></thead>
-                <tbody>
-                  {selected.plan.map((m) => (
-                    <tr key={m.instalment}>
-                      <td>{m.instalment}</td>
-                      <td className="nowrap">{m.date}</td>
-                      <td className="number">{formatAmount(m.amount)}</td>
-                      <td>{m.journal ? <AppLink href={`/journals?id=${encodeURIComponent(m.journal.id)}`}>{m.journal.number}</AppLink> : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <RecordDialog recordId={selected.id} onClose={() => setSelected(null)}>
+            <section className="panel run-view">
+              <div className="panel-head">
+                <h2>{selected.code} · {selected.description}</h2>
+                <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
+              </div>
+              {selected.lastProblem && <p className="warning-text" role="note">{t('amz.waiting', { why: problemText(selected.lastProblem) })}</p>}
+              <dl className="facts">
+                <div><dt>{t('amz.col.kind')}</dt><dd>{kindLabel(selected.kind)}</dd></div>
+                <div><dt>{t('amz.balanceAccount.' + selected.kind as MessageKey)}</dt><dd>{selected.balanceAccount.code} {selected.balanceAccount.name}</dd></div>
+                <div><dt>{t('amz.plAccount.' + selected.kind as MessageKey)}</dt><dd>{selected.plAccount.code} {selected.plAccount.name}</dd></div>
+                <div><dt>{t('amz.col.amount')}</dt><dd className="number">{formatAmount(selected.amount)}</dd></div>
+                <div><dt>{t('amz.col.months')}</dt><dd>{t('amz.monthsValue', { n: selected.months, from: selected.startMonth.slice(0, 7), to: selected.endMonth.slice(0, 7) })}</dd></div>
+                <div><dt>{t('amz.col.released')}</dt><dd className="number">{formatAmount(selected.released)}</dd></div>
+                <div><dt>{t('amz.col.remaining')}</dt><dd className="number">{formatAmount(selected.remaining)}</dd></div>
+                <div><dt>{t('amz.col.next')}</dt><dd>{selected.nextDate ?? '—'}</dd></div>
+                <div><dt>{t('amz.preparedBy')}</dt><dd>{selected.createdBy?.name ?? '—'}{selected.lastEditedBy ? ` · ${t('amz.changedBy', { name: selected.lastEditedBy.name })}` : ''}</dd></div>
+                {selected.approvedBy && <div><dt>{t('amz.approvedBy')}</dt><dd>{selected.approvedBy.name} ({selected.approvedAt?.slice(0, 10)})</dd></div>}
+                {selected.cancelledBy && <div><dt>{t('amz.cancelledBy')}</dt><dd>{selected.cancelledBy.name} ({selected.cancelledAt?.slice(0, 10)}): {selected.cancelReason}</dd></div>}
+              </dl>
+              <p className="muted">{t('amz.howItPosts')}</p>
+              <div className="actions">
+                {actions.includes('approve') && (
+                  <button className="button" type="button" disabled={busy} onClick={() => void step(selected, 'approve')}>{t('amz.approve')}</button>
+                )}
+                {actions.includes('edit') && (
+                  <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('amz.edit')}</button>
+                )}
+                {actions.includes('cancel') && (
+                  <span className="inline-form">
+                    <label htmlFor="amz-cancel-reason">{t('amz.cancelReason')}</label>
+                    <input id="amz-cancel-reason" maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+                    <button className="button secondary" type="button" disabled={busy} onClick={() => void step(selected, 'cancel')}>{t('amz.cancel')}</button>
+                  </span>
+                )}
+                <Link className="button secondary" href={amortizationPrintHref(selected.id)}><Printer size={16} aria-hidden="true" /> {t('amzprint.link')}</Link>
+              </div>
+              {selected.status === 'DRAFT' && !actions.includes('approve') && may.approve && <p className="muted">{t('amz.notYours')}</p>}
+              <h3>{t('amz.plan')}</h3>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>#</th><th>{t('amz.col.date')}</th><th className="number">{t('amz.col.amount')}</th><th>{t('amz.col.journal')}</th></tr></thead>
+                  <tbody>
+                    {selected.plan.map((m) => (
+                      <tr key={m.instalment}>
+                        <td>{m.instalment}</td>
+                        <td className="nowrap">{m.date}</td>
+                        <td className="number">{formatAmount(m.amount)}</td>
+                        <td>{m.journal ? <AppLink href={`/journals?id=${encodeURIComponent(m.journal.id)}`}>{m.journal.number}</AppLink> : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </RecordDialog>
         )}
 
         <section className="panel">

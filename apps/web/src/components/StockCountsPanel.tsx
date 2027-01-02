@@ -20,6 +20,7 @@ import { FormProblem } from './FormProblem';
 import { problemIn, type Problem } from '../lib/form-problem';
 import { useLocale } from './LocaleProvider';
 import { useSeries } from './useSeries';
+import { RecordDialog } from './RecordDialog';
 
 const newKey = () => globalThis.crypto.randomUUID();
 const COUNT_TONE: Record<StockCountStatus, string> = { DRAFT: 'tone-neutral', POSTED: 'tone-success', CANCELLED: 'tone-warning' };
@@ -154,6 +155,7 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
   const qty = (value: string | null) => (value === null ? '—' : <bdi dir="ltr">{quantityText(value)}</bdi>);
   const draft = open?.status === 'DRAFT';
   const editable = draft && canManage;
+  const unsaved = open !== null && JSON.stringify(entries) !== JSON.stringify(entriesOf(open));
   const extra = open ? Object.keys(entries).filter((id) => !open.lines.some((l) => l.itemId === id)) : [];
   const addable = open ? items.filter((i) => i.item_type === 'STOCK' && i.is_active && !(i.id in entries)) : [];
 
@@ -211,92 +213,93 @@ export function StockCountsPanel({ token, entityId, items, warehouses, canManage
       )}
 
       {open && (
-        <div className="count-sheet">
-          <div className="count-sheet-head">
-            <h3>{t('stc.sheet', { number: open.countNumber, warehouse: warehouseName(open.warehouse), date: open.countDate })}</h3>
-            <span className={`state ${COUNT_TONE[open.status]}`}>{t(`stc.status.${open.status}`)}</span>
-          </div>
-          <p className="muted">
-            {t('stc.madeBy', { name: open.createdBy })}
-            {open.countedBy && <> · {t('stc.countedBy', { name: open.countedBy })}</>}
-            {open.postedBy && <> · {t('stc.postedBy', { name: open.postedBy })}</>}
-            {open.note && <> · {open.note}</>}
-          </p>
-          <ScreenMessage ok text={notice} />
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th><th>{t('stk.mv.item')}</th>
-                  <th className="number">{t('stc.expected')}</th>
-                  {draft && <th className="number">{t('stc.onHand')}</th>}
-                  <th className="number">{t('stc.counted')}</th>
-                  {editable && seesCosts && <th className="number">{t('stc.unitCost')}</th>}
-                  <th className="number">{t('stc.difference')}</th>{seesCosts && <th className="number">{t('stc.value')}</th>}
-                  {open.status === 'POSTED' && <th>{t('stc.movement')}</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {open.lines.map((l) => (
-                  <tr key={l.itemId}>
-                    <td>{l.lineNumber}</td>
-                    <td><span className="account-code">{l.itemCode}</span> {locale === 'ar' && l.itemNameAr ? l.itemNameAr : l.itemName}{l.uom && <span className="muted"> ({l.uom})</span>}</td>
-                    <td className="number">{qty(l.expected)}</td>
-                    {draft && <td className="number">{qty(l.onHand)}</td>}
-                    <td className="number">
-                      {editable ? (
-                        <input id={`stc-line-${l.itemId}-count`} className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: l.itemCode })} value={entries[l.itemId]?.counted ?? ''}
-                          onChange={(e) => setEntries((x) => ({ ...x, [l.itemId]: { ...x[l.itemId]!, counted: e.target.value } }))} />
-                      ) : qty(l.counted)}
-                    </td>
-                    {editable && seesCosts && (
-                      <td className="number">
-                        <input id={`stc-line-${l.itemId}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: l.itemCode })} placeholder={t('stc.costHint')}
-                          value={entries[l.itemId]?.unitCost ?? ''} onChange={(e) => setEntries((x) => ({ ...x, [l.itemId]: { ...x[l.itemId]!, unitCost: e.target.value } }))} />
-                      </td>
-                    )}
-                    <td className={`number${l.difference && Number(l.difference) !== 0 ? ' strong' : ''}`}>{qty(l.difference)}</td>
-                    {seesCosts && <td className="number">{l.differenceValue === null ? '—' : <bdi dir="ltr">{formatAmount(l.differenceValue)}</bdi>}</td>}
-                    {open.status === 'POSTED' && <td>{l.movementNumber}</td>}
-                  </tr>
-                ))}
-                {editable && extra.map((id) => {
-                  const it = items.find((i) => i.id === id);
-                  return (
-                    <tr key={id}>
-                      <td>+</td>
-                      <td><span className="account-code">{it?.code}</span> {it?.name}</td>
-                      <td className="number">—</td><td className="number">—</td>
-                      <td className="number"><input id={`stc-line-${id}-count`} className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: it?.code ?? '' })} value={entries[id]!.counted}
-                        onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, counted: e.target.value } }))} /></td>
-                      {seesCosts && <td className="number"><input id={`stc-line-${id}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: it?.code ?? '' })} placeholder={t('stc.costHint')}
-                        value={entries[id]!.unitCost} onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, unitCost: e.target.value } }))} /></td>}
-                      <td className="number">—</td>{seesCosts && <td className="number">—</td>}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {editable && addable.length > 0 && (
-            <div className="inline-form">
-              <label htmlFor="stc-add">{t('stc.addFound')}</label>
-              <select id="stc-add" value={adding} onChange={(e) => setAdding(e.target.value)}>
-                <option value="">{t('stc.choose')}</option>
-                {addable.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
-              </select>
-              <button className="button secondary" type="button" disabled={!adding} onClick={addItem}>{t('stc.add')}</button>
+        <RecordDialog recordId={open.id} unsaved={Boolean(editable && unsaved)} onClose={() => { setOpen(null); setProblem(''); setNotice(''); }}>
+          <div className="count-sheet">
+            <div className="count-sheet-head">
+              <h3>{t('stc.sheet', { number: open.countNumber, warehouse: warehouseName(open.warehouse), date: open.countDate })}</h3>
+              <span className={`state ${COUNT_TONE[open.status]}`}>{t(`stc.status.${open.status}`)}</span>
             </div>
-          )}
-          {!form && <FormProblem problem={problem} form="stc" className="error" />}
-          <div className="actions">
-            {editable && <button className="button secondary" type="button" disabled={busy} onClick={() => void act('save')}>{t('stc.save')}</button>}
-            {draft && canPost && <button className="button" type="button" disabled={busy} onClick={() => void act('post')}>{t('stc.post')}</button>}
-            {editable && <button className="button secondary" type="button" disabled={busy} onClick={() => void act('cancel')}>{t('stc.cancel')}</button>}
-            <Link className="button secondary" href={stockCountPrintHref(open.id)}><Printer size={16} aria-hidden="true" /> {t('stc.print')}</Link>
-            <button className="button secondary" type="button" onClick={() => { setOpen(null); setProblem(''); setNotice(''); }}>{t('stc.close')}</button>
+            <p className="muted">
+              {t('stc.madeBy', { name: open.createdBy })}
+              {open.countedBy && <> · {t('stc.countedBy', { name: open.countedBy })}</>}
+              {open.postedBy && <> · {t('stc.postedBy', { name: open.postedBy })}</>}
+              {open.note && <> · {open.note}</>}
+            </p>
+            <ScreenMessage ok text={notice} />
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th><th>{t('stk.mv.item')}</th>
+                    <th className="number">{t('stc.expected')}</th>
+                    {draft && <th className="number">{t('stc.onHand')}</th>}
+                    <th className="number">{t('stc.counted')}</th>
+                    {editable && seesCosts && <th className="number">{t('stc.unitCost')}</th>}
+                    <th className="number">{t('stc.difference')}</th>{seesCosts && <th className="number">{t('stc.value')}</th>}
+                    {open.status === 'POSTED' && <th>{t('stc.movement')}</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {open.lines.map((l) => (
+                    <tr key={l.itemId}>
+                      <td>{l.lineNumber}</td>
+                      <td><span className="account-code">{l.itemCode}</span> {locale === 'ar' && l.itemNameAr ? l.itemNameAr : l.itemName}{l.uom && <span className="muted"> ({l.uom})</span>}</td>
+                      <td className="number">{qty(l.expected)}</td>
+                      {draft && <td className="number">{qty(l.onHand)}</td>}
+                      <td className="number">
+                        {editable ? (
+                          <input id={`stc-line-${l.itemId}-count`} className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: l.itemCode })} value={entries[l.itemId]?.counted ?? ''}
+                            onChange={(e) => setEntries((x) => ({ ...x, [l.itemId]: { ...x[l.itemId]!, counted: e.target.value } }))} />
+                        ) : qty(l.counted)}
+                      </td>
+                      {editable && seesCosts && (
+                        <td className="number">
+                          <input id={`stc-line-${l.itemId}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: l.itemCode })} placeholder={t('stc.costHint')}
+                            value={entries[l.itemId]?.unitCost ?? ''} onChange={(e) => setEntries((x) => ({ ...x, [l.itemId]: { ...x[l.itemId]!, unitCost: e.target.value } }))} />
+                        </td>
+                      )}
+                      <td className={`number${l.difference && Number(l.difference) !== 0 ? ' strong' : ''}`}>{qty(l.difference)}</td>
+                      {seesCosts && <td className="number">{l.differenceValue === null ? '—' : <bdi dir="ltr">{formatAmount(l.differenceValue)}</bdi>}</td>}
+                      {open.status === 'POSTED' && <td>{l.movementNumber}</td>}
+                    </tr>
+                  ))}
+                  {editable && extra.map((id) => {
+                    const it = items.find((i) => i.id === id);
+                    return (
+                      <tr key={id}>
+                        <td>+</td>
+                        <td><span className="account-code">{it?.code}</span> {it?.name}</td>
+                        <td className="number">—</td><td className="number">—</td>
+                        <td className="number"><input id={`stc-line-${id}-count`} className="count-input" inputMode="decimal" aria-label={t('stc.countOf', { item: it?.code ?? '' })} value={entries[id]!.counted}
+                          onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, counted: e.target.value } }))} /></td>
+                        {seesCosts && <td className="number"><input id={`stc-line-${id}-cost`} className="count-input" inputMode="decimal" aria-label={t('stc.costOf', { item: it?.code ?? '' })} placeholder={t('stc.costHint')}
+                          value={entries[id]!.unitCost} onChange={(e) => setEntries((x) => ({ ...x, [id]: { ...x[id]!, unitCost: e.target.value } }))} /></td>}
+                        <td className="number">—</td>{seesCosts && <td className="number">—</td>}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {editable && addable.length > 0 && (
+              <div className="inline-form">
+                <label htmlFor="stc-add">{t('stc.addFound')}</label>
+                <select id="stc-add" value={adding} onChange={(e) => setAdding(e.target.value)}>
+                  <option value="">{t('stc.choose')}</option>
+                  {addable.map((i) => <option key={i.id} value={i.id}>{i.code} {i.name}</option>)}
+                </select>
+                <button className="button secondary" type="button" disabled={!adding} onClick={addItem}>{t('stc.add')}</button>
+              </div>
+            )}
+            {!form && <FormProblem problem={problem} form="stc" className="error" />}
+            <div className="actions">
+              {editable && <button className="button secondary" type="button" disabled={busy} onClick={() => void act('save')}>{t('stc.save')}</button>}
+              {draft && canPost && <button className="button" type="button" disabled={busy} onClick={() => void act('post')}>{t('stc.post')}</button>}
+              {editable && <button className="button secondary" type="button" disabled={busy} onClick={() => void act('cancel')}>{t('stc.cancel')}</button>}
+              <Link className="button secondary" href={stockCountPrintHref(open.id)}><Printer size={16} aria-hidden="true" /> {t('stc.print')}</Link>
+            </div>
           </div>
-        </div>
+        </RecordDialog>
       )}
 
       {counts && (counts.length === 0 ? <p className="empty">{t('stc.empty')}</p> : (

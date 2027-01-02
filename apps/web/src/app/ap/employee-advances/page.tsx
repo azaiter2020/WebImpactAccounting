@@ -11,7 +11,7 @@ import { accountName } from '../../../components/JournalEditor';
 import { AppLink } from '../../../components/AppLink';
 import { ListLimit } from '../../../components/ListLimit';
 import { useLocale } from '../../../components/LocaleProvider';
-import { useShownRecord } from '../../../components/useShownRecord';
+import { RecordDialog } from '../../../components/RecordDialog';
 import { PageHeader } from '../../../components/PageHeader';
 import { Sidebar } from '../../../components/Sidebar';
 import { useSession } from '../../../components/SessionProvider';
@@ -51,7 +51,6 @@ export default function EmployeeAdvancesPage() {
   const [filter, setFilter] = useState<AdvanceStatus | ''>('');
   const [list, setList] = useState<AdvanceSummary[] | null>(null);
   const [selected, setSelected] = useState<Advance | null>(null);
-  const recordPanel = useShownRecord(selected?.id);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [choices, setChoices] = useState<ClaimChoices | null>(null);
   const [payForm, setPayForm] = useState<PayForm | null>(null);
@@ -291,91 +290,92 @@ export default function EmployeeAdvancesPage() {
         )}
 
         {selected && (
-          <section ref={recordPanel} className="panel run-view no-print">
-            <div className="panel-head">
-              <h2>{selected.number} · {selected.employeeName}</h2>
-              <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
-            </div>
-            <dl className="facts">
-              <div><dt>{t('adv.purpose')}</dt><dd>{selected.description}</dd></div>
-              <div><dt>{t('ec.col.date')}</dt><dd>{selected.advanceDate}</dd></div>
-              <div><dt>{t('ec.col.employee')}</dt><dd>{selected.employeeNumber} {selected.employeeName}</dd></div>
-              <div><dt>{t('adv.account')}</dt><dd>{selected.advanceAccount}</dd></div>
-              <div><dt>{t('ec.col.amount')}</dt><dd className="number">{formatAmount(selected.amount)}</dd></div>
-              <div><dt>{t('adv.col.open')}</dt><dd className="number">{formatAmount(selected.open)}</dd></div>
-              {selected.instalment && <div><dt>{t('adv.instalment')}</dt><dd className="number">{formatAmount(selected.instalment)}</dd></div>}
-              <div><dt>{t('ec.preparedBy')}</dt><dd>{selected.createdBy?.name ?? '—'}{selected.lastEditedBy ? ` · ${t('ec.changedBy', { name: selected.lastEditedBy.name ?? '—' })}` : ''}</dd></div>
-              {selected.approvedBy && <div><dt>{t('ec.approvedBy')}</dt><dd>{selected.approvedBy.name} ({selected.approvedAt?.slice(0, 10)})</dd></div>}
-              {selected.payment && (
-                <div><dt>{t('ec.paidBy')}</dt><dd>{t('ec.paidValue', { number: selected.payment.number, date: selected.payment.date, account: selected.payment.cashAccount })}
-                  {selected.payment.journalId && <> · <AppLink href={`/journals?id=${encodeURIComponent(selected.payment.journalId)}`}>{t('ec.journal')}</AppLink></>}</dd></div>
-              )}
-              {selected.claims.length > 0 && (
-                <div><dt>{t('adv.usedBy')}</dt><dd>{selected.claims.map((c, i) => (
-                  <span key={c.id}>{i > 0 ? ' · ' : ''}<AppLink href={`/ap/expense-claims?id=${encodeURIComponent(c.id)}`}>{c.number}</AppLink> {formatAmount(c.amount)}</span>
-                ))}</dd></div>
-              )}
-              {selected.returns.length > 0 && (
-                <div><dt>{t('adv.returnedBy')}</dt><dd>{selected.returns.map((x, i) => (
-                  <span key={x.id}>{i > 0 ? ' · ' : ''}{x.payrollRunId ? t('adv.returnPayroll', { number: x.number, date: x.date, amount: formatAmount(x.amount) }) : t('adv.returnValue', { number: x.number, date: x.date, amount: formatAmount(x.amount), account: x.cashAccount ?? '' })}
-                    {x.journalId && <> (<AppLink href={`/journals?id=${encodeURIComponent(x.journalId)}`}>{t('ec.journal')}</AppLink>)</>}</span>
-                ))}</dd></div>
-              )}
-              {selected.cancelledBy && <div><dt>{t('ec.cancelledBy')}</dt><dd>{selected.cancelledBy.name} ({selected.cancelledAt?.slice(0, 10)})</dd></div>}
-            </dl>
-            <p className="muted">{t('adv.howItPosts')}</p>
-            <div className="actions">
-              {actions.includes('approve') && <button className="button" type="button" disabled={busy} onClick={() => void step(selected, 'approve')}>{t('adv.approve')}</button>}
-              {actions.includes('pay') && !payForm && <button className="button" type="button" disabled={busy} onClick={() => void startPay('pay', selected)}>{t('adv.pay')}</button>}
-              {actions.includes('return') && !payForm && <button className="button secondary" type="button" disabled={busy} onClick={() => void startPay('return', selected)}>{t('adv.return')}</button>}
-              {actions.includes('edit') && <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('ec.edit')}</button>}
-              {actions.includes('cancel') && <button className="button secondary" type="button" disabled={busy} onClick={() => void step(selected, 'cancel')}>{t('adv.cancel')}</button>}
-              <Link className="button secondary" href={advancePrintHref(selected.id)}>{t('advprint.open')}</Link>
-              <button className="button secondary" type="button" onClick={() => { setSelected(null); setPayForm(null); }}>{t('ec.close')}</button>
-            </div>
-            {selected.status === 'DRAFT' && may.approve && involved && <p className="muted">{t('adv.notYours')}</p>}
-            {payForm && choices && (
-              <div className="form">
-                <h3 className="full-line">{payForm.mode === 'pay'
-                  ? t('adv.payTitle', { amount: formatAmount(selected.amount), currency: choices.baseCurrency ?? '' })
-                  : t('adv.returnTitle', { amount: formatAmount(selected.open), currency: choices.baseCurrency ?? '' })}</h3>
-                {payForm.mode === 'return' && <p className="muted full-line">{t('adv.returnIntro')}</p>}
-                {choices.cashAccounts.length === 0 && <p className="warning-text full-line">{t('ec.noCash', { currency: choices.baseCurrency ?? '' })}</p>}
-                <div className="field">
-                  <label htmlFor="ea-cash">{payForm.mode === 'pay' ? t('ec.cashAccount') : t('adv.intoAccount')}</label>
-                  <select id="ea-cash" value={payForm.cashAccountId} onChange={(e) => setPayForm({ ...payForm, cashAccountId: e.target.value })}>
-                    <option value="">{t('ec.choose')}</option>
-                    {choices.cashAccounts.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="ea-pay-date">{payForm.mode === 'pay' ? t('ec.payDate') : t('adv.returnDate')}</label>
-                  <input id="ea-pay-date" type="date" value={payForm.date} onChange={(e) => setPayForm({ ...payForm, date: e.target.value })} />
-                </div>
-                <div className="field">
-                  <label htmlFor="ea-pay-number">{payForm.mode === 'pay' ? t('ec.payNumber') : t('adv.receiptNumber')}</label>
-                  <input id="ea-pay-number" maxLength={100} value={payForm.paymentNumber} onChange={(e) => setPayForm({ ...payForm, paymentNumber: e.target.value })}
-                    placeholder={series?.next} aria-describedby={series ? 'ea-pay-number-hint' : undefined} />
-                  {series && <span className="muted" id="ea-pay-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
-                </div>
-                {payForm.mode === 'return' && (
-                  <div className="field">
-                    <label htmlFor="ea-return-amount">{t('adv.returnAmount')}</label>
-                    <input id="ea-return-amount" className="number" inputMode="decimal" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
-                  </div>
-                )}
-                <div className="field">
-                  <label htmlFor="ea-pay-reference">{t('ec.payReference')}</label>
-                  <input id="ea-pay-reference" maxLength={255} value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
-                </div>
-                <FormProblem problem={submitted && payProblem} form="ea" />
-                <div className="actions full-line">
-                  <button className="button" type="button" disabled={busy} onClick={() => void pay(selected)}>{payForm.mode === 'pay' ? t('ec.payConfirm') : t('adv.returnConfirm')}</button>
-                  <button className="button secondary" type="button" onClick={() => setPayForm(null)}>{t('ec.close')}</button>
-                </div>
+          <RecordDialog recordId={selected.id} onClose={() => { setSelected(null); setPayForm(null); }}>
+            <section className="panel run-view no-print">
+              <div className="panel-head">
+                <h2>{selected.number} · {selected.employeeName}</h2>
+                <span className={`state ${STATUS_TONE[selected.status]}`}>{statusLabel(selected.status)}</span>
               </div>
-            )}
-          </section>
+              <dl className="facts">
+                <div><dt>{t('adv.purpose')}</dt><dd>{selected.description}</dd></div>
+                <div><dt>{t('ec.col.date')}</dt><dd>{selected.advanceDate}</dd></div>
+                <div><dt>{t('ec.col.employee')}</dt><dd>{selected.employeeNumber} {selected.employeeName}</dd></div>
+                <div><dt>{t('adv.account')}</dt><dd>{selected.advanceAccount}</dd></div>
+                <div><dt>{t('ec.col.amount')}</dt><dd className="number">{formatAmount(selected.amount)}</dd></div>
+                <div><dt>{t('adv.col.open')}</dt><dd className="number">{formatAmount(selected.open)}</dd></div>
+                {selected.instalment && <div><dt>{t('adv.instalment')}</dt><dd className="number">{formatAmount(selected.instalment)}</dd></div>}
+                <div><dt>{t('ec.preparedBy')}</dt><dd>{selected.createdBy?.name ?? '—'}{selected.lastEditedBy ? ` · ${t('ec.changedBy', { name: selected.lastEditedBy.name ?? '—' })}` : ''}</dd></div>
+                {selected.approvedBy && <div><dt>{t('ec.approvedBy')}</dt><dd>{selected.approvedBy.name} ({selected.approvedAt?.slice(0, 10)})</dd></div>}
+                {selected.payment && (
+                  <div><dt>{t('ec.paidBy')}</dt><dd>{t('ec.paidValue', { number: selected.payment.number, date: selected.payment.date, account: selected.payment.cashAccount })}
+                    {selected.payment.journalId && <> · <AppLink href={`/journals?id=${encodeURIComponent(selected.payment.journalId)}`}>{t('ec.journal')}</AppLink></>}</dd></div>
+                )}
+                {selected.claims.length > 0 && (
+                  <div><dt>{t('adv.usedBy')}</dt><dd>{selected.claims.map((c, i) => (
+                    <span key={c.id}>{i > 0 ? ' · ' : ''}<AppLink href={`/ap/expense-claims?id=${encodeURIComponent(c.id)}`}>{c.number}</AppLink> {formatAmount(c.amount)}</span>
+                  ))}</dd></div>
+                )}
+                {selected.returns.length > 0 && (
+                  <div><dt>{t('adv.returnedBy')}</dt><dd>{selected.returns.map((x, i) => (
+                    <span key={x.id}>{i > 0 ? ' · ' : ''}{x.payrollRunId ? t('adv.returnPayroll', { number: x.number, date: x.date, amount: formatAmount(x.amount) }) : t('adv.returnValue', { number: x.number, date: x.date, amount: formatAmount(x.amount), account: x.cashAccount ?? '' })}
+                      {x.journalId && <> (<AppLink href={`/journals?id=${encodeURIComponent(x.journalId)}`}>{t('ec.journal')}</AppLink>)</>}</span>
+                  ))}</dd></div>
+                )}
+                {selected.cancelledBy && <div><dt>{t('ec.cancelledBy')}</dt><dd>{selected.cancelledBy.name} ({selected.cancelledAt?.slice(0, 10)})</dd></div>}
+              </dl>
+              <p className="muted">{t('adv.howItPosts')}</p>
+              <div className="actions">
+                {actions.includes('approve') && <button className="button" type="button" disabled={busy} onClick={() => void step(selected, 'approve')}>{t('adv.approve')}</button>}
+                {actions.includes('pay') && !payForm && <button className="button" type="button" disabled={busy} onClick={() => void startPay('pay', selected)}>{t('adv.pay')}</button>}
+                {actions.includes('return') && !payForm && <button className="button secondary" type="button" disabled={busy} onClick={() => void startPay('return', selected)}>{t('adv.return')}</button>}
+                {actions.includes('edit') && <button className="button secondary" type="button" disabled={busy} onClick={() => void startEdit(selected)}>{t('ec.edit')}</button>}
+                {actions.includes('cancel') && <button className="button secondary" type="button" disabled={busy} onClick={() => void step(selected, 'cancel')}>{t('adv.cancel')}</button>}
+                <Link className="button secondary" href={advancePrintHref(selected.id)}>{t('advprint.open')}</Link>
+              </div>
+              {selected.status === 'DRAFT' && may.approve && involved && <p className="muted">{t('adv.notYours')}</p>}
+              {payForm && choices && (
+                <div className="form">
+                  <h3 className="full-line">{payForm.mode === 'pay'
+                    ? t('adv.payTitle', { amount: formatAmount(selected.amount), currency: choices.baseCurrency ?? '' })
+                    : t('adv.returnTitle', { amount: formatAmount(selected.open), currency: choices.baseCurrency ?? '' })}</h3>
+                  {payForm.mode === 'return' && <p className="muted full-line">{t('adv.returnIntro')}</p>}
+                  {choices.cashAccounts.length === 0 && <p className="warning-text full-line">{t('ec.noCash', { currency: choices.baseCurrency ?? '' })}</p>}
+                  <div className="field">
+                    <label htmlFor="ea-cash">{payForm.mode === 'pay' ? t('ec.cashAccount') : t('adv.intoAccount')}</label>
+                    <select id="ea-cash" value={payForm.cashAccountId} onChange={(e) => setPayForm({ ...payForm, cashAccountId: e.target.value })}>
+                      <option value="">{t('ec.choose')}</option>
+                      {choices.cashAccounts.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="ea-pay-date">{payForm.mode === 'pay' ? t('ec.payDate') : t('adv.returnDate')}</label>
+                    <input id="ea-pay-date" type="date" value={payForm.date} onChange={(e) => setPayForm({ ...payForm, date: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="ea-pay-number">{payForm.mode === 'pay' ? t('ec.payNumber') : t('adv.receiptNumber')}</label>
+                    <input id="ea-pay-number" maxLength={100} value={payForm.paymentNumber} onChange={(e) => setPayForm({ ...payForm, paymentNumber: e.target.value })}
+                      placeholder={series?.next} aria-describedby={series ? 'ea-pay-number-hint' : undefined} />
+                    {series && <span className="muted" id="ea-pay-number-hint">{t('dseries.leaveEmpty', { next: series.next })}</span>}
+                  </div>
+                  {payForm.mode === 'return' && (
+                    <div className="field">
+                      <label htmlFor="ea-return-amount">{t('adv.returnAmount')}</label>
+                      <input id="ea-return-amount" className="number" inputMode="decimal" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
+                    </div>
+                  )}
+                  <div className="field">
+                    <label htmlFor="ea-pay-reference">{t('ec.payReference')}</label>
+                    <input id="ea-pay-reference" maxLength={255} value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} />
+                  </div>
+                  <FormProblem problem={submitted && payProblem} form="ea" />
+                  <div className="actions full-line">
+                    <button className="button" type="button" disabled={busy} onClick={() => void pay(selected)}>{payForm.mode === 'pay' ? t('ec.payConfirm') : t('adv.returnConfirm')}</button>
+                    <button className="button secondary" type="button" onClick={() => setPayForm(null)}>{t('ec.close')}</button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </RecordDialog>
         )}
 
         <section className="panel">

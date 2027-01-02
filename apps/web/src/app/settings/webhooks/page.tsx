@@ -19,6 +19,7 @@ import {
   createWebhook, failureText, listDeliveries, listWebhooks, offReasonText, removeWebhook, replaceSecret, retryDelivery, retryable, sendTest,
   updateWebhook, webhookFormProblem, type Delivery, type Webhook, type WebhookEvent,
 } from '../../../lib/webhooks';
+import { RecordDialog } from '../../../components/RecordDialog';
 
 const EVENT_LABEL: Record<string, MessageKey> = {
   journal_posted: 'hook.ev.journal_posted',
@@ -269,42 +270,44 @@ export default function WebhooksPage() {
                     </div>
                   )}
                   {open === hook.id && (
-                    <div className="table-wrap hook-deliveries">
-                      {deliveries === null ? <p className="muted">{t('hook.loading')}</p> : deliveries.length === 0 ? (
-                        <p className="muted">{t('hook.noDeliveries')}</p>
-                      ) : (
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>{t('hook.col.when')}</th><th>{t('hook.col.event')}</th><th>{t('hook.col.status')}</th>
-                              <th>{t('hook.col.attempts')}</th><th>{t('hook.col.answer')}</th><th aria-label={t('hook.col.actions')} />
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {deliveries.map((d) => (
-                              <tr key={d.id}>
-                                <td>{when(d.deliveredAt ?? d.createdAt)}</td>
-                                <td>{EVENT_LABEL[d.eventType] ? t(EVENT_LABEL[d.eventType]!) : d.eventType}</td>
-                                <td>
-                                  <span className={STATUS_CLASS[d.status]}>{t(STATUS_LABEL[d.status])}</span>
-                                  {d.status === 'PENDING' && d.nextAttemptAt && <span className="muted small"> {t('hook.nextTry', { when: when(d.nextAttemptAt) })}</span>}
-                                </td>
-                                <td className="num">{d.attempts}</td>
-                                <td><bdi>{d.error ? failureText(d.error, t) : d.httpStatus ? `HTTP ${d.httpStatus}` : '—'}{d.responseMs !== null ? ` · ${d.responseMs} ms` : ''}</bdi></td>
-                                <td>
-                                  {retryable(d) && hook.isActive && (
-                                    <button type="button" className="link-button" disabled={busy}
-                                      onClick={() => void run(async () => { await retryDelivery(token, hook.id, d.id); return t('hook.retried'); })}>
-                                      <RotateCcw size={14} aria-hidden="true" /> {t('hook.retry')}
-                                    </button>
-                                  )}
-                                </td>
+                    <RecordDialog title={<>{t('hook.deliveries')} · <bdi>{hook.endpointUrl}</bdi></>} onClose={() => setOpen(null)}>
+                      <div className="table-wrap hook-deliveries">
+                        {deliveries === null ? <p className="muted">{t('hook.loading')}</p> : deliveries.length === 0 ? (
+                          <p className="muted">{t('hook.noDeliveries')}</p>
+                        ) : (
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>{t('hook.col.when')}</th><th>{t('hook.col.event')}</th><th>{t('hook.col.status')}</th>
+                                <th>{t('hook.col.attempts')}</th><th>{t('hook.col.answer')}</th><th aria-label={t('hook.col.actions')} />
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
-                    </div>
+                            </thead>
+                            <tbody>
+                              {deliveries.map((d) => (
+                                <tr key={d.id}>
+                                  <td>{when(d.deliveredAt ?? d.createdAt)}</td>
+                                  <td>{EVENT_LABEL[d.eventType] ? t(EVENT_LABEL[d.eventType]!) : d.eventType}</td>
+                                  <td>
+                                    <span className={STATUS_CLASS[d.status]}>{t(STATUS_LABEL[d.status])}</span>
+                                    {d.status === 'PENDING' && d.nextAttemptAt && <span className="muted small"> {t('hook.nextTry', { when: when(d.nextAttemptAt) })}</span>}
+                                  </td>
+                                  <td className="num">{d.attempts}</td>
+                                  <td><bdi>{d.error ? failureText(d.error, t) : d.httpStatus ? `HTTP ${d.httpStatus}` : '—'}{d.responseMs !== null ? ` · ${d.responseMs} ms` : ''}</bdi></td>
+                                  <td>
+                                    {retryable(d) && hook.isActive && (
+                                      <button type="button" className="link-button" disabled={busy}
+                                        onClick={() => void run(async () => { await retryDelivery(token, hook.id, d.id); return t('hook.retried'); })}>
+                                        <RotateCcw size={14} aria-hidden="true" /> {t('hook.retry')}
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                      </div>
+                    </RecordDialog>
                   )}
                 </li>
               ))}

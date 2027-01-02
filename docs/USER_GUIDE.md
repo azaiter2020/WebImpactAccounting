@@ -31,8 +31,10 @@ Setting up the server is a separate guide: [SERVER_SETUP.md](SERVER_SETUP.md).
   on if you post, approve or pay. Keep the recovery codes somewhere safe.
 - **Approvals** lists what is waiting for you: journals, invoices, requisitions, payment runs and more.
 - Each browser tab signs in on its own. If a new tab says **Sign in to use this screen**, sign in there too.
-- Adding or changing something opens a window over the page. Close it with **Cancel**, the cross or Esc. The cross
-  and Esc ask first if you have typed anything.
+- Opening, adding or changing something happens in a window over the page. Close it with the cross or Esc, or
+  **Cancel** in a form. You are then back where you were. The cross and Esc ask first if you have typed anything.
+- The number of a journal, on any screen, opens the journal in a window over that screen. **Open in Journals** takes
+  you to it on the journals screen, where it is approved, posted or reversed.
 - Buttons that post, approve or pay ask you to confirm before anything happens.
 
 ## Who does what
